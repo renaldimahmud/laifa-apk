@@ -1,0 +1,93 @@
+﻿import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'screens/splash_screen.dart';
+import 'services/book_service.dart';
+import 'services/auth_service.dart';
+import 'services/settings_service.dart';
+import 'services/borrowing_service.dart';
+import 'services/admin_service.dart';
+import 'services/admin_book_service.dart';
+import 'services/admin_member_service.dart';
+import 'services/announcement_service.dart';
+import 'theme/theme_provider.dart';
+import 'theme/app_theme.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'l10n/app_localizations.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('id_ID', null);
+  runApp(const PerpusSTIELMApp());
+}
+
+class PerpusSTIELMApp extends StatefulWidget {
+  const PerpusSTIELMApp({super.key});
+
+  @override
+  State<PerpusSTIELMApp> createState() => _PerpusSTIELMAppState();
+}
+
+class _PerpusSTIELMAppState extends State<PerpusSTIELMApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    debugPrint('📱 App Lifecycle State: $state');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => ThemeProvider()),
+        ChangeNotifierProvider(create: (_) => AuthService()),
+        ChangeNotifierProvider(create: (_) => BookService()),
+        ChangeNotifierProvider(create: (_) => SettingsService()),
+        ChangeNotifierProvider(create: (_) => BorrowingService()),
+        ChangeNotifierProvider(create: (_) => AdminService()),
+        ChangeNotifierProvider(create: (_) => AdminBookService()),
+        ChangeNotifierProvider(create: (_) => AdminMemberService()),
+        ChangeNotifierProvider(create: (_) => AnnouncementService()),
+      ],
+      child: Consumer2<ThemeProvider, SettingsService>(
+        builder: (context, themeProvider, settingsService, child) {
+          return MaterialApp(
+            title: 'Perpus STIELM',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: themeProvider.themeMode,
+            locale: Locale(settingsService.language),
+            supportedLocales: const [
+              Locale('en'),
+              Locale('id'),
+            ],
+            localizationsDelegates: const [
+              AppLocalizationsDelegate(),
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: const SplashScreen(),
+          );
+        },
+      ),
+    );
+  }
+}
+
+
+
+
