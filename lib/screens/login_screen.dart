@@ -29,7 +29,6 @@ class _LoginScreenState extends State<LoginScreen> {
   int _currentImageIndex = 0;
   Timer? _wallpaperTimer;
 
-  // Jalur file gambar asli yang terverifikasi ada di folder assets
   final List<String> _wallpapers = const [
     'assets/images/login wallpaper/login.jpg',
     'assets/images/halaman utama/a1.jpg',
@@ -68,41 +67,42 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _handleLogin() async {
-    if (_formKey.currentState!.validate()) {
-      setState(() => _isLoading = true);
-      final authService = Provider.of<AuthService>(context, listen: false);
-      final npm = _npmController.text.trim();
-      final password = _passwordController.text.trim();
+    if (!_formKey.currentState!.validate()) return;
 
-      final result = await authService.loginWithRole(npm, password);
-      if (!mounted) return;
+    setState(() => _isLoading = true);
 
-      setState(() => _isLoading = false);
+    final authService = Provider.of<AuthService>(context, listen: false);
+    final npm = _npmController.text.trim();
+    final password = _passwordController.text.trim();
 
-      if (result['success'] == true) {
-        if (result['isAdmin'] == true) {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (context) => AdminLoginScreen(npm: npm),
-            ),
-          );
-        } else {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (context) => const HomeScreen()),
-          );
-        }
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(result['message'] ?? 'Login gagal!'),
-            backgroundColor: Colors.red.shade700,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    final result = await authService.loginWithRole(npm, password);
+    if (!mounted) return;
+
+    setState(() => _isLoading = false);
+
+    if (result['success'] == true) {
+      if (result['isAdmin'] == true) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => AdminLoginScreen(npm: npm),
           ),
         );
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const HomeScreen()),
+        );
       }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result['message'] ?? 'Login gagal!'),
+          backgroundColor: Colors.red.shade700,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      );
     }
   }
 
@@ -121,7 +121,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       body: Stack(
         children: [
-          // 1. Wallpaper Animasi Kampus Asli
+          // 1. Wallpaper Animasi Kampus
           Positioned.fill(
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 1200),
@@ -144,7 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
 
-          // 2. Dark Gradient Overlay agar teks dan kartu tetap kontras
+          // 2. Dark Overlay
           Positioned.fill(
             child: Container(
               decoration: BoxDecoration(
@@ -271,7 +271,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             const SizedBox(height: 20),
 
-                            // Kotak Jam Digital & Tanggal
+                            // Jam Digital & Tanggal
                             Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(vertical: 14),

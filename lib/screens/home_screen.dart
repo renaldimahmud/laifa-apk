@@ -1,3 +1,6 @@
+﻿import 'dosen_screen.dart';
+import 'journal_screen.dart';
+import 'book_location_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/book_service.dart';
@@ -193,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
     AppSettings uiSettings,
   ) {
     Widget content = bookService.isLoading
-        ? const Center(child: CircularProgressIndicator())
+        ? const Center(child: StielmHeartbeatLoader(message: 'Memuat Koleksi Buku...', subMessage: 'Menghubungkan ke server perpustakaan'))
         : Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
             child: Column(
@@ -262,8 +265,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Color(uiSettings.primaryColorValue).withOpacity(0.85),
-                    Colors.black.withOpacity(0.9),
+                    Color(uiSettings.primaryColorValue).withValues(alpha: 0.85),
+                    Colors.black.withValues(alpha: 0.9),
                   ],
                 )
               : null,
@@ -307,11 +310,11 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.94),
+            color: Colors.white.withValues(alpha: 0.94),
             borderRadius: BorderRadius.circular(12),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.06),
+                color: Colors.black.withValues(alpha: 0.06),
                 blurRadius: 6,
                 offset: const Offset(0, 2),
               ),
@@ -407,11 +410,11 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Container(
             height: 44,
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.95),
+              color: Colors.white.withValues(alpha: 0.95),
               borderRadius: BorderRadius.circular(22),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
+                  color: Colors.black.withValues(alpha: 0.08),
                   blurRadius: 8,
                   offset: const Offset(0, 2),
                 ),
@@ -443,7 +446,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(width: 8),
         Material(
-          color: _showFilterPanel ? const Color(0xFF0D47A1) : Colors.white.withOpacity(0.95),
+          color: _showFilterPanel ? const Color(0xFF0D47A1) : Colors.white.withValues(alpha: 0.95),
           borderRadius: BorderRadius.circular(22),
           elevation: 2,
           child: InkWell(
@@ -468,17 +471,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildFilterSection(BookService bookService) {
-    final categories = ['Semua', ...bookService.books.map((b) => b.category.trim()).where((c) => c.isNotEmpty).toSet().toList()];
+    final categories = ['Semua', ...bookService.books.map((b) => b.category.trim()).where((c) => c.isNotEmpty).toSet()];
     final sortOptions = ['Judul (A-Z)', 'Judul (Z-A)', 'Penulis', 'Ketersediaan'];
 
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.92),
+        color: Colors.white.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withValues(alpha: 0.06),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
@@ -530,7 +533,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.92),
+            color: Colors.white.withValues(alpha: 0.92),
             borderRadius: BorderRadius.circular(14),
           ),
           child: const Row(
@@ -623,7 +626,7 @@ class _HomeScreenState extends State<HomeScreen> {
           borderRadius: BorderRadius.circular(14),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.08),
+              color: Colors.black.withValues(alpha: 0.08),
               blurRadius: 8,
               offset: const Offset(0, 3),
             ),
@@ -829,10 +832,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             padding: const EdgeInsets.all(3),
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white.withOpacity(0.9), width: 2.2),
+                              border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 2.2),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withOpacity(0.35),
+                                  color: Colors.black.withValues(alpha: 0.35),
                                   blurRadius: 10,
                                   offset: const Offset(0, 4),
                                 ),
@@ -861,12 +864,12 @@ class _HomeScreenState extends State<HomeScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF0F172A).withOpacity(0.4),
+                              color: const Color(0xFF0F172A).withValues(alpha: 0.4),
                               borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: Colors.white.withOpacity(0.35), width: 1),
+                              border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 1),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withOpacity(0.15),
+                                  color: Colors.black.withValues(alpha: 0.15),
                                   blurRadius: 6,
                                   offset: const Offset(0, 2),
                                 ),
@@ -910,14 +913,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
                         decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.32),
+                          color: Colors.black.withValues(alpha: 0.32),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(color: Colors.white24),
                         ),
                         child: Text(
                           'NPM: $currentNpm',
                           style: TextStyle(
-                            color: Colors.white.withOpacity(0.95),
+                            color: Colors.white.withValues(alpha: 0.95),
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.8,
@@ -943,6 +946,34 @@ class _HomeScreenState extends State<HomeScreen> {
                     badgeText: 'Utama',
                     onTap: () => Navigator.pop(context),
                   ),
+                    _buildModernDrawerItem(
+                      icon: Icons.badge_rounded,
+                      label: 'Dosen STIELM',
+                      badgeText: 'Profil',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (context) => const DosenScreen()),
+                        );
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      icon: Icons.article_rounded,
+                      label: 'Layanan Jurnal STIELM',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const JournalScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      icon: Icons.shelves,
+                      label: 'Data Buku & Lokasi Rak',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const BookLocationScreen()));
+                      },
+                    ),
                   _buildModernDrawerItem(
                     icon: Icons.auto_stories_rounded,
                     label: 'Katalog Koleksi Buku',
@@ -1106,7 +1137,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 5),
       decoration: BoxDecoration(
-        color: isHighlight ? const Color(0xFFE8F5E9) : Colors.white.withOpacity(0.7),
+        color: isHighlight ? const Color(0xFFE8F5E9) : Colors.white.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isHighlight ? const Color(0xFFA5D6A7) : const Color(0xFFE2E8F0),
@@ -1114,7 +1145,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 4,
             offset: const Offset(0, 1),
           ),
@@ -1375,3 +1406,193 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+class StielmHeartbeatLoader extends StatefulWidget {
+  final String? message;
+  final String? subMessage;
+
+  const StielmHeartbeatLoader({
+    super.key,
+    this.message,
+    this.subMessage,
+  });
+
+  @override
+  State<StielmHeartbeatLoader> createState() => _StielmHeartbeatLoaderState();
+}
+
+class _StielmHeartbeatLoaderState extends State<StielmHeartbeatLoader>
+    with TickerProviderStateMixin {
+  late AnimationController _pulseController;
+  late AnimationController _rotationController;
+  late Animation<double> _scaleAnimation;
+  late Animation<double> _glowAura;
+
+  @override
+  void initState() {
+    super.initState();
+
+    // 1. Controller untuk denyut detak jantung (Heartbeat pulse)
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat(reverse: true);
+
+    _scaleAnimation = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.88, end: 1.06)
+            .chain(CurveTween(curve: Curves.easeInOutSine)),
+        weight: 50,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.06, end: 0.88)
+            .chain(CurveTween(curve: Curves.easeInOutSine)),
+        weight: 50,
+      ),
+    ]).animate(_pulseController);
+
+    _glowAura = Tween<double>(begin: 0.15, end: 0.45).animate(
+      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+    );
+
+    // 2. Controller untuk loop putaran orbit mengelilingi logo
+    _rotationController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    _rotationController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SizedBox(
+        width: 140,
+        height: 140,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // Aura pendar lembut di belakang logo
+            AnimatedBuilder(
+              animation: _pulseController,
+              builder: (context, child) {
+                return Container(
+                  width: 100,
+                  height: 100,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        const Color(0xFF0D47A1).withValues(alpha: _glowAura.value),
+                        Colors.transparent,
+                      ],
+                      stops: const [0.3, 1.0],
+                    ),
+                  ),
+                );
+              },
+            ),
+
+            // Lingkaran loop berputar dinamis (Orbit ring) mengelilingi logo
+            AnimatedBuilder(
+              animation: _rotationController,
+              builder: (context, child) {
+                return Transform.rotate(
+                  angle: _rotationController.value * 2 * 3.141592653589793,
+                  child: CustomPaint(
+                    size: const Size(125, 125),
+                    painter: _ModernOrbitPainter(),
+                  ),
+                );
+              },
+            ),
+
+            // Logo tengah dengan detak heartbeat tanpa background kaku
+            AnimatedBuilder(
+              animation: _pulseController,
+              builder: (context, child) {
+                return Transform.scale(
+                  scale: _scaleAnimation.value,
+                  child: Image.asset(
+                    'assets/images/depan.png',
+                    width: 78,
+                    height: 78,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Icon(
+                        Icons.auto_stories_rounded,
+                        size: 48,
+                        color: Color(0xFF0D47A1),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// Custom Painter untuk cincin garis orbit bergradien pendar & satelit titik neon
+class _ModernOrbitPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Rect rect = Offset.zero & size;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2;
+
+    // Track cincin tipis transparan
+    final trackPaint = Paint()
+      ..color = const Color(0xFF0D47A1).withValues(alpha: 0.12)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0;
+    canvas.drawCircle(center, radius, trackPaint);
+
+    // Cincin loop gradien neon menyapu (Sweep Gradient Trail)
+    final sweepGradient = SweepGradient(
+      colors: [
+        Colors.transparent,
+        const Color(0xFF1E88E5).withValues(alpha: 0.3),
+        const Color(0xFF00E5FF),
+      ],
+      stops: const [0.0, 0.65, 1.0],
+    );
+
+    final sweepPaint = Paint()
+      ..shader = sweepGradient.createShader(rect)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 3.5;
+
+    canvas.drawArc(rect, 0, 4.8, false, sweepPaint);
+
+    // Titik partikel menyala di ujung putaran
+    final dotPaint = Paint()
+      ..color = const Color(0xFF00E5FF)
+      ..style = PaintingStyle.fill;
+
+    // Glow pada partikel
+    final glowPaint = Paint()
+      ..color = const Color(0xFF00E5FF).withValues(alpha: 0.45)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0);
+
+    final dotOffset = Offset(
+      center.dx + radius * 0.99,
+      center.dy,
+    );
+
+    canvas.drawCircle(dotOffset, 4.0, glowPaint);
+    canvas.drawCircle(dotOffset, 2.5, dotPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}

@@ -1,4 +1,4 @@
-name: perpus_stielm
+﻿name: perpus_stielm
 description: "Aplikasi Perpustakaan Digital STIE Latifah Mubarokiyah"
 publish_to: 'none'
 version: 1.0.0+1
@@ -17,6 +17,7 @@ dependencies:
   dio: ^5.7.0
   mobile_scanner: ^5.2.3
   webview_flutter: ^4.10.0
+  webview_flutter_android: ^4.1.0
   fl_chart: ^0.68.0
   image_picker: ^1.1.2
   file_picker: ^12.1.2
@@ -30,10 +31,12 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-
   assets:
     - assets/images/
-    - assets/images/halaman utama/
-    - assets/images/login wallpaper/
+    - assets/images/ai/
     - assets/images/gol/
+    - assets/images/halaman utama/
+    - assets/images/Ikon APK/
     - assets/images/kordinator/
+    - assets/images/login wallpaper/
+    - assets/images/widget_background/

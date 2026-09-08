@@ -1,3 +1,4 @@
+﻿import '../widgets/deepseek_assistant_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -45,7 +46,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     
     String targetUrl;
     if (fileId.isNotEmpty) {
-      targetUrl = 'https://drive.google.com/file/d/$fileId/preview';
+      targetUrl = 'https://drive.google.com/file/d/$fileId/preview?rm=minimal';
     } else {
       targetUrl = widget.book.pdfUrl;
     }
@@ -68,7 +69,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                 meta.content = 'width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes';
                 
                 var style = document.createElement('style');
-                style.innerHTML = '* { -webkit-user-select: text !important; user-select: text !important; }';
+                style.innerHTML = '* { -webkit-user-select: text !important; user-select: text !important; } .ndfHFb-c4YZDc-Wrql6b, .drive-viewer-toolstrip { display: none !important; }';
                 document.head.appendChild(style);
               })();
             ''');
@@ -129,15 +130,21 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
       final screenSize = MediaQuery.of(context).size;
       return Scaffold(
         appBar: AppBar(
-          title: Text('Baca: ${book.title}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-          backgroundColor: const Color(0xFF0D47A1),
-          foregroundColor: Colors.white,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: _toggleReading,
-            tooltip: 'Tutup Pembaca PDF',
+            title: Text('Baca: ${book.title}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            backgroundColor: const Color(0xFF0D47A1),
+            foregroundColor: Colors.white,
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back),
+              onPressed: _toggleReading,
+              tooltip: 'Tutup Pembaca PDF',
+            ),
+            actions: [
+              _DeepSeekButton(
+                onTap: () => DeepSeekAssistantSheet.show(context),
+              ),
+              const SizedBox(width: 8),
+            ],
           ),
-        ),
         body: Stack(
           children: [
             // 1. WEBVIEW DENGAN TEKNIK CROP OFFSET & PINCH ZOOM
@@ -182,7 +189,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                         border: Border.all(color: Colors.white, width: 2),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.25),
+                            color: Colors.black.withValues(alpha: 0.25),
                             blurRadius: 8,
                             offset: const Offset(0, 3),
                           ),
@@ -251,7 +258,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: [
-                          BoxShadow(color: Colors.black.withOpacity(0.3), blurRadius: 20, offset: const Offset(0, 10)),
+                          BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 20, offset: const Offset(0, 10)),
                         ],
                         image: directCover.isNotEmpty
                             ? DecorationImage(image: NetworkImage(directCover), fit: BoxFit.cover)
@@ -472,7 +479,7 @@ class _QuickTranslatorModalState extends State<_QuickTranslatorModal> {
               ),
               const SizedBox(width: 10),
               const Text(
-                'Penerjemah Instan Otomatis',
+                'STIELM Translator',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
               ),
               const Spacer(),
@@ -637,6 +644,67 @@ class _QuickTranslatorModalState extends State<_QuickTranslatorModal> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _DeepSeekButton extends StatefulWidget {
+  final VoidCallback onTap;
+  const _DeepSeekButton({required this.onTap});
+
+  @override
+  State<_DeepSeekButton> createState() => _DeepSeekButtonState();
+}
+
+class _DeepSeekButtonState extends State<_DeepSeekButton> {
+  bool _isPressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _isPressed = true),
+      onTapUp: (_) {
+        setState(() => _isPressed = false);
+        widget.onTap();
+      },
+      onTapCancel: () => setState(() => _isPressed = false),
+      child: AnimatedScale(
+        scale: _isPressed ? 0.88 : 1.0,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeInOut,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: _isPressed
+                ? Colors.white.withValues(alpha: 0.35)
+                : Colors.white.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.3),
+              width: 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.15),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Image.asset(
+            'assets/images/ai/deepseek.png',
+            width: 22,
+            height: 22,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const Icon(
+              Icons.smart_toy_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+          ),
+        ),
       ),
     );
   }

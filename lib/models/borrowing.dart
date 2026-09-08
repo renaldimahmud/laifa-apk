@@ -1,6 +1,7 @@
-﻿class Borrowing {
+class Borrowing {
   final String id;
   final String studentNpm;
+  final String studentName;
   final String bookTitle;
   final DateTime borrowDate;
   final DateTime dueDate;
@@ -10,6 +11,7 @@
   Borrowing({
     required this.id,
     required this.studentNpm,
+    this.studentName = '',
     required this.bookTitle,
     required this.borrowDate,
     required this.dueDate,
@@ -18,16 +20,37 @@
   });
 
   factory Borrowing.fromJson(Map<String, dynamic> json) {
+    // Ambil NPM baik dari student_npm maupun npm
+    final rawNpm = json['student_npm'] ?? json['npm'] ?? '';
+    final rawName = json['nama'] ?? json['student_name'] ?? '';
+
+    DateTime parseDateSafe(dynamic val) {
+      if (val == null || val.toString().trim().isEmpty) return DateTime.now();
+      try {
+        return DateTime.parse(val.toString());
+      } catch (_) {
+        return DateTime.now();
+      }
+    }
+
+    DateTime? parseReturnDateSafe(dynamic val) {
+      if (val == null || val.toString().trim().isEmpty) return null;
+      try {
+        return DateTime.parse(val.toString());
+      } catch (_) {
+        return null;
+      }
+    }
+
     return Borrowing(
-      id: json['id'].toString(),
-      studentNpm: json['student_npm'].toString(),
-      bookTitle: json['book_title'],
-      borrowDate: DateTime.parse(json['borrow_date']),
-      dueDate: DateTime.parse(json['due_date']),
-      returnDate: json['return_date'] != null && json['return_date'].toString().isNotEmpty
-          ? DateTime.parse(json['return_date'])
-          : null,
-      status: json['status'],
+      id: json['id']?.toString() ?? '',
+      studentNpm: rawNpm.toString().trim(),
+      studentName: rawName.toString().trim(),
+      bookTitle: (json['book_title'] ?? json['title'] ?? 'Buku Perpustakaan').toString(),
+      borrowDate: parseDateSafe(json['borrow_date']),
+      dueDate: parseDateSafe(json['due_date']),
+      returnDate: parseReturnDateSafe(json['return_date']),
+      status: (json['status'] ?? 'active').toString().toLowerCase(),
     );
   }
 
@@ -38,11 +61,7 @@
 
   int get daysOverdue {
     if (status != 'overdue' && status != 'active') return 0;
-    if (DateTime.now().isBefore(dueDate)) return 0;
-    return DateTime.now().difference(dueDate).inDays;
+    final diff = DateTime.now().difference(dueDate).inDays;
+    return diff > 0 ? diff : 0;
   }
 }
-
-
-
-

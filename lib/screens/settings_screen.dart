@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import '../services/settings_service.dart';
@@ -16,93 +16,197 @@ class SettingsScreen extends StatelessWidget {
     final themeProvider = Provider.of<ThemeProvider>(context);
     final l10n = AppLocalizations.of(context);
 
+    final isDark = themeProvider.themeMode == ThemeMode.dark;
+
     return Scaffold(
+      backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text('Pengaturan'),
-        backgroundColor: const Color(0xFF2E7D32),
+        elevation: 0,
+        title: const Text(
+          'Pengaturan',
+          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, letterSpacing: 0.2),
+        ),
+        backgroundColor: const Color(0xFF0D47A1),
         foregroundColor: Colors.white,
       ),
       body: ListView(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         children: [
-          const SizedBox(height: 20),
-          _buildProfileSection(authService),
-          const Divider(),
-          _buildSectionTitle(l10n?.translate('app') ?? 'Aplikasi'),
-          _buildSettingItem(
-            Icons.dark_mode_outlined,
-            l10n?.translate('darkMode') ?? 'Mode Gelap',
-            trailing: Switch(
-              value: themeProvider.themeMode == ThemeMode.dark,
-              onChanged: (_) {
-                themeProvider.toggleTheme();
-              },
-              activeColor: const Color(0xFF2E7D32),
-            ),
+          // 1. Profil Pengguna Card
+          _buildProfileCard(authService),
+
+          const SizedBox(height: 24),
+
+          // 2. Seksi Aplikasi
+          _buildSectionHeader(l10n?.translate('app') ?? 'Aplikasi'),
+          _buildSettingsGroup(
+            children: [
+              _buildSettingTile(
+                icon: Icons.dark_mode_outlined,
+                iconColor: const Color(0xFF8B5CF6),
+                iconBg: const Color(0xFFEDE9FE),
+                title: l10n?.translate('darkMode') ?? 'Mode Gelap',
+                subtitle: 'Gunakan tampilan bertema gelap',
+                trailing: Switch.adaptive(
+                  value: isDark,
+                  onChanged: (_) => themeProvider.toggleTheme(),
+                  activeTrackColor: const Color(0xFF0D47A1),
+                ),
+              ),
+              const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF1F5F9)),
+              _buildLanguageTile(context, settingsService, l10n),
+              const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF1F5F9)),
+              _buildSettingTile(
+                icon: Icons.notifications_active_outlined,
+                iconColor: const Color(0xFFF59E0B),
+                iconBg: const Color(0xFFFEF3C7),
+                title: l10n?.translate('notifSound') ?? 'Suara Notifikasi',
+                subtitle: 'Bunyikan audio saat ada pemberitahuan',
+                trailing: Switch.adaptive(
+                  value: settingsService.isNotificationSoundEnabled,
+                  onChanged: (value) {
+                    settingsService.toggleNotificationSound(value);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(l10n?.translate('notificationSoundUpdated') ?? 'Suara notifikasi diperbarui'),
+                        duration: const Duration(seconds: 2),
+                        behavior: SnackBarBehavior.floating,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    );
+                  },
+                  activeTrackColor: const Color(0xFF0D47A1),
+                ),
+              ),
+            ],
           ),
-          _buildLanguageItem(context, settingsService, l10n),
-          _buildSettingItem(
-            Icons.notifications_active_outlined,
-            l10n?.translate('notifSound') ?? 'Suara Notifikasi',
-            trailing: Switch(
-              value: settingsService.isNotificationSoundEnabled,
-              onChanged: (value) {
-                settingsService.toggleNotificationSound(value);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(l10n?.translate('notificationSoundUpdated') ?? 'Suara notifikasi diperbarui'),
-                    duration: const Duration(seconds: 2),
+
+          const SizedBox(height: 24),
+
+          // 3. Seksi Tentang
+          _buildSectionHeader(l10n?.translate('about') ?? 'Tentang & Dukungan'),
+          _buildSettingsGroup(
+            children: [
+              _buildSettingTile(
+                icon: Icons.privacy_tip_outlined,
+                iconColor: const Color(0xFF0284C7),
+                iconBg: const Color(0xFFE0F2FE),
+                title: l10n?.translate('privacy') ?? 'Kebijakan Privasi',
+                trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF94A3B8)),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => const PrivacyPolicyScreen()),
+                  );
+                },
+              ),
+              const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF1F5F9)),
+              _buildSettingTile(
+                icon: Icons.help_outline_rounded,
+                iconColor: const Color(0xFF10B981),
+                iconBg: const Color(0xFFD1FAE5),
+                title: l10n?.translate('help') ?? 'Bantuan & Panduan',
+                trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF94A3B8)),
+                onTap: () => _showHelpDialog(context, l10n),
+              ),
+              const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF1F5F9)),
+              _buildSettingTile(
+                icon: Icons.verified_user_outlined,
+                iconColor: const Color(0xFF64748B),
+                iconBg: const Color(0xFFF1F5F9),
+                title: l10n?.translate('appVersion') ?? 'Versi Aplikasi',
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                );
-              },
-              activeColor: const Color(0xFF2E7D32),
-            ),
+                  child: const Text(
+                    'v1.0.0',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                  ),
+                ),
+                onTap: () => _showAboutDialog(context, l10n),
+              ),
+            ],
           ),
-          const Divider(),
-          _buildSectionTitle(l10n?.translate('about') ?? 'Tentang'),
-          _buildSettingItem(
-            Icons.privacy_tip_outlined,
-            l10n?.translate('privacy') ?? 'Kebijakan Privasi',
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const PrivacyPolicyScreen()),
-              );
-            },
-          ),
-          _buildSettingItem(
-            Icons.help_outline,
-            l10n?.translate('help') ?? 'Bantuan',
-            onTap: () => _showHelpDialog(context, l10n),
-          ),
-          _buildSettingItem(
-            Icons.verified_user_outlined,
-            l10n?.translate('appVersion') ?? 'Versi Aplikasi',
-            trailing: const Text('1.0.0'),
-            onTap: () => _showAboutDialog(context, l10n),
-          ),
-          const SizedBox(height: 40),
+
+          const SizedBox(height: 30),
         ],
       ),
     );
   }
 
-  Widget _buildProfileSection(AuthService auth) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+  // Profil User Card
+  Widget _buildProfileCard(AuthService auth) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 30,
-            backgroundColor: const Color(0xFF2E7D32),
-            child: const Icon(Icons.person, color: Colors.white, size: 35),
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF1E40AF), Color(0xFF0D47A1)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0D47A1).withValues(alpha: 0.25),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.person_rounded, color: Colors.white, size: 30),
           ),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(auth.currentNama ?? 'Mahasiswa', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                Text(auth.currentNpm ?? 'NPM tidak tersedia', style: const TextStyle(color: Colors.grey)),
+                Text(
+                  auth.currentNama ?? 'Mahasiswa',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 17,
+                    color: Color(0xFF0F172A),
+                    letterSpacing: 0.2,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'NPM: ${auth.currentNpm ?? '-'}',
+                    style: const TextStyle(
+                      color: Color(0xFF64748B),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -111,45 +215,160 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionTitle(String title) {
+  Widget _buildSectionHeader(String title) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(
-        title,
-        style: const TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.bold, fontSize: 12),
+        title.toUpperCase(),
+        style: const TextStyle(
+          color: Color(0xFF64748B),
+          fontWeight: FontWeight.w700,
+          fontSize: 11.5,
+          letterSpacing: 0.8,
+        ),
       ),
     );
   }
 
-  Widget _buildSettingItem(IconData icon, String title, {Widget? trailing, VoidCallback? onTap}) {
-    return ListTile(
-      leading: Icon(icon, color: Colors.grey.shade700, size: 22),
-      title: Text(title, style: const TextStyle(fontSize: 14)),
-      trailing: trailing ?? const Icon(Icons.chevron_right, size: 20),
-      onTap: onTap,
+  Widget _buildSettingsGroup({required List<Widget> children}) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.02),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        children: children,
+      ),
     );
   }
 
-  Widget _buildLanguageItem(BuildContext context, SettingsService settings, AppLocalizations? l10n) {
-    return ListTile(
-      leading: Icon(Icons.language, color: Colors.grey.shade700, size: 22),
-      title: Text(l10n?.translate('language') ?? 'Bahasa', style: const TextStyle(fontSize: 14)),
-      trailing: DropdownButton<String>(
-        value: settings.language,
-        underline: const SizedBox(),
-        onChanged: (String? newValue) {
-          if (newValue != null) {
-            settings.setLanguage(newValue);
-          }
-        },
-        items: [
-          DropdownMenuItem(
-            value: 'id',
-            child: Text(l10n?.translate('indonesian') ?? 'Indonesia', style: const TextStyle(fontSize: 14)),
+  Widget _buildSettingTile({
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBg,
+    required String title,
+    String? subtitle,
+    Widget? trailing,
+    VoidCallback? onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: iconColor, size: 20),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (trailing != null) trailing,
+            ],
           ),
-          DropdownMenuItem(
-            value: 'en',
-            child: Text(l10n?.translate('english') ?? 'English', style: const TextStyle(fontSize: 14)),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLanguageTile(BuildContext context, SettingsService settings, AppLocalizations? l10n) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE0E7FF),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.language_rounded, color: Color(0xFF4F46E5), size: 20),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n?.translate('language') ?? 'Bahasa',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Pilihan bahasa antarmuka',
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: settings.language,
+                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: Color(0xFF64748B)),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                onChanged: (String? newValue) {
+                  if (newValue != null) {
+                    settings.setLanguage(newValue);
+                  }
+                },
+                items: [
+                  DropdownMenuItem(
+                    value: 'id',
+                    child: Text(l10n?.translate('indonesian') ?? 'Indonesia'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'en',
+                    child: Text(l10n?.translate('english') ?? 'English'),
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
@@ -160,29 +379,29 @@ class SettingsScreen extends StatelessWidget {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Bantuan'),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
           children: [
-            Text('📚 Perpus STIELM v1.0.0', style: TextStyle(fontWeight: FontWeight.bold)),
-            SizedBox(height: 8),
-            Text('Aplikasi Perpustakaan Digital STIELM'),
-            SizedBox(height: 12),
-            Text('📞 Kontak Admin: 0821-1524-5732'),
-            Text('📧 Email: perpus@stielm.ac.id'),
-            SizedBox(height: 12),
-            Text('Fitur Utama:', style: TextStyle(fontWeight: FontWeight.bold)),
-            Text('• Cari & Baca Buku Digital'),
-            Text('• Absensi QR Code'),
-            Text('• Riwayat Peminjaman'),
-            Text('• Pengaturan Tema Gelap/Terang'),
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFD1FAE5),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.help_outline_rounded, color: Color(0xFF10B981), size: 20),
+            ),
+            const SizedBox(width: 10),
+            Text(l10n?.translate('help') ?? 'Bantuan', style: const TextStyle(fontWeight: FontWeight.bold)),
           ],
+        ),
+        content: const Text(
+          'Untuk pertanyaan dan panduan peminjaman koleksi fisik maupun digital, silakan hubungi bagian administrasi perpustakaan STIE Latifah Mubarokiyah melalui menu kontak koordinator.',
+          style: TextStyle(fontSize: 13.5, height: 1.4),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Tutup'),
+            child: const Text('Tutup', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0D47A1))),
           ),
         ],
       ),
@@ -193,26 +412,43 @@ class SettingsScreen extends StatelessWidget {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(l10n?.translate('appInfo') ?? 'Informasi Aplikasi'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
           children: [
-            const Icon(Icons.library_books, size: 50, color: Color(0xFF2E7D32)),
-            const SizedBox(height: 10),
-            Text(l10n?.translate('aboutApp') ?? 'Perpus STIELM v1.0.0'),
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE0F2FE),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0284C7), size: 20),
+            ),
+            const SizedBox(width: 10),
+            const Text('Tentang Aplikasi', style: TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Perpustakaan Digital STIELM', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            SizedBox(height: 4),
+            Text('Versi 1.0.0', style: TextStyle(color: Colors.grey, fontSize: 12)),
+            SizedBox(height: 12),
+            Text(
+              'Aplikasi resmi perpustakaan STIE Latifah Mubarokiyah untuk memudahkan akses katalog buku, peminjaman, dan layanan akademik mahasiswa.',
+              style: TextStyle(fontSize: 13, height: 1.4),
+            ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
+            child: const Text('OK', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0D47A1))),
           ),
         ],
       ),
     );
   }
 }
-
-
-
 

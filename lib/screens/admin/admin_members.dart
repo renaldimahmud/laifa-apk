@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/admin_service.dart';
 import '../../models/member.dart';
@@ -332,7 +332,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                           trailing: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
-                              color: statusColor.withOpacity(0.1),
+                              color: statusColor.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(6),
                               border: Border.all(color: statusColor),
                             ),
@@ -354,6 +354,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
     );
   }
 }
+
 
 
 
