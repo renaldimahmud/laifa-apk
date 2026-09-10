@@ -89,6 +89,8 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
 
   Future<void> _loadDashboardData() async {
     final bookService = Provider.of<AdminBookService>(context, listen: false);
+    // Panggil fetchAllBooks langsung dari GAS agar list buku tidak pernah kosong
+    bookService.fetchAllBooks();
     final announcementService = Provider.of<AnnouncementService>(context, listen: false);
     final adminService = Provider.of<AdminService>(context, listen: false);
 
@@ -136,12 +138,18 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
             child: const Text('Batal'),
           ),
           TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              Navigator.pop(context);
-            },
-            child: const Text('Keluar', style: TextStyle(color: Colors.red)),
-          ),
+              onPressed: () async {
+                final adminService = Provider.of<AdminService>(context, listen: false);
+                await adminService.adminLogout();
+                if (context.mounted) {
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(builder: (_) => const FeedScreen()),
+                    (route) => false,
+                  );
+                }
+              },
+              child: const Text('Keluar', style: TextStyle(color: Colors.red)),
+            ),
         ],
       ),
     );

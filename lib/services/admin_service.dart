@@ -1,3 +1,4 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -71,17 +72,17 @@ class AdminService extends ChangeNotifier {
     }
   }
 
-  // ========== FETCH MEMBERS ==========
-  Future<void> fetchMembers() async {
+
+  // ========== LOAD DASHBOARD FULL ==========
+  Future<Map<String, dynamic>?> loadDashboardFull() async {
     _isLoading = true;
-    _errorMessage = null;
     notifyListeners();
 
     try {
       var response = await http.post(
         Uri.parse(apiUrl),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'action': 'get_all_members'}),
+        body: jsonEncode({'action': 'get_admin_dashboard'}),
       ).timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 302 || response.statusCode == 301) {
@@ -93,12 +94,42 @@ class AdminService extends ChangeNotifier {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        if (data['success'] == true && data['data'] != null) {
-          _members = (data['data'] as List).map((i) => Member.fromJson(i)).toList();
+        if (data['success'] == true) {
+          final rawStats = data['stats'] ?? (data['data'] != null ? data['data']['stats'] : null);
+          if (rawStats != null) {
+            _stats = AdminStats.fromJson(rawStats);
+          }
+          final rawTopReaders = data['top_readers'] ?? (data['data'] != null ? data['data']['top_readers'] : null);
+          if (rawTopReaders is List) {
+            _topReaders = rawTopReaders.map((item) => ReadingStat.fromJson(item)).toList();
+          }
+          debugPrint('✅ Admin stats berhasil dimuat');
+          return data is Map<String, dynamic> ? data : Map<String, dynamic>.from(data);
         }
       }
     } catch (e) {
-      debugPrint('❌ Error fetchMembers: $e');
+      debugPrint('❌ Error loadDashboardFull: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+    return null;
+  }
+  // ========== FETCH MEMBERS ==========
+  Future<void> fetchMembers() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final List<Map<String, dynamic>> response = await Supabase.instance.client
+          .from('pengunjung')
+          .select();
+
+      _members = response.map((item) => Member.fromJson(item)).toList();
+      debugPrint('✅ Berhasil load ${_members.length} anggota dari Supabase');
+    } catch (e) {
+      debugPrint('❌ Error fetchMembers Supabase: $e');
       _errorMessage = e.toString();
     } finally {
       _isLoading = false;
