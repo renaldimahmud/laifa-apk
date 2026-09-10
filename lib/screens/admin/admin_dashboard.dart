@@ -7,6 +7,7 @@ import '../../services/announcement_service.dart';
 
 import '../../widgets/admin_book_card.dart';
 import '../feed_screen.dart';
+import '../login_screen.dart';
 import 'admin_add_book.dart';
 import 'admin_announcements.dart';
 import 'admin_members.dart';
@@ -143,7 +144,7 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
                 await adminService.adminLogout();
                 if (context.mounted) {
                   Navigator.of(context).pushAndRemoveUntil(
-                    MaterialPageRoute(builder: (_) => const FeedScreen()),
+                    MaterialPageRoute(builder: (_) => const LoginScreen()),
                     (route) => false,
                   );
                 }

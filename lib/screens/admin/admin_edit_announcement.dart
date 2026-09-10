@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../services/announcement_service.dart';
@@ -139,7 +139,7 @@ class _AdminEditAnnouncementScreenState extends State<AdminEditAnnouncementScree
               const SizedBox(height: 16),
 
               DropdownButtonFormField<String>(
-                value: _priority,
+                initialValue: _priority,
                 decoration: InputDecoration(
                   labelText: 'Prioritas *',
                   prefixIcon: const Icon(Icons.flag_rounded),

@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'dart:async';
 
 class BackgroundSlideshow extends StatefulWidget {
@@ -58,7 +58,7 @@ class _BackgroundSlideshowState extends State<BackgroundSlideshow>
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       width: double.infinity,
       height: double.infinity,
       child: Stack(
@@ -94,8 +94,8 @@ class _BackgroundSlideshowState extends State<BackgroundSlideshow>
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  Colors.black.withOpacity(0.4),
-                  Colors.black.withOpacity(0.5),
+                  Colors.black.withValues(alpha: 0.4),
+                  Colors.black.withValues(alpha: 0.5),
                 ],
               ),
             ),

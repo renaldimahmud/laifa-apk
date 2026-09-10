@@ -97,12 +97,15 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       _usernameController.text.trim(),
                       _passwordController.text.trim(),
                     );
-                    if (success && mounted) {
+
+                    if (!context.mounted) return;
+
+                    if (success) {
                       Navigator.pushReplacement(
                         context,
                         MaterialPageRoute(builder: (context) => const AdminDashboardScreen()),
                       );
-                    } else if (mounted) {
+                    } else {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(adminService.errorMessage ?? 'Username atau Password Admin Salah'),

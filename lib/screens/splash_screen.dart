@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'dart:async';
 import 'login_screen.dart';
@@ -41,6 +41,7 @@ class _SplashScreenState extends State<SplashScreen>
       if (mounted) {
         final auth = Provider.of<AuthService>(context, listen: false);
         auth.checkSession().then((_) {
+          if (!mounted) return;
           if (auth.isLoggedIn) {
             Navigator.pushReplacement(
               context,
@@ -81,8 +82,8 @@ class _SplashScreenState extends State<SplashScreen>
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                Color(0xFF001F3F).withOpacity(0.8),
-                Colors.black.withOpacity(0.9),
+                const Color(0xFF001F3F).withValues(alpha: 0.8),
+                Colors.black.withValues(alpha: 0.9),
               ],
             ),
           ),
@@ -105,7 +106,7 @@ class _SplashScreenState extends State<SplashScreen>
                             borderRadius: BorderRadius.circular(32),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withOpacity(0.3),
+                                color: Colors.black.withValues(alpha: 0.3),
                                 blurRadius: 40,
                                 offset: const Offset(0, 15),
                               ),

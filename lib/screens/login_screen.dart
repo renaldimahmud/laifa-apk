@@ -152,8 +152,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Colors.black.withOpacity(0.35),
-                    Colors.black.withOpacity(0.55),
+                    Colors.black.withValues(alpha: 0.35),
+                    Colors.black.withValues(alpha: 0.55),
                   ],
                 ),
               ),
@@ -195,15 +195,15 @@ class _LoginScreenState extends State<LoginScreen> {
                       constraints: const BoxConstraints(maxWidth: 390),
                       padding: const EdgeInsets.fromLTRB(22, 28, 22, 24),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1E293B).withOpacity(0.55),
+                        color: const Color(0xFF1E293B).withValues(alpha: 0.55),
                         borderRadius: BorderRadius.circular(28),
                         border: Border.all(
-                          color: Colors.white.withOpacity(0.22),
+                          color: Colors.white.withValues(alpha: 0.22),
                           width: 1.2,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.4),
+                            color: Colors.black.withValues(alpha: 0.4),
                             blurRadius: 30,
                             offset: const Offset(0, 10),
                           ),
@@ -222,7 +222,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   shape: BoxShape.circle,
                                   boxShadow: [
                                     BoxShadow(
-                                      color: const Color(0xFF38BDF8).withOpacity(0.75),
+                                      color: const Color(0xFF38BDF8).withValues(alpha: 0.75),
                                       blurRadius: 28,
                                       spreadRadius: 6,
                                     ),
@@ -264,7 +264,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               'Sistem Informasi Perpustakaan STIELM',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                color: Colors.white.withOpacity(0.75),
+                                color: Colors.white.withValues(alpha: 0.75),
                                 fontSize: 12,
                                 fontWeight: FontWeight.w400,
                               ),
@@ -276,10 +276,10 @@ class _LoginScreenState extends State<LoginScreen> {
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF0F172A).withOpacity(0.55),
+                                color: const Color(0xFF0F172A).withValues(alpha: 0.55),
                                 borderRadius: BorderRadius.circular(16),
                                 border: Border.all(
-                                  color: Colors.white.withOpacity(0.12),
+                                  color: Colors.white.withValues(alpha: 0.12),
                                   width: 1,
                                 ),
                               ),
@@ -299,7 +299,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   Text(
                                     dateStr,
                                     style: TextStyle(
-                                      color: Colors.white.withOpacity(0.6),
+                                      color: Colors.white.withValues(alpha: 0.6),
                                       fontSize: 10,
                                       fontWeight: FontWeight.w600,
                                       letterSpacing: 0.8,
@@ -408,12 +408,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.support_agent_rounded, size: 16, color: const Color(0xFF38BDF8).withOpacity(0.9)),
+                                    Icon(Icons.support_agent_rounded, size: 16, color: const Color(0xFF38BDF8).withValues(alpha: 0.9)),
                                     const SizedBox(width: 6),
                                     Text(
                                       'Bantuan & Hubungi Pak Perpus',
                                       style: TextStyle(
-                                        color: const Color(0xFF38BDF8).withOpacity(0.9),
+                                        color: const Color(0xFF38BDF8).withValues(alpha: 0.9),
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -458,7 +458,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text(
                       '© 2026 UPT Perpustakaan STIELM',
                       style: TextStyle(
-                        color: Colors.white.withOpacity(0.45),
+                        color: Colors.white.withValues(alpha: 0.45),
                         fontSize: 10.5,
                         letterSpacing: 0.3,
                       ),

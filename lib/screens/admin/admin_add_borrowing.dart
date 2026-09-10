@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../services/admin_service.dart';
@@ -14,7 +14,7 @@ class AdminAddBorrowingScreen extends StatefulWidget {
 class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
   String? _selectedNpm;
   String? _selectedBookTitle;
-  DateTime _borrowDate = DateTime.now();
+  final DateTime _borrowDate = DateTime.now();
   DateTime _dueDate = DateTime.now().add(const Duration(days: 7));
 
   @override
@@ -47,7 +47,7 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               isExpanded: true,
-              value: _selectedNpm,
+              initialValue: _selectedNpm,
               hint: const Text('Pilih Mahasiswa'),
               items: adminService.members
                   .map((m) => DropdownMenuItem(
@@ -67,7 +67,7 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               isExpanded: true,
-              value: _selectedBookTitle,
+              initialValue: _selectedBookTitle,
               hint: const Text('Pilih Judul Buku'),
               items: bookService.books
                   .map((b) => DropdownMenuItem(
@@ -160,13 +160,15 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
                     DateFormat('yyyy-MM-dd').format(_borrowDate),
                     DateFormat('yyyy-MM-dd').format(_dueDate),
                   );
-                  
-                  if (success && mounted) {
+
+                  if (!context.mounted) return;
+
+                  if (success) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Peminjaman berhasil disimpan!'), backgroundColor: Colors.green),
                     );
-                    Navigator.pop(context, true); // Kirim 'true' agar list bisa refresh
-                  } else if (mounted) {
+                    Navigator.pop(context, true);
+                  } else {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(adminService.errorMessage ?? 'Gagal menyimpan peminjaman'),
