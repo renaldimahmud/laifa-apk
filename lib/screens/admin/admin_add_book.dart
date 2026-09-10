@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../models/admin_book.dart';
 import '../../services/admin_book_service.dart';
 
 class AdminAddBookScreen extends StatefulWidget {
-  const AdminAddBookScreen({super.key});
+  final AdminBook? book;
+
+  const AdminAddBookScreen({super.key, this.book});
 
   @override
   State<AdminAddBookScreen> createState() => _AdminAddBookScreenState();
@@ -11,15 +14,31 @@ class AdminAddBookScreen extends StatefulWidget {
 
 class _AdminAddBookScreenState extends State<AdminAddBookScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _titleController = TextEditingController();
-  final _authorController = TextEditingController();
-  final _categoryController = TextEditingController();
-  final _coverUrlController = TextEditingController();
-  final _pdfUrlController = TextEditingController();
-  final _totalCopiesController = TextEditingController(text: '1');
-  final _availableCopiesController = TextEditingController(text: '1');
-  final _descriptionController = TextEditingController();
+  late final TextEditingController _titleController;
+  late final TextEditingController _authorController;
+  late final TextEditingController _categoryController;
+  late final TextEditingController _coverUrlController;
+  late final TextEditingController _pdfUrlController;
+  late final TextEditingController _totalCopiesController;
+  late final TextEditingController _availableCopiesController;
+  late final TextEditingController _descriptionController;
   bool _isSaving = false;
+
+  bool get _isEditMode => widget.book != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final b = widget.book;
+    _titleController = TextEditingController(text: b?.title ?? '');
+    _authorController = TextEditingController(text: b?.author ?? '');
+    _categoryController = TextEditingController(text: b?.category ?? '');
+    _coverUrlController = TextEditingController(text: b?.coverUrl ?? '');
+    _pdfUrlController = TextEditingController(text: b?.pdfUrl ?? '');
+    _totalCopiesController = TextEditingController(text: (b?.totalCopies ?? 1).toString());
+    _availableCopiesController = TextEditingController(text: (b?.availableCopies ?? 1).toString());
+    _descriptionController = TextEditingController(text: b?.description ?? '');
+  }
 
   @override
   void dispose() {
@@ -40,23 +59,39 @@ class _AdminAddBookScreenState extends State<AdminAddBookScreen> {
 
     final bookService = Provider.of<AdminBookService>(context, listen: false);
     try {
-      final success = await bookService.addBook(
-        title: _titleController.text.trim(),
-        author: _authorController.text.trim(),
-        category: _categoryController.text.trim(),
-        coverUrl: _coverUrlController.text.trim(),
-        pdfUrl: _pdfUrlController.text.trim(),
-        totalCopies: int.tryParse(_totalCopiesController.text.trim()) ?? 1,
-        availableCopies: int.tryParse(_availableCopiesController.text.trim()) ?? 1,
-        description: _descriptionController.text.trim(),
-      );
+      bool success = false;
+      if (_isEditMode) {
+        final updatedBook = AdminBook(
+          id: widget.book!.id,
+          title: _titleController.text.trim(),
+          author: _authorController.text.trim(),
+          category: _categoryController.text.trim(),
+          coverUrl: _coverUrlController.text.trim(),
+          pdfUrl: _pdfUrlController.text.trim(),
+          totalCopies: int.tryParse(_totalCopiesController.text.trim()) ?? 1,
+          availableCopies: int.tryParse(_availableCopiesController.text.trim()) ?? 1,
+          description: _descriptionController.text.trim(),
+        );
+        success = await bookService.updateBook(updatedBook);
+      } else {
+        success = await bookService.addBook(
+          title: _titleController.text.trim(),
+          author: _authorController.text.trim(),
+          category: _categoryController.text.trim(),
+          coverUrl: _coverUrlController.text.trim(),
+          pdfUrl: _pdfUrlController.text.trim(),
+          totalCopies: int.tryParse(_totalCopiesController.text.trim()) ?? 1,
+          availableCopies: int.tryParse(_availableCopiesController.text.trim()) ?? 1,
+          description: _descriptionController.text.trim(),
+        );
+      }
 
       if (!mounted) return;
 
       if (success) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Buku berhasil disimpan ke sistem!'),
+          SnackBar(
+            content: Text(_isEditMode ? 'Buku berhasil diperbarui!' : 'Buku berhasil ditambahkan!'),
             backgroundColor: Colors.green,
           ),
         );
@@ -64,20 +99,16 @@ class _AdminAddBookScreenState extends State<AdminAddBookScreen> {
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(bookService.errorMessage ?? 'Gagal menyimpan buku'),
+            content: Text(bookService.errorMessage ?? 'Gagal menyimpan buku.'),
             backgroundColor: Colors.red,
           ),
         );
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Terjadi kesalahan: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+      );
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -86,102 +117,165 @@ class _AdminAddBookScreenState extends State<AdminAddBookScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF8F9FA),
       appBar: AppBar(
-        title: const Text('Tambah Buku Baru', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        title: Text(_isEditMode ? 'Edit Buku' : 'Tambah Buku Baru'),
         backgroundColor: const Color(0xFF0D47A1),
         foregroundColor: Colors.white,
+        elevation: 0,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16.0),
         child: Form(
           key: _formKey,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextFormField(
-                controller: _titleController,
-                decoration: const InputDecoration(labelText: 'Judul Buku *', border: OutlineInputBorder()),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Judul wajib diisi' : null,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _authorController,
-                decoration: const InputDecoration(labelText: 'Penulis / Pengarang *', border: OutlineInputBorder()),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Penulis wajib diisi' : null,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _categoryController,
-                decoration: const InputDecoration(labelText: 'Kategori (contoh: Manajemen, Akuntansi) *', border: OutlineInputBorder()),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Kategori wajib diisi' : null,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _coverUrlController,
-                decoration: const InputDecoration(
-                  labelText: 'URL Cover Buku (Google Drive Direct Link)',
-                  hintText: 'https://lh3.googleusercontent.com/d/...',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _pdfUrlController,
-                decoration: const InputDecoration(
-                  labelText: 'URL File PDF Buku (Google Drive Preview)',
-                  hintText: 'https://drive.google.com/file/d/.../preview',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
+              _buildCardSection(
+                title: 'Informasi Utama',
                 children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _totalCopiesController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Total Stok', border: OutlineInputBorder()),
-                    ),
+                  _buildTextField(
+                    controller: _titleController,
+                    label: 'Judul Buku',
+                    icon: Icons.book,
+                    validator: (val) => val == null || val.trim().isEmpty ? 'Judul tidak boleh kosong' : null,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _availableCopiesController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Stok Tersedia', border: OutlineInputBorder()),
-                    ),
+                  const SizedBox(height: 12),
+                  _buildTextField(
+                    controller: _authorController,
+                    label: 'Penulis / Pengarang',
+                    icon: Icons.person_outline,
+                    validator: (val) => val == null || val.trim().isEmpty ? 'Penulis tidak boleh kosong' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  _buildTextField(
+                    controller: _categoryController,
+                    label: 'Kategori',
+                    icon: Icons.category_outlined,
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _descriptionController,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Deskripsi Singkat', border: OutlineInputBorder()),
+              const SizedBox(height: 16),
+              _buildCardSection(
+                title: 'Stok & Salinan',
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _totalCopiesController,
+                          label: 'Total Stok',
+                          icon: Icons.inventory_2_outlined,
+                          keyboardType: TextInputType.number,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _buildTextField(
+                          controller: _availableCopiesController,
+                          label: 'Tersedia',
+                          icon: Icons.check_circle_outline,
+                          keyboardType: TextInputType.number,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _buildCardSection(
+                title: 'File & Tautan',
+                children: [
+                  _buildTextField(
+                    controller: _coverUrlController,
+                    label: 'URL Gambar Cover',
+                    icon: Icons.image_outlined,
+                  ),
+                  const SizedBox(height: 12),
+                  _buildTextField(
+                    controller: _pdfUrlController,
+                    label: 'URL File PDF',
+                    icon: Icons.picture_as_pdf_outlined,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _buildCardSection(
+                title: 'Deskripsi',
+                children: [
+                  _buildTextField(
+                    controller: _descriptionController,
+                    label: 'Sinopsis / Deskripsi Buku',
+                    icon: Icons.description_outlined,
+                    maxLines: 4,
+                  ),
+                ],
               ),
               const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: _isSaving ? null : _saveBook,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0D47A1),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: _isSaving
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                        )
-                      : const Text('SIMPAN BUKU', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+              ElevatedButton(
+                onPressed: _isSaving ? null : _saveBook,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0D47A1),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
+                child: _isSaving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : Text(
+                        _isEditMode ? 'PERBARUI BUKU' : 'SIMPAN BUKU',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      ),
               ),
+              const SizedBox(height: 32),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildCardSection({required String title, required List<Widget> children}) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.black.withAlpha(20)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0D47A1))),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTextField({
+    required TextEditingController controller,
+    required String label,
+    required IconData icon,
+    TextInputType keyboardType = TextInputType.text,
+    int maxLines = 1,
+    String? Function(String?)? validator,
+  }) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      maxLines: maxLines,
+      validator: validator,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon, size: 20),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       ),
     );
   }

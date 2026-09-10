@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,64 +42,51 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      debugPrint('Logging in to: $apiUrl');
+      final cleanNpm = npm.trim();
+      final cleanPass = password.trim();
 
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'action': 'login',
-          'npm': npm,
-          'password': password,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final loginUri = Uri.parse(apiUrl).replace(queryParameters: {
+        'action': 'login',
+        'npm': cleanNpm,
+        'password': cleanPass,
+      });
 
-      debugPrint('Login initial status code: ${response.statusCode}');
+      debugPrint('Mengirim login cepat: $loginUri');
+      final response = await http.get(loginUri).timeout(const Duration(seconds: 20));
 
-      // 🔥 FOLLOW REDIRECT MANUAL UNTUK 302/301
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        debugPrint('Redirect location: $location');
-        if (location != null) {
-          response = await http.get(Uri.parse(location))
-              .timeout(const Duration(seconds: 15));
-        }
-      }
-
-      debugPrint('Login final status code: ${response.statusCode}');
-      debugPrint('Login response body: ${response.body}');
+      debugPrint('Status login: ${response.statusCode}');
+      debugPrint('Body login: ${response.body}');
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         if (data['success'] == true) {
-          _currentNpm = npm;
-          _currentNama = data['data']?['nama'] ?? 'User';
+          final userData = data['data'] ?? {};
+          _currentNama = userData['nama']?.toString() ?? 'Pengguna';
+          _currentNpm = userData['npm']?.toString() ?? cleanNpm;
           _isLoggedIn = true;
 
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('npm', npm);
+          await prefs.setString('npm', _currentNpm!);
           await prefs.setString('nama', _currentNama!);
-          await prefs.setBool('isLoggedIn', true);
+          await prefs.setBool('is_logged_in', true);
 
-          _isLoading = false;
-          notifyListeners();
           return true;
         } else {
-          _errorMessage = data['message'] ?? 'Login gagal';
+          _errorMessage = data['message'] ?? 'NPM atau Password salah';
+          return false;
         }
       } else {
-        _errorMessage = 'Server Error (${response.statusCode})';
+        _errorMessage = 'Gagal terhubung ke server (HTTP ${response.statusCode})';
+        return false;
       }
     } catch (e) {
-      _errorMessage = 'Koneksi bermasalah: $e';
       debugPrint('Login error: $e');
+      _errorMessage = 'Koneksi bermasalah: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-
-    _isLoading = false;
-    notifyListeners();
-    return false;
   }
 
   // ========== REGISTER ==========
@@ -113,71 +100,68 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      debugPrint('Registering to: $apiUrl');
+      final client = http.Client();
+      String responseBody = '';
 
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'action': 'register',
-          'nama': nama,
-          'npm': npm,
-          'password': password,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      try {
+        final request = http.Request('POST', Uri.parse(apiUrl))
+          ..followRedirects = false
+          ..headers['Content-Type'] = 'application/json'
+          ..body = jsonEncode({
+            'action': 'register',
+            'nama': nama.trim(),
+            'npm': npm.trim(),
+            'password': password.trim(),
+          });
 
-      debugPrint('Register initial status code: ${response.statusCode}');
-
-      // 🔥 FOLLOW REDIRECT MANUAL UNTUK 302/301
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        debugPrint('Redirect location: $location');
-        if (location != null) {
-          response = await http.get(Uri.parse(location))
-              .timeout(const Duration(seconds: 15));
+        final streamedRes = await client.send(request).timeout(const Duration(seconds: 25));
+        if (streamedRes.statusCode == 302 || streamedRes.statusCode == 301) {
+          final location = streamedRes.headers['location'];
+          if (location != null) {
+            final getRes = await client.get(Uri.parse(location)).timeout(const Duration(seconds: 25));
+            responseBody = getRes.body;
+          }
+        } else {
+          responseBody = await streamedRes.stream.bytesToString();
         }
+      } finally {
+        client.close();
       }
 
-      debugPrint('Register final status code: ${response.statusCode}');
-      debugPrint('Register response body: ${response.body}');
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
+      if (responseBody.isNotEmpty) {
+        final data = jsonDecode(responseBody);
         if (data['success'] == true) {
-          _isLoading = false;
-          notifyListeners();
           return true;
         } else {
-          _errorMessage = data['message'] ?? 'Registrasi gagal';
+          _errorMessage = data['message'] ?? 'Gagal mendaftar';
+          return false;
         }
       } else {
-        _errorMessage = 'Server Error (${response.statusCode})';
+        _errorMessage = 'Respon server kosong';
+        return false;
       }
     } catch (e) {
-      _errorMessage = 'Koneksi bermasalah: $e';
-      debugPrint('Register error: $e');
-    }
-
-    _isLoading = false;
-    notifyListeners();
-    return false;
-  }
-
-  // ========== CEK SESSION ==========
-  Future<void> checkSession() async {
-    final prefs = await SharedPreferences.getInstance();
-    final npm = prefs.getString('npm');
-    final nama = prefs.getString('nama');
-    final loggedIn = prefs.getBool('isLoggedIn') ?? false;
-
-    if (loggedIn && npm != null) {
-      _currentNpm = npm;
-      _currentNama = nama ?? 'User';
-      _isLoggedIn = true;
+      _errorMessage = 'Terjadi kesalahan: $e';
+      return false;
+    } finally {
+      _isLoading = false;
       notifyListeners();
     }
+  }
+
+  // ========== CHECK LOGIN STATUS / SESSION ==========
+  Future<void> checkSession() async {
+    await checkLoginStatus();
+  }
+
+  Future<void> checkLoginStatus() async {
+    final prefs = await SharedPreferences.getInstance();
+    _isLoggedIn = prefs.getBool('is_logged_in') ?? false;
+    if (_isLoggedIn) {
+      _currentNpm = prefs.getString('npm');
+      _currentNama = prefs.getString('nama');
+    }
+    notifyListeners();
   }
 
   // ========== LOGOUT ==========
@@ -190,57 +174,4 @@ class AuthService extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
   }
-
-  // ========== ABSENSI (SCAN QR) ==========
-  Future<bool> submitAttendance(String qrCodeData) async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'action': 'attendance',
-          'npm': _currentNpm,
-          'qr_data': qrCodeData,
-        }),
-      ).timeout(const Duration(seconds: 15));
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location))
-              .timeout(const Duration(seconds: 15));
-        }
-      }
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          _isLoading = false;
-          notifyListeners();
-          return true;
-        } else {
-          _errorMessage = data['message'] ?? 'Gagal melakukan absen';
-        }
-      } else {
-        _errorMessage = 'Server Error (${response.statusCode})';
-      }
-    } catch (e) {
-      _errorMessage = 'Koneksi bermasalah saat mencoba absen.';
-      debugPrint('Attendance error: $e');
-    }
-
-    _isLoading = false;
-    notifyListeners();
-    return false;
-  }
 }
-
-
-
-

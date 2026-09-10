@@ -1,4 +1,5 @@
-﻿import 'dosen_screen.dart';
+import 'feed_screen.dart';
+import 'dosen_screen.dart';
 import 'journal_screen.dart';
 import 'book_location_screen.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +31,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  int _selectedMenuIndex = 0; // 0: Beranda (Feed Sosial), 1: Buku Kita (Katalog Buku)
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   String _selectedCategory = 'Semua';
@@ -184,7 +186,15 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       drawer: _buildDrawer(context),
-      body: _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
+      body: _selectedMenuIndex == 0
+            ? FeedScreen(
+                currentUserName: authService.currentNama ?? 'Mahasiswa',
+                currentUserId: authService.currentNpm ?? 'guest',
+                currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
+                    ? 'Admin Perpus'
+                    : 'Mahasiswa ()',
+              )
+            : _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
     );
   }
 
@@ -940,12 +950,26 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 physics: const BouncingScrollPhysics(),
                 children: [
-                  _buildModernDrawerItem(
-                    icon: Icons.roofing_rounded,
-                    label: 'Beranda',
-                    badgeText: 'Utama',
-                    onTap: () => Navigator.pop(context),
-                  ),
+                                                          _buildModernDrawerItem(
+                      icon: Icons.dynamic_feed_rounded,
+                      label: 'Beranda',
+                      badgeText: 'Sosial',
+                      isHighlight: _selectedMenuIndex == 0,
+                      onTap: () {
+                        Navigator.pop(context);
+                        setState(() => _selectedMenuIndex = 0);
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      icon: Icons.auto_stories_rounded,
+                      label: 'Buku Kita',
+                      badgeText: 'Katalog',
+                      isHighlight: _selectedMenuIndex == 1,
+                      onTap: () {
+                        Navigator.pop(context);
+                        setState(() => _selectedMenuIndex = 1);
+                      },
+                    ),
                     _buildModernDrawerItem(
                       icon: Icons.badge_rounded,
                       label: 'Dosen STIELM',
@@ -1354,10 +1378,44 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
+                                          const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            showLicensePage(
+                              context: context,
+                              applicationName: 'Perpus STIELM',
+                              applicationVersion: '1.0.0',
+                              applicationLegalese: '© 2026 UPT Perpustakaan STIE Latifah Mubarokiyah',
+                              applicationIcon: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: Image.asset(
+                                  'assets/images/depan.png',
+                                  height: 48,
+                                  width: 48,
+                                  errorBuilder: (_, __, ___) => const Icon(Icons.school, size: 40, color: Color(0xFF0D47A1)),
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.policy_outlined, size: 16, color: Color(0xFF0D47A1)),
+                          label: const Text(
+                            'Lisensi Open Source',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: Color(0xFF0D47A1), width: 1.2),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
                         onPressed: () => Navigator.pop(context),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF0D47A1),
@@ -1596,3 +1654,4 @@ class _ModernOrbitPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
 }
+

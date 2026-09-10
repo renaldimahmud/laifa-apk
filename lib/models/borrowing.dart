@@ -19,12 +19,26 @@ class Borrowing {
     required this.status,
   });
 
-  factory Borrowing.fromJson(Map<String, dynamic> json) {
-    // Ambil NPM baik dari student_npm maupun npm
-    final rawNpm = json['student_npm'] ?? json['npm'] ?? '';
-    final rawName = json['nama'] ?? json['student_name'] ?? '';
+  // Hitung sisa hari sebelum jatuh tempo
+  int get daysLeft {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    final diff = due.difference(today).inDays;
+    return diff >= 0 ? diff : 0;
+  }
 
-    DateTime parseDateSafe(dynamic val) {
+  // Hitung hari keterlambatan jika melewati jatuh tempo
+  int get daysOverdue {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    final diff = today.difference(due).inDays;
+    return diff > 0 ? diff : 0;
+  }
+
+  factory Borrowing.fromJson(dynamic raw) {
+    DateTime parseDate(dynamic val) {
       if (val == null || val.toString().trim().isEmpty) return DateTime.now();
       try {
         return DateTime.parse(val.toString());
@@ -33,35 +47,47 @@ class Borrowing {
       }
     }
 
-    DateTime? parseReturnDateSafe(dynamic val) {
-      if (val == null || val.toString().trim().isEmpty) return null;
-      try {
-        return DateTime.parse(val.toString());
-      } catch (_) {
-        return null;
-      }
+    if (raw is List) {
+      final idVal = raw.isNotEmpty ? raw[0].toString() : '';
+      final npmVal = raw.length > 1 ? raw[1].toString() : '';
+      final nameVal = raw.length > 2 ? raw[2].toString() : '';
+      final bookVal = raw.length > 3 ? raw[3].toString() : '';
+      final bDate = raw.length > 4 ? parseDate(raw[4]) : DateTime.now();
+      final dDate = raw.length > 5 ? parseDate(raw[5]) : DateTime.now().add(const Duration(days: 7));
+      final statusVal = raw.length > 6 ? raw[6].toString() : 'borrowed';
+
+      return Borrowing(
+        id: idVal,
+        studentNpm: npmVal,
+        studentName: nameVal,
+        bookTitle: bookVal,
+        borrowDate: bDate,
+        dueDate: dDate,
+        status: statusVal,
+      );
+    }
+
+    if (raw is Map) {
+      final json = Map<String, dynamic>.from(raw);
+      return Borrowing(
+        id: (json['id'] ?? json['ID'] ?? '').toString(),
+        studentNpm: (json['student_npm'] ?? json['npm'] ?? json['Npm'] ?? '').toString(),
+        studentName: (json['student_name'] ?? json['nama'] ?? json['Nama'] ?? '').toString(),
+        bookTitle: (json['book_title'] ?? json['judul'] ?? json['Judul'] ?? '').toString(),
+        borrowDate: parseDate(json['borrow_date'] ?? json['tgl_pinjam']),
+        dueDate: parseDate(json['due_date'] ?? json['tgl_kembali']),
+        returnDate: json['return_date'] != null ? parseDate(json['return_date']) : null,
+        status: (json['status'] ?? 'borrowed').toString(),
+      );
     }
 
     return Borrowing(
-      id: json['id']?.toString() ?? '',
-      studentNpm: rawNpm.toString().trim(),
-      studentName: rawName.toString().trim(),
-      bookTitle: (json['book_title'] ?? json['title'] ?? 'Buku Perpustakaan').toString(),
-      borrowDate: parseDateSafe(json['borrow_date']),
-      dueDate: parseDateSafe(json['due_date']),
-      returnDate: parseReturnDateSafe(json['return_date']),
-      status: (json['status'] ?? 'active').toString().toLowerCase(),
+      id: '',
+      studentNpm: '',
+      bookTitle: '',
+      borrowDate: DateTime.now(),
+      dueDate: DateTime.now(),
+      status: 'borrowed',
     );
-  }
-
-  int get daysLeft {
-    if (status == 'returned') return 0;
-    return dueDate.difference(DateTime.now()).inDays;
-  }
-
-  int get daysOverdue {
-    if (status != 'overdue' && status != 'active') return 0;
-    final diff = DateTime.now().difference(dueDate).inDays;
-    return diff > 0 ? diff : 0;
   }
 }

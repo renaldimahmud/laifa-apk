@@ -5,6 +5,27 @@ import 'package:http/http.dart' as http;
 import '../models/admin_book.dart';
 
 class AdminBookService extends ChangeNotifier {
+  void setBooksFromDashboard(List<dynamic> rawBooks) {
+    final List<AdminBook> parsed = [];
+    for (var item in rawBooks) {
+      try {
+        if (item is Map<String, dynamic>) {
+          if ((item['id'] != null && item['id'].toString().isNotEmpty) ||
+              (item['title'] != null && item['title'].toString().isNotEmpty)) {
+            parsed.add(AdminBook.fromJson(item));
+          }
+        } else if (item is Map) {
+          parsed.add(AdminBook.fromJson(Map<String, dynamic>.from(item)));
+        }
+      } catch (e) {
+        debugPrint('⚠️ Skip invalid book row: $e');
+      }
+    }
+    _books = parsed;
+    _isLoading = false;
+    notifyListeners();
+    debugPrint('📚 Berhasil memuat ${_books.length} buku ke Dashboard Admin');
+  }
   static const String apiUrl =
       'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
 
@@ -206,3 +227,6 @@ class AdminBookService extends ChangeNotifier {
     }
   }
 }
+
+
+

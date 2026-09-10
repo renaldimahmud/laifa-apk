@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "303563563479",
+    "project_id": "arcane-woods-363901",
+    "storage_bucket": "arcane-woods-363901.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:303563563479:android:d0ff96a14cbfcda5c8eb92",
+        "android_client_info": {
+          "package_name": "com.example.perpus_stielm"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBqpxcuYT3ffszz-JZb3wzImVksR0OXJBk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

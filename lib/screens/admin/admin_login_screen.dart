@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/admin_service.dart';
 import '../../theme/app_theme.dart';
@@ -100,7 +100,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                     if (success && mounted) {
                       Navigator.pushReplacement(
                         context,
-                        MaterialPageRoute(builder: (context) => const AdminDashboard()),
+                        MaterialPageRoute(builder: (context) => const AdminDashboardScreen()),
                       );
                     } else if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -128,6 +128,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     );
   }
 }
+
 
 
 
