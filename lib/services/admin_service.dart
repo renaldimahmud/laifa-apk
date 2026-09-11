@@ -1,3 +1,4 @@
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -9,7 +10,7 @@ import '../models/reading_stat.dart';
 
 class AdminService extends ChangeNotifier {
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   bool _isAdminLoggedIn = false;
   String? _adminName;
@@ -159,6 +160,7 @@ class AdminService extends ChangeNotifier {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'action': 'reset_password',
+          'admin_secret': ApiConstants.adminSecret,
           'npm': npm,
         }),
       ).timeout(const Duration(seconds: 15));

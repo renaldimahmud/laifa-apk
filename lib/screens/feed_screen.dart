@@ -1,3 +1,4 @@
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -29,7 +30,7 @@ class _FeedScreenState extends State<FeedScreen> {
   final ImagePicker _picker = ImagePicker();
 
   final String _gasUploadUrl =
-      'https://script.google.com/macros/s/AKfycbzL_PGYhR-6Eoau_rM7_ZHV2ejYlz6SZjnRwUCoWcOrFElYxPdHuHnU9Uyjkzt3kF4/exec';
+      ApiConstants.gasUploadUrl;
 
   String _selectedCategory = 'Semua';
 

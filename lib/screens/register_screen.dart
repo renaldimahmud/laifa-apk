@@ -1,3 +1,4 @@
+import '../constants/api_constants.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -29,7 +30,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Timer? _debounceTimer;
 
   final String _gasEndpointUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   @override
   void initState() {

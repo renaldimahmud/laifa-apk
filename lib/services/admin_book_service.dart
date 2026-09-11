@@ -1,3 +1,4 @@
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -27,7 +28,7 @@ class AdminBookService extends ChangeNotifier {
     debugPrint('📚 Berhasil memuat ${_books.length} buku ke Dashboard Admin');
   }
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   List<AdminBook> _books = [];
   bool _isLoading = false;

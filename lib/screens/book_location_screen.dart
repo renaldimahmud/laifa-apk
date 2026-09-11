@@ -1,3 +1,4 @@
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -11,7 +12,7 @@ class BookLocationScreen extends StatefulWidget {
 
 class _BookLocationScreenState extends State<BookLocationScreen> {
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   List<dynamic> _books = [];
   List<dynamic> _filtered = [];

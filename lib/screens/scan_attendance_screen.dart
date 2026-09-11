@@ -1,3 +1,4 @@
+import '../constants/api_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
@@ -14,7 +15,7 @@ class ScanAttendanceScreen extends StatefulWidget {
 
 class _ScanAttendanceScreenState extends State<ScanAttendanceScreen> {
   static const String targetWebAppDataUrl = 
-      'https://script.google.com/macros/s/AKfycbzAgt8Uw5b0o27r7RkiI4Rh1c8AZz5e4VYE31Wpu5YwXcJlmopwynnAXJTkw_6rMkz5nw/exec';
+      ApiConstants.gasAttendanceUrl;
 
   final MobileScannerController _scannerController = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,

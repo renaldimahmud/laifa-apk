@@ -1,11 +1,12 @@
-﻿import 'package:flutter/material.dart';
+import '../constants/api_constants.dart';
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import '../models/admin_member.dart';
 
 class AdminMemberService extends ChangeNotifier {
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   List<AdminMember> _members = [];
   bool _isLoading = false;
