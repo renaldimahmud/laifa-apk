@@ -23,8 +23,6 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _isLoading = false;
 
-  late Timer _clockTimer;
-  DateTime _now = DateTime.now();
 
   int _currentImageIndex = 0;
   Timer? _wallpaperTimer;
@@ -42,12 +40,6 @@ class _LoginScreenState extends State<LoginScreen> {
     super.initState();
     initializeDateFormatting('id_ID', null);
 
-    _clockTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (mounted) {
-        setState(() => _now = DateTime.now());
-      }
-    });
-
     _wallpaperTimer = Timer.periodic(const Duration(seconds: 6), (timer) {
       if (mounted) {
         setState(() {
@@ -59,7 +51,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    _clockTimer.cancel();
     _wallpaperTimer?.cancel();
     _npmController.dispose();
     _passwordController.dispose();
@@ -115,8 +106,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final timeStr = DateFormat('HH : mm : ss').format(_now);
-    final dateStr = DateFormat('EEEE, d MMMM yyyy', 'id_ID').format(_now).toUpperCase();
 
     return Scaffold(
       body: Stack(
@@ -271,43 +260,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             const SizedBox(height: 20),
 
-                            // Jam Digital & Tanggal
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF0F172A).withValues(alpha: 0.55),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.12),
-                                  width: 1,
-                                ),
-                              ),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    timeStr,
-                                    style: const TextStyle(
-                                      color: Color(0xFF38BDF8),
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: 2.2,
-                                      fontFamily: 'monospace',
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    dateStr,
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.6),
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.8,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            // Jam Digital & Tanggal (Terisolasi)
+                            const LiveDigitalClock(),
                             const SizedBox(height: 20),
 
                             // Input NPM
@@ -466,6 +420,78 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ========== WIDGET JAM DIGITAL TERISOLASI ==========
+class LiveDigitalClock extends StatefulWidget {
+  const LiveDigitalClock({super.key});
+
+  @override
+  State<LiveDigitalClock> createState() => _LiveDigitalClockState();
+}
+
+class _LiveDigitalClockState extends State<LiveDigitalClock> {
+  late Timer _timer;
+  DateTime _currentTime = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (mounted) {
+        setState(() => _currentTime = DateTime.now());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final timeStr = DateFormat('HH : mm : ss').format(_currentTime);
+    final dateStr = DateFormat('EEEE, d MMMM yyyy', 'id_ID').format(_currentTime).toUpperCase();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F172A).withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.12),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        children: [
+          Text(
+            timeStr,
+            style: const TextStyle(
+              color: Color(0xFF38BDF8),
+              fontSize: 24,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 2.2,
+              fontFamily: 'monospace',
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            dateStr,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.6),
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.8,
             ),
           ),
         ],
