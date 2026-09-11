@@ -1,5 +1,4 @@
 import 'package:firebase_core/firebase_core.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'screens/splash_screen.dart';
@@ -26,11 +25,6 @@ void main() async {
   } catch (e) {
     debugPrint('Firebase init error (ignored): $e');
   }
-
-  await Supabase.initialize(
-    url: 'https://vvgtijznwxmypqkawues.supabase.co',
-    publishableKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ2Z3Rpanpud3hteXBxa2F3dWVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwMTgzOTEsImV4cCI6MjEwNDU5NDM5MX0.hCRvPAF9tohUQpWHVnB7w5G0aF7ba7PcJluJl6z0mOM',
-  );
 
   runApp(const PerpusSTIELMApp());
 }

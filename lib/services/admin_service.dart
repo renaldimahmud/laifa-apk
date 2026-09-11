@@ -1,4 +1,3 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -122,14 +121,25 @@ class AdminService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final List<Map<String, dynamic>> response = await Supabase.instance.client
-          .from('pengunjung')
-          .select();
+      final response = await http.get(
+        Uri.parse('$apiUrl?action=get_all_members'),
+      );
 
-      _members = response.map((item) => Member.fromJson(item)).toList();
-      debugPrint('✅ Berhasil load ${_members.length} anggota dari Supabase');
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        final List<dynamic> memberList = (decoded is Map && decoded.containsKey('data'))
+            ? decoded['data']
+            : (decoded is List ? decoded : []);
+
+        _members = memberList
+            .map((item) => Member.fromJson(Map<String, dynamic>.from(item)))
+            .toList();
+        debugPrint('✅ Berhasil load ${_members.length} anggota dari Google Sheets');
+      } else {
+        throw Exception('Server error: ${response.statusCode}');
+      }
     } catch (e) {
-      debugPrint('❌ Error fetchMembers Supabase: $e');
+      debugPrint('❌ Error fetchMembers GAS: $e');
       _errorMessage = e.toString();
     } finally {
       _isLoading = false;
