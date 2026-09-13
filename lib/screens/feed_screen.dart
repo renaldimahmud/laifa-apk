@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+﻿import 'package:cached_network_image/cached_network_image.dart';
 import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -719,6 +719,28 @@ class _FeedScreenState extends State<FeedScreen> {
             },
           ),
         ],
+      ),
+      floatingActionButton: SizedBox(
+        width: 56,
+        height: 56,
+        child: FloatingActionButton(
+          onPressed: _openCreatePostModal,
+          backgroundColor: Colors.transparent,
+          elevation: 4,
+          highlightElevation: 2,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: Image.asset(
+            'assets/images/beranda/posting.png',
+            width: 56,
+            height: 56,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => Container(
+              color: const Color(0xFF0D47A1),
+              child: const Icon(Icons.edit_note_rounded, color: Colors.white, size: 28),
+            ),
+          ),
+        ),
       ),
     );
   }
