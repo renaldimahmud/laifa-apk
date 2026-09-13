@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/admin_book.dart';
 
@@ -74,28 +75,25 @@ class AdminBookCard extends StatelessWidget {
         children: [
           Expanded(
             child: hasCover
-                ? Image.network(
-                    directCover,
+                ? CachedNetworkImage(
+                    imageUrl: directCover,
                     width: double.infinity,
                     fit: BoxFit.cover,
-                    cacheWidth: 350, // Optimasi RAM & GPU decoding
-                    loadingBuilder: (context, child, loadingProgress) {
-                      if (loadingProgress == null) return child;
-                      return Container(
-                        color: const Color(0xFFF1F5F9),
-                        child: const Center(
-                          child: SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Color(0xFF0D47A1),
-                            ),
+                    memCacheWidth: 350,
+                    placeholder: (context, url) => Container(
+                      color: const Color(0xFFF1F5F9),
+                      child: const Center(
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF0D47A1),
                           ),
                         ),
-                      );
-                    },
-                    errorBuilder: (context, error, stackTrace) =>
+                      ),
+                    ),
+                    errorWidget: (context, url, error) =>
                         _buildFallbackCover(book.title),
                   )
                 : _buildFallbackCover(book.title),

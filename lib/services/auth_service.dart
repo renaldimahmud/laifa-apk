@@ -19,6 +19,23 @@ class AuthService extends ChangeNotifier {
 
   String get apiUrl => ApiConstants.gasMainUrl;
 
+  // ========== CHECK SESSION ==========
+  Future<bool> checkSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedNpm = prefs.getString('user_npm');
+    final savedNama = prefs.getString('user_nama');
+    final loggedIn = prefs.getBool('is_logged_in') ?? false;
+
+    if (loggedIn && savedNpm != null) {
+      _currentNpm = savedNpm;
+      _currentNama = savedNama ?? savedNpm;
+      _isLoggedIn = true;
+      notifyListeners();
+      return true;
+    }
+    return false;
+  }
+
   // ========== LOGIN WITH ROLE ==========
   Future<Map<String, dynamic>> loginWithRole(String npm, String password) async {
     final cleanNpm = npm.trim();
@@ -34,7 +51,7 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  // ========== LOGIN (HTTP POST DENGAN JSON BODY) ==========
+  // ========== LOGIN ==========
   Future<bool> login(String npm, String password) async {
     _isLoading = true;
     _isLoggedIn = false;
@@ -45,36 +62,68 @@ class AuthService extends ChangeNotifier {
       final cleanNpm = npm.trim();
       final cleanPass = password.trim();
 
-      debugPrint('Mengirim login POST ke: $apiUrl');
-      final response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
+      final uri = Uri.parse(
+        '$apiUrl?action=login&npm=${Uri.encodeComponent(cleanNpm)}&password=${Uri.encodeComponent(cleanPass)}',
+      );
+
+      var response = await http.post(
+        uri,
+        headers: const {'Content-Type': 'application/json'},
         body: jsonEncode({
           'action': 'login',
           'npm': cleanNpm,
           'password': cleanPass,
         }),
-      ).timeout(const Duration(seconds: 20));
+      ).timeout(const Duration(seconds: 25));
 
-      debugPrint('Status login: ${response.statusCode}');
-      debugPrint('Body login: ${response.body}');
+      if (response.statusCode == 302 || response.statusCode == 301) {
+        final location = response.headers['location'];
+        if (location != null) {
+          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 25));
+        }
+      }
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true || data['status'] == 'success') {
-          final userData = data['data'] ?? {};
-          _currentNama = userData['nama']?.toString() ?? 'Pengguna';
-          _currentNpm = userData['npm']?.toString() ?? cleanNpm;
+        final res = jsonDecode(response.body);
+        if (res['success'] == true || res['status'] == 'success') {
           _isLoggedIn = true;
+          _currentNpm = cleanNpm;
+
+          // Ekstraksi nama: dukung nested res['data']['nama'] maupun root res['nama']
+          final Map<String, dynamic>? dataObj = (res['data'] is Map<String, dynamic>) 
+              ? res['data'] 
+              : null;
+
+          // Cari nama dari berbagai kemungkinan key backend GAS
+          dynamic rawNama = dataObj?['nama'] ?? 
+                            dataObj?['nama_lengkap'] ?? 
+                            dataObj?['name'] ?? 
+                            dataObj?['full_name'] ?? 
+                            res['nama'] ?? 
+                            res['nama_lengkap'] ?? 
+                            res['user']?['nama'] ?? 
+                            res['user']?['nama_lengkap'];
+
+          String parsedNama = (rawNama != null && rawNama.toString().trim().isNotEmpty)
+              ? rawNama.toString().trim()
+              : '';
+
+          // Jika nama kosong atau hanya berisi angka NPM, fallback ke 'Mahasiswa'
+          if (parsedNama.isEmpty || parsedNama == cleanNpm) {
+            _currentNama = 'Mahasiswa';
+          } else {
+            _currentNama = parsedNama;
+          }
 
           final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('user_npm', _currentNpm!);
+          await prefs.setString('user_nama', _currentNama!);
           await prefs.setBool('is_logged_in', true);
-          await prefs.setString('npm', _currentNpm!);
-          await prefs.setString('nama', _currentNama!);
 
+          notifyListeners();
           return true;
         } else {
-          _errorMessage = data['message'] ?? 'NPM atau Password salah';
+          _errorMessage = res['message'] ?? 'Login gagal. Periksa NPM dan password.';
           return false;
         }
       } else {
@@ -102,23 +151,38 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
+      final cleanNama = nama.trim();
+      final cleanNpm = npm.trim();
+      final cleanPass = password.trim();
+
+      final uri = Uri.parse(
+        '$apiUrl?action=register&nama=${Uri.encodeComponent(cleanNama)}&npm=${Uri.encodeComponent(cleanNpm)}&password=${Uri.encodeComponent(cleanPass)}',
+      );
+
+      var response = await http.post(
+        uri,
+        headers: const {'Content-Type': 'application/json'},
         body: jsonEncode({
           'action': 'register',
-          'nama': nama.trim(),
-          'npm': npm.trim(),
-          'password': password.trim(),
+          'nama': cleanNama,
+          'npm': cleanNpm,
+          'password': cleanPass,
         }),
       ).timeout(const Duration(seconds: 25));
 
+      if (response.statusCode == 302 || response.statusCode == 301) {
+        final location = response.headers['location'];
+        if (location != null) {
+          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 25));
+        }
+      }
+
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true || data['status'] == 'success') {
+        final res = jsonDecode(response.body);
+        if (res['success'] == true || res['status'] == 'success') {
           return true;
         } else {
-          _errorMessage = data['message'] ?? 'Gagal mendaftar';
+          _errorMessage = res['message'] ?? 'Gagal mendaftar akun.';
           return false;
         }
       } else {
@@ -134,21 +198,6 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  // ========== CHECK LOGIN STATUS / SESSION ==========
-  Future<void> checkSession() async {
-    await checkLoginStatus();
-  }
-
-  Future<void> checkLoginStatus() async {
-    final prefs = await SharedPreferences.getInstance();
-    _isLoggedIn = prefs.getBool('is_logged_in') ?? false;
-    if (_isLoggedIn) {
-      _currentNpm = prefs.getString('npm');
-      _currentNama = prefs.getString('nama');
-    }
-    notifyListeners();
-  }
-
   // ========== LOGOUT ==========
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
@@ -159,3 +208,4 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 }
+

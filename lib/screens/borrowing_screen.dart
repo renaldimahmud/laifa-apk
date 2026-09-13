@@ -125,14 +125,28 @@ class _BorrowingScreenState extends State<BorrowingScreen> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  ElevatedButton(
-                    onPressed: () => _handleReturn(borrowing),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0D47A1),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.amber.shade300),
                     ),
-                    child: const Text('Kembalikan Buku'),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.info_outline, size: 14, color: Colors.amber.shade900),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Kembalikan ke petugas',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.amber.shade900,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -146,21 +160,4 @@ class _BorrowingScreenState extends State<BorrowingScreen> {
       ),
     );
   }
-
-  void _handleReturn(Borrowing borrowing) async {
-    final success = await Provider.of<BorrowingService>(context, listen: false).returnBook(borrowing.id);
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(success ? 'Buku berhasil dikembalikan' : 'Gagal mengembalikan buku')),
-      );
-      if (success) {
-        final npm = Provider.of<AuthService>(context, listen: false).currentNpm;
-        Provider.of<BorrowingService>(context, listen: false).fetchBorrowings(npm!);
-      }
-    }
-  }
 }
-
-
-
-

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -9,7 +10,7 @@ class NotificationsScreen extends StatelessWidget {
 
   // Tautan Google Drive untuk file APK rilis STIELM Perpus
   // Ganti file ID / link dengan file APK yang Anda unggah di Google Drive
-  static const String apkDownloadUrl = 'https://drive.google.com/drive/folders/PERPUS_STIELM_APK_RELEASE';
+  static const String apkDownloadUrl = 'https://drive.google.com/drive/folders/1aPUr_0KCkDgaOJ-KkUNVyHe0WFw_I0kh?usp=sharing';
 
   String _normalizeCoverUrl(String? url) {
     if (url == null) return '';
@@ -303,11 +304,7 @@ class NotificationsScreen extends StatelessWidget {
                   width: double.infinity,
                   color: const Color(0xFFE2E8F0),
                   child: hasCover
-                      ? Image.network(
-                          directCover,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _buildFallbackCover(book.title),
-                        )
+                      ? CachedNetworkImage(imageUrl: directCover, fit: BoxFit.cover, placeholder: (_, __) => _buildFallbackCover(book.title), errorWidget: (_, __, ___) => _buildFallbackCover(book.title))
                       : _buildFallbackCover(book.title),
                 ),
               ),
@@ -466,3 +463,5 @@ class NotificationsScreen extends StatelessWidget {
     );
   }
 }
+
+

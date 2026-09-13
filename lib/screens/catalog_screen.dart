@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/book_service.dart';
@@ -147,10 +148,20 @@ class CatalogScreen extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: hasCover
-                      ? Image.network(
-                          directCover,
+                      ? CachedNetworkImage(
+                          imageUrl: directCover,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _buildFallbackCover(book.title),
+                          placeholder: (context, url) => Container(
+                            color: const Color(0xFFF1F5F9),
+                            child: const Center(
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            ),
+                          ),
+                          errorWidget: (context, url, error) => _buildFallbackCover(book.title),
                         )
                       : _buildFallbackCover(book.title),
                 ),

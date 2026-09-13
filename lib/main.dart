@@ -1,3 +1,5 @@
+import 'services/notification_listener_service.dart';
+import 'services/local_notification_service.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -22,6 +24,8 @@ void main() async {
 
   try {
     await Firebase.initializeApp();
+    await LocalNotificationService.initialize();
+    NotificationListenerService.startListening();
   } catch (e) {
     debugPrint('Firebase init error (ignored): $e');
   }
@@ -95,6 +99,8 @@ class _PerpusSTIELMAppState extends State<PerpusSTIELMApp> with WidgetsBindingOb
     );
   }
 }
+
+
 
 
 

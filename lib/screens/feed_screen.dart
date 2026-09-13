@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -28,20 +29,25 @@ class FeedScreen extends StatefulWidget {
 class _FeedScreenState extends State<FeedScreen> {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final ImagePicker _picker = ImagePicker();
+  final String _gasUploadUrl = ApiConstants.gasUploadUrl;
 
-  final String _gasUploadUrl =
-      ApiConstants.gasUploadUrl;
+  late final Stream<QuerySnapshot> _feedStream;
+  final ScrollController _scrollController = ScrollController();
 
-  String _selectedCategory = 'Semua';
+  @override
+  void initState() {
+    super.initState();
+    _feedStream = _firestore
+        .collection('campus_feed')
+        .orderBy('created_at', descending: true)
+        .snapshots();
+  }
 
-  final List<String> _categories = const [
-    'Semua',
-    'Ekonomi & Bisnis',
-    'Manajemen',
-    'Akuntansi',
-    'Riset & Skripsi',
-    'Info Kampus',
-  ];
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   static String? extractYoutubeId(String text) {
     final regExp = RegExp(
@@ -62,16 +68,15 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   String _resolveRole(String role, String authorId) {
-    final cleanId = authorId.trim();
-    if (cleanId.length == 4 && int.tryParse(cleanId) != null) {
-      return 'Dosen';
-    }
-    if (role.toLowerCase().contains('dosen')) {
-      return 'Dosen';
-    }
-    if (role.toLowerCase().contains('admin')) {
-      return 'Admin';
-    }
+    final cleanId = authorId.trim().replaceAll(RegExp(r'\D'), '');
+    if (cleanId.length == 4) return 'Dosen';
+    if (cleanId.length == 5) return 'Staf';
+    if (cleanId.length == 7) return 'Mahasiswa';
+
+    final lower = role.toLowerCase();
+    if (lower.contains('dosen')) return 'Dosen';
+    if (lower.contains('staf') || lower.contains('staff')) return 'Staf';
+    if (lower.contains('admin')) return 'Admin';
     return 'Mahasiswa';
   }
 
@@ -88,9 +93,9 @@ class _FeedScreenState extends State<FeedScreen> {
 
     final diff = DateTime.now().difference(postTime);
     if (diff.inSeconds < 60) return 'Baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
-    if (diff.inHours < 24) return '${diff.inHours} jam';
-    if (diff.inDays < 7) return '${diff.inDays} hr';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt lalu';
+    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+    if (diff.inDays < 7) return '${diff.inDays} hr lalu';
     return '${postTime.day.toString().padLeft(2, '0')}/${postTime.month.toString().padLeft(2, '0')}/${postTime.year}';
   }
 
@@ -123,9 +128,7 @@ class _FeedScreenState extends State<FeedScreen> {
           responseBody = await response.stream.bytesToString();
         }
 
-        if (responseBody.isEmpty) {
-          throw Exception('Respons server kosong');
-        }
+        if (responseBody.isEmpty) throw Exception('Respons server kosong');
 
         final result = jsonDecode(responseBody);
         if (result['status'] == 'success') {
@@ -144,17 +147,14 @@ class _FeedScreenState extends State<FeedScreen> {
 
   void _openCreatePostModal() {
     final contentController = TextEditingController();
-    String category = _categories[1];
     File? selectedImage;
     bool isUploading = false;
+    final effectiveRole = _resolveRole(widget.currentUserRole, widget.currentUserId);
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) {
           Future<void> pickImage(ImageSource source) async {
@@ -178,38 +178,53 @@ class _FeedScreenState extends State<FeedScreen> {
             }
           }
 
-          return Padding(
+          return Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
             padding: EdgeInsets.only(
-              left: 16,
-              right: 16,
-              top: 16,
-              bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+              left: 20,
+              right: 20,
+              top: 14,
+              bottom: MediaQuery.of(context).viewInsets.bottom + 20,
             ),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade300,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        'Buat Postingan',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Color(0xFF050505)),
+                        'Buat Postingan Baru',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF0F172A)),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close, color: Color(0xFF65676B)),
+                        icon: const Icon(Icons.close_rounded, color: Colors.black54),
                         onPressed: isUploading ? null : () => Navigator.pop(ctx),
                       ),
                     ],
                   ),
-                  const Divider(height: 1),
-                  const SizedBox(height: 12),
+                  const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                  const SizedBox(height: 14),
                   Row(
                     children: [
                       CircleAvatar(
                         radius: 20,
-                        backgroundColor: const Color(0xFF1877F2),
+                        backgroundColor: const Color(0xFF0D47A1),
                         child: Text(
                           widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'U',
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
@@ -222,65 +237,55 @@ class _FeedScreenState extends State<FeedScreen> {
                           children: [
                             Text(
                               widget.currentUserName,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF050505)),
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Color(0xFF0F172A)),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            const SizedBox(height: 2),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE4E6EB),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                widget.currentUserRole,
-                                style: const TextStyle(fontSize: 11, color: Color(0xFF65676B), fontWeight: FontWeight.w600),
-                              ),
+                            Text(
+                              effectiveRole,
+                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF0D47A1), fontWeight: FontWeight.w600),
                             ),
                           ],
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: category,
-                    decoration: InputDecoration(
-                      labelText: 'Kategori Topik',
-                      labelStyle: const TextStyle(fontSize: 13, color: Color(0xFF65676B)),
-                      filled: true,
-                      fillColor: const Color(0xFFF0F2F5),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    ),
-                    items: _categories
-                        .where((c) => c != 'Semua')
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 13))))
-                        .toList(),
-                    onChanged: isUploading ? null : (val) {
-                      if (val != null) setModalState(() => category = val);
-                    },
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   TextField(
                     controller: contentController,
-                    maxLines: 4,
+                    maxLines: 5,
                     enabled: !isUploading,
-                    decoration: const InputDecoration(
-                      hintText: 'Tulis diskusi atau tempel tautan YouTube / TikTok...',
-                      hintStyle: TextStyle(fontSize: 14, color: Color(0xFF65676B)),
-                      border: InputBorder.none,
+                    style: const TextStyle(fontSize: 14, height: 1.45, color: Color(0xFF0F172A)),
+                    decoration: InputDecoration(
+                      hintText: 'Apa yang ingin kamu bagikan hari ini?',
+                      hintStyle: TextStyle(fontSize: 13.5, color: Colors.grey.shade400),
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: Color(0xFF0D47A1), width: 1.5),
+                      ),
+                      contentPadding: const EdgeInsets.all(16),
                     ),
                   ),
                   if (selectedImage != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
                     Stack(
                       children: [
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                           child: Image.file(
                             selectedImage!,
                             width: double.infinity,
-                            height: 200,
+                            height: 180,
                             fit: BoxFit.cover,
                           ),
                         ),
@@ -290,42 +295,40 @@ class _FeedScreenState extends State<FeedScreen> {
                           child: InkWell(
                             onTap: isUploading ? null : () => setModalState(() => selectedImage = null),
                             child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: const BoxDecoration(
-                                color: Colors.black54,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.close, color: Colors.white, size: 18),
+                              padding: const EdgeInsets.all(6),
+                              decoration: const BoxDecoration(color: Colors.black87, shape: BoxShape.circle),
+                              child: const Icon(Icons.close, color: Colors.white, size: 16),
                             ),
                           ),
                         ),
                       ],
                     ),
                   ],
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     decoration: BoxDecoration(
-                      border: Border.all(color: const Color(0xFFCED0D4)),
-                      borderRadius: BorderRadius.circular(8),
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text(
-                          'Tambahkan ke postingan',
-                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Color(0xFF050505)),
+                          'Sertakan Media',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Color(0xFF334155)),
                         ),
                         Row(
                           children: [
                             IconButton(
-                              tooltip: 'Pilih dari Galeri',
-                              icon: const Icon(Icons.photo_library_rounded, color: Color(0xFF45BD62)),
+                              tooltip: 'Dari Galeri',
+                              icon: const Icon(Icons.photo_library_rounded, color: Color(0xFF16A34A), size: 22),
                               onPressed: isUploading ? null : () => pickImage(ImageSource.gallery),
                             ),
                             IconButton(
-                              tooltip: 'Ambil dari Kamera',
-                              icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF1877F2)),
+                              tooltip: 'Buka Kamera',
+                              icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF0D47A1), size: 22),
                               onPressed: isUploading ? null : () => pickImage(ImageSource.camera),
                             ),
                           ],
@@ -333,15 +336,15 @@ class _FeedScreenState extends State<FeedScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
-                    height: 44,
-                    child: ElevatedButton(
+                    height: 48,
+                    child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1877F2),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        backgroundColor: const Color(0xFF0D47A1),
                         elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
                       onPressed: isUploading
                           ? null
@@ -359,13 +362,14 @@ class _FeedScreenState extends State<FeedScreen> {
 
                                 await _firestore.collection('campus_feed').add({
                                   'author_name': widget.currentUserName,
-                                  'author_role': widget.currentUserRole,
+                                  'author_role': effectiveRole,
                                   'author_id': widget.currentUserId,
-                                  'category': category,
+                                  'category': 'Umum',
                                   'content': text,
                                   'image_url': imageUrl,
                                   'likes_count': 0,
                                   'liked_by': <String>[],
+                                  'user_reactions': <String, dynamic>{},
                                   'comments_count': 0,
                                   'created_at': FieldValue.serverTimestamp(),
                                 });
@@ -380,24 +384,18 @@ class _FeedScreenState extends State<FeedScreen> {
                                 }
                               }
                             },
-                      child: isUploading
+                      icon: isUploading ? const SizedBox.shrink() : const Icon(Icons.send_rounded, color: Colors.white, size: 18),
+                      label: isUploading
                           ? const Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                                ),
+                                SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
                                 SizedBox(width: 10),
-                                Text(
-                                  'Mengunggah gambar...',
-                                  style: TextStyle(color: Colors.white, fontSize: 13),
-                                ),
+                                Text('Mengunggah...', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
                               ],
                             )
                           : const Text(
-                              'Posting',
+                              'Bagikan Postingan',
                               style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                             ),
                     ),
@@ -419,11 +417,43 @@ class _FeedScreenState extends State<FeedScreen> {
       await postRef.update({
         'likes_count': FieldValue.increment(-1),
         'liked_by': FieldValue.arrayRemove([widget.currentUserId]),
+        'user_reactions.${widget.currentUserId}': FieldValue.delete(),
       });
     } else {
       await postRef.update({
         'likes_count': FieldValue.increment(1),
         'liked_by': FieldValue.arrayUnion([widget.currentUserId]),
+        'user_reactions.${widget.currentUserId}': '👍',
+      });
+    }
+  }
+
+  Future<void> _applyPostReaction(String postId, String emoji) async {
+    final postRef = _firestore.collection('campus_feed').doc(postId);
+    final snap = await postRef.get();
+    if (!snap.exists) return;
+
+    final data = snap.data() ?? {};
+    final likedBy = List<dynamic>.from(data['liked_by'] ?? []);
+    final userReactions = Map<String, dynamic>.from(data['user_reactions'] ?? {});
+
+    if (userReactions[widget.currentUserId] == emoji) {
+      userReactions.remove(widget.currentUserId);
+      likedBy.remove(widget.currentUserId);
+      await postRef.update({
+        'likes_count': likedBy.length,
+        'liked_by': likedBy,
+        'user_reactions': userReactions,
+      });
+    } else {
+      if (!likedBy.contains(widget.currentUserId)) {
+        likedBy.add(widget.currentUserId);
+      }
+      userReactions[widget.currentUserId] = emoji;
+      await postRef.update({
+        'likes_count': likedBy.length,
+        'liked_by': likedBy,
+        'user_reactions': userReactions,
       });
     }
   }
@@ -432,15 +462,20 @@ class _FeedScreenState extends State<FeedScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text('Hapus Postingan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        content: const Text('Apakah Anda yakin ingin menghapus postingan ini dari beranda?'),
+        content: const Text('Apakah Anda yakin ingin menghapus kiriman ini dari linimasa kampus?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Batal', style: TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade600,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
             onPressed: () async {
               Navigator.pop(ctx);
               await _firestore.collection('campus_feed').doc(postId).delete();
@@ -456,10 +491,7 @@ class _FeedScreenState extends State<FeedScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (ctx) => FullCommentSheet(
         postId: postId,
         currentUserId: widget.currentUserId,
@@ -503,550 +535,926 @@ class _FeedScreenState extends State<FeedScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    Query query = _firestore.collection('campus_feed').orderBy('created_at', descending: true);
-    if (_selectedCategory != 'Semua') {
-      query = query.where('category', isEqualTo: _selectedCategory);
-    }
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openCreatePostModal,
-        backgroundColor: const Color(0xFF1877F2),
-        elevation: 4,
-        highlightElevation: 8,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        icon: const Icon(Icons.edit, color: Colors.white, size: 20),
-        label: const Text(
-          'Posting',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
-        ),
+  void _openFullscreenImage(String imageUrl) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FullscreenImageViewer(imageUrl: imageUrl),
       ),
-      // BACKGROUND GRADASI HIJAU GELAP KEHITAMAN MODERN (Kontras tegas pembatas antar postingan)
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFFE2E7ED), // Abu-abu terang bersih
-              Color(0xFFE8EDF2),
-              Color(0xFFEDF1F5),
-            ],
-            stops: [0.0, 0.45, 1.0],
-          ),
-        ),
-        child: CustomScrollView(
-          slivers: [
-            // Header Input "Apa yang Anda pikirkan" ala FB
-            SliverToBoxAdapter(
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.25),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 20,
-                      backgroundColor: const Color(0xFF1877F2),
-                      child: Text(
-                        widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'U',
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: InkWell(
-                        onTap: _openCreatePostModal,
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0F2F5),
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          child: const Text(
-                            'Apa yang Anda pikirkan?',
-                            style: TextStyle(color: Color(0xFF65676B), fontSize: 14),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    InkWell(
-                      onTap: _openCreatePostModal,
-                      borderRadius: BorderRadius.circular(8),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.photo_library_rounded, color: Color(0xFF45BD62), size: 22),
-                            SizedBox(height: 2),
-                            Text(
-                              'Foto',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF65676B)),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+    );
+  }
 
-            // Tab Kategori Topik (Format Horizontal Pills Rapi Tanpa Terpotong)
-            SliverToBoxAdapter(
-              child: Container(
-                height: 38,
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  itemCount: _categories.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
-                  itemBuilder: (context, idx) {
-                    final cat = _categories[idx];
-                    final isSelected = cat == _selectedCategory;
-                    return InkWell(
-                      onTap: () => setState(() => _selectedCategory = cat),
-                      borderRadius: BorderRadius.circular(20),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: isSelected ? const Color(0xFF1877F2) : Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: isSelected ? const Color(0xFF1877F2) : const Color(0xFFCED0D4),
-                            width: 1,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.04),
-                              blurRadius: 4,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Text(
-                          cat,
-                          style: TextStyle(
-                            color: isSelected ? Colors.white : const Color(0xFF050505),
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-
-            // Daftar Kiriman Feed Linimasa
-            StreamBuilder<QuerySnapshot>(
-              stream: query.snapshots(),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const SliverFillRemaining(
-                    child: Center(child: CircularProgressIndicator(color: Color(0xFF1877F2))),
-                  );
-                }
-
-                final docs = snapshot.data?.docs ?? [];
-                if (docs.isEmpty) {
-                  return const SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.feed_outlined, size: 64, color: Color(0xFF8A8D91)),
-                          SizedBox(height: 10),
-                          Text(
-                            'Belum ada kiriman di linimasa ini',
-                            style: TextStyle(color: Color(0xFF65676B), fontSize: 13),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final data = docs[index].data() as Map<String, dynamic>;
-                      final postId = docs[index].id;
-                      final author = data['author_name'] ?? 'Anonim';
-                      final rawRole = (data['author_role'] ?? 'Mahasiswa').toString();
-                    final authorId = data['author_id'] ?? '';
-                    final role = _resolveRole(rawRole, authorId);
-                      final category = data['category'] ?? 'Umum';
-                      final content = data['content'] ?? '';
-                      final imageUrl = data['image_url'] as String?;
-                      final ytId = extractYoutubeId(content);
-                      final tiktokUrl = extractTiktokUrl(content);
-
-                      final likes = (data['likes_count'] ?? 0) as int;
-                      final commentsCount = (data['comments_count'] ?? 0) as int;
-                      final likedBy = (data['liked_by'] as List<dynamic>?) ?? [];
-                      final isLiked = likedBy.contains(widget.currentUserId);
-                      final timeAgo = _formatTimeAgo(data['created_at']);
-                      final bool canDelete = widget.currentUserId == authorId ||
-                          widget.currentUserRole.toLowerCase().contains('admin');
-
-                      // KARTU POSTINGAN DENGAN BATAS TEGAS & ELEVASI NYATA
-                      return Container(
-                        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1.2),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF1E293B).withValues(alpha: 0.08),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                CircleAvatar(
-                                  radius: 20,
-                                  backgroundColor: const Color(0xFF1877F2),
-                                  child: Text(
-                                    author.isNotEmpty ? author[0].toUpperCase() : 'U',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        author,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 14,
-                                          color: Color(0xFF050505),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Wrap(
-                                        crossAxisAlignment: WrapCrossAlignment.center,
-                                        spacing: 4,
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                            decoration: BoxDecoration(
-                                              color: role == 'Dosen'
-                                                  ? const Color(0xFFE8F5E9)
-                                                  : const Color(0xFFE7F3FF),
-                                              borderRadius: BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              role,
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.bold,
-                                                color: role == 'Dosen'
-                                                    ? const Color(0xFF2E7D32)
-                                                    : const Color(0xFF1877F2),
-                                              ),
-                                            ),
-                                          ),
-                                          const Text('•', style: TextStyle(fontSize: 10, color: Color(0xFF8A8D91))),
-                                          Text(
-                                            timeAgo,
-                                            style: const TextStyle(fontSize: 11, color: Color(0xFF65676B)),
-                                          ),
-                                          const Text('•', style: TextStyle(fontSize: 10, color: Color(0xFF8A8D91))),
-                                          Text(
-                                            category,
-                                            style: const TextStyle(fontSize: 11, color: Color(0xFF65676B), fontWeight: FontWeight.w500),
-                                          ),
-                                          const Icon(Icons.public, size: 11, color: Color(0xFF8A8D91)),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (canDelete)
-                                  PopupMenuButton<String>(
-                                    icon: const Icon(Icons.more_horiz, size: 20, color: Color(0xFF65676B)),
-                                    onSelected: (val) {
-                                      if (val == 'delete') _confirmDeletePost(postId);
-                                    },
-                                    itemBuilder: (context) => const [
-                                      PopupMenuItem(
-                                        value: 'delete',
-                                        child: Row(
-                                          children: [
-                                            Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
-                                            SizedBox(width: 8),
-                                            Text('Hapus', style: TextStyle(color: Colors.redAccent, fontSize: 13)),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                              ],
-                            ),
-
-                            // Teks Postingan & Judul Video Cerdas
-                            const SizedBox(height: 10),
-                            if (ytId != null)
-                              SmartVideoTitleDisplay(
-                                content: content,
-                                videoId: ytId,
-                                fontSize: 14,
-                              )
-                            else if (tiktokUrl != null)
-                              SmartTiktokTitleDisplay(
-                                content: content,
-                                tiktokUrl: tiktokUrl,
-                                fontSize: 14,
-                              )
-                            else
-                              Text(content, style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF050505))),
-
-                            // 1. Kartu Video YouTube
-                            if (ytId != null) ...[
-                              const SizedBox(height: 10),
-                              InkWell(
-                                onTap: () => _openDedicatedVideoPage(data, postId, ytId),
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: Colors.black,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: AspectRatio(
-                                    aspectRatio: 16 / 9,
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        Image.network(
-                                          'https://img.youtube.com/vi/$ytId/hqdefault.jpg',
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => Container(color: Colors.black87),
-                                        ),
-                                        Container(color: Colors.black.withValues(alpha: 0.25)),
-                                        Center(
-                                          child: Container(
-                                            padding: const EdgeInsets.all(14),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFCC0000),
-                                              shape: BoxShape.circle,
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: Colors.black.withValues(alpha: 0.45),
-                                                  blurRadius: 10,
-                                                  offset: const Offset(0, 3),
-                                                ),
-                                              ],
-                                            ),
-                                            child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 38),
-                                          ),
-                                        ),
-                                        Positioned(
-                                          left: 10,
-                                          bottom: 10,
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                            decoration: BoxDecoration(
-                                              color: Colors.black.withValues(alpha: 0.75),
-                                              borderRadius: BorderRadius.circular(16),
-                                            ),
-                                            child: const Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(Icons.play_circle_fill, color: Colors.red, size: 14),
-                                                SizedBox(width: 5),
-                                                Text(
-                                                  'Tonton di YouTube',
-                                                  style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-
-                            // 2. Kartu Video TikTok
-                            if (tiktokUrl != null && ytId == null) ...[
-                              const SizedBox(height: 10),
-                              TiktokFeedPreviewCard(
-                                tiktokUrl: tiktokUrl,
-                                onTap: () => _openTiktokPage(data, postId, tiktokUrl),
-                              ),
-                            ],
-
-                            if (imageUrl != null && imageUrl.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: Image.network(
-                                  imageUrl,
-                                  width: double.infinity,
-                                  fit: BoxFit.cover,
-                                  loadingBuilder: (context, child, progress) {
-                                    if (progress == null) return child;
-                                    return Container(
-                                      height: 200,
-                                      color: const Color(0xFFF0F2F5),
-                                      child: const Center(child: CircularProgressIndicator()),
-                                    );
-                                  },
-                                  errorBuilder: (context, error, stackTrace) {
-                                    return Container(
-                                      height: 140,
-                                      color: const Color(0xFFF0F2F5),
-                                      child: const Center(
-                                        child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 12),
-                            if (likes > 0 || commentsCount > 0) ...[
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  if (likes > 0)
-                                    Row(
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.all(3),
-                                          decoration: const BoxDecoration(
-                                            color: Color(0xFF1877F2),
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Icon(Icons.thumb_up_alt_rounded, size: 10, color: Colors.white),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text('$likes', style: const TextStyle(fontSize: 12, color: Color(0xFF65676B))),
-                                      ],
-                                    )
-                                  else
-                                    const SizedBox.shrink(),
-                                  if (commentsCount > 0)
-                                    Text(
-                                      '$commentsCount Komentar',
-                                      style: const TextStyle(fontSize: 12, color: Color(0xFF65676B)),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                            ],
-                            const Divider(height: 1, color: Color(0xFFCED0D4)),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: InkWell(
-                                    onTap: () => _toggleLike(postId, likedBy),
-                                    borderRadius: BorderRadius.circular(6),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(vertical: 8),
-                                      child: Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            isLiked ? Icons.thumb_up_alt_rounded : Icons.thumb_up_outlined,
-                                            size: 18,
-                                            color: isLiked ? const Color(0xFF1877F2) : const Color(0xFF65676B),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            'Suka',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: isLiked ? FontWeight.bold : FontWeight.w600,
-                                              color: isLiked ? const Color(0xFF1877F2) : const Color(0xFF65676B),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: InkWell(
-                                    onTap: () => _openCommentsModal(postId),
-                                    borderRadius: BorderRadius.circular(6),
-                                    child: const Padding(
-                                      padding: EdgeInsets.symmetric(vertical: 8),
-                                      child: Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Icon(Icons.chat_bubble_outline_rounded, size: 18, color: Color(0xFF65676B)),
-                                          SizedBox(width: 6),
-                                          Text(
-                                            'Komentar',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: Color(0xFF65676B),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                    childCount: docs.length,
-                  ),
-                );
-              },
+  Widget _buildPostActionChip(IconData icon, String label, Color color, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 18),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
             ),
           ],
         ),
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF1F5F9),
+      body: CustomScrollView(
+        controller: _scrollController,
+        key: const PageStorageKey<String>('campus_feed_permanent_scroll_key'),
+        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.03),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 19,
+                        backgroundColor: const Color(0xFF0D47A1),
+                        child: Text(
+                          widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'U',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: InkWell(
+                          onTap: _openCreatePostModal,
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: const Text(
+                              'Apa yang ingin kamu bagikan hari ini?',
+                              style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _buildPostActionChip(Icons.edit_note_rounded, 'Tulis Post', const Color(0xFF0D47A1), _openCreatePostModal),
+                      _buildPostActionChip(Icons.image_outlined, 'Foto/Video', const Color(0xFF16A34A), _openCreatePostModal),
+                      _buildPostActionChip(Icons.article_outlined, 'Dokumen', const Color(0xFFD97706), _openCreatePostModal),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          StreamBuilder<QuerySnapshot>(
+            stream: _feedStream,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+                return const SliverFillRemaining(
+                  child: Center(child: CircularProgressIndicator(color: Color(0xFF0D47A1))),
+                );
+              }
+
+              final docs = snapshot.data?.docs ?? [];
+              if (docs.isEmpty) {
+                return SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE2E8F0).withValues(alpha: 0.5),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.forum_outlined, size: 54, color: Color(0xFF64748B)),
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Belum Ada Diskusi di Linimasa',
+                          style: TextStyle(color: Color(0xFF1E293B), fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Tulis pemikiran atau bagikan materi perkuliahan sekarang.',
+                          style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              return SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final doc = docs[index];
+                    final data = doc.data() as Map<String, dynamic>;
+                    final postId = doc.id;
+
+                    return FeedPostCard(
+                      key: ValueKey<String>(postId),
+                      postId: postId,
+                      data: data,
+                      currentUserId: widget.currentUserId,
+                      currentUserRole: widget.currentUserRole,
+                      currentUserName: widget.currentUserName,
+                      formatTimeAgo: _formatTimeAgo,
+                      resolveRole: _resolveRole,
+                      onToggleLike: _toggleLike,
+                      onApplyReaction: _applyPostReaction,
+                      onDeletePost: _confirmDeletePost,
+                      onOpenComments: _openCommentsModal,
+                      onOpenFullscreenImage: _openFullscreenImage,
+                      onOpenYoutube: (pId, vId) => _openDedicatedVideoPage(data, pId, vId),
+                      onOpenTiktok: (pId, tUrl) => _openTiktokPage(data, pId, tUrl),
+                    );
+                  },
+                  childCount: docs.length,
+                  findChildIndexCallback: (Key key) {
+                    final ValueKey<String> valueKey = key as ValueKey<String>;
+                    final String id = valueKey.value;
+                    final idx = docs.indexWhere((doc) => doc.id == id);
+                    return idx >= 0 ? idx : null;
+                  },
+                  addAutomaticKeepAlives: true,
+                  addRepaintBoundaries: true,
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-/// KOMPONEN KOMENTAR LENGKAP FB UNTUK POSTINGAN TEKS / GAMBAR DI BERANDA
+class FeedPostCard extends StatefulWidget {
+  final String postId;
+  final Map<String, dynamic> data;
+  final String currentUserId;
+  final String currentUserRole;
+  final String currentUserName;
+  final String Function(dynamic) formatTimeAgo;
+  final String Function(String, String) resolveRole;
+  final Future<void> Function(String, List<dynamic>) onToggleLike;
+  final Future<void> Function(String, String) onApplyReaction;
+  final void Function(String) onDeletePost;
+  final void Function(String) onOpenComments;
+  final void Function(String) onOpenFullscreenImage;
+  final void Function(String, String) onOpenYoutube;
+  final void Function(String, String) onOpenTiktok;
+
+  const FeedPostCard({
+    super.key,
+    required this.postId,
+    required this.data,
+    required this.currentUserId,
+    required this.currentUserRole,
+    required this.currentUserName,
+    required this.formatTimeAgo,
+    required this.resolveRole,
+    required this.onToggleLike,
+    required this.onApplyReaction,
+    required this.onDeletePost,
+    required this.onOpenComments,
+    required this.onOpenFullscreenImage,
+    required this.onOpenYoutube,
+    required this.onOpenTiktok,
+  });
+
+  @override
+  State<FeedPostCard> createState() => _FeedPostCardState();
+}
+
+class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClientMixin {
+  final TextEditingController _inlineCommentCtrl = TextEditingController();
+  final FocusNode _inlineCommentFocus = FocusNode();
+  bool _isSavingContent = false;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void dispose() {
+    _inlineCommentCtrl.dispose();
+    _inlineCommentFocus.dispose();
+    super.dispose();
+  }
+
+  void _showReactionPickerSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (bCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Tanggapi Postingan',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF334155)),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  for (final emoji in ['👍', '❤️', '🥰', '😆', '😮', '😢', '😡'])
+                    InkWell(
+                      onTap: () {
+                        Navigator.pop(bCtx);
+                        widget.onApplyReaction(widget.postId, emoji);
+                      },
+                      borderRadius: BorderRadius.circular(24),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6.0),
+                        child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openEmojiSheetForComment() {
+    final List<String> allEmojis = [
+      '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇',
+      '🙂', '🙃', '😉', '😌', '😍', '🥰', '😘', '😗', '😙', '😚',
+      '😋', '😛', '😝', '😜', '🤪', '🤨', '🧐', '🤓', '😎', '🤩',
+      '🥳', '😏', '😒', '😞', '😔', '😟', '😕', '🙁', '😣', '😖',
+      '😫', '😩', '🥺', '😢', '😭', '😤', '😠', '😡', '🤯', '😳',
+      '🥵', '🥶', '😱', '😨', '😰', '😥', '😓', '🤗', '🤔', '🤭',
+      '🤫', '🤥', '😶', '😐', '😑', '😬', '🙄', '😯', '😦', '😧',
+      '👍', '👎', '👏', '🙌', '👐', '🤲', '🤝', '🙏', '✌️', '🤞',
+      '🤟', '🤘', '👌', '🤌', '🤏', '👈', '👉', '👆', '👇', '☝️',
+      '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔',
+      '🔥', '✨', '🌟', '⭐', '📚', '🎓', '📝', '📖', '💡', '🎉',
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Container(
+          height: 280,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Pilih Emotikon Lengkap',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A)),
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: GridView.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 7,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                  ),
+                  itemCount: allEmojis.length,
+                  itemBuilder: (context, idx) {
+                    final emoji = allEmojis[idx];
+                    return InkWell(
+                      onTap: () {
+                        setState(() {
+                          _inlineCommentCtrl.text = _inlineCommentCtrl.text + emoji;
+                          _inlineCommentCtrl.selection = TextSelection.fromPosition(
+                            TextPosition(offset: _inlineCommentCtrl.text.length),
+                          );
+                        });
+                        Navigator.pop(ctx);
+                        _inlineCommentFocus.requestFocus();
+                      },
+                      borderRadius: BorderRadius.circular(10),
+                      child: Center(
+                        child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _savePostContentToDevice(String? imageUrl, String textContent) async {
+    setState(() => _isSavingContent = true);
+    try {
+      String saveDir = '/storage/emulated/0/Download';
+      final dir = Directory(saveDir);
+      if (!dir.existsSync()) {
+        saveDir = '/storage/emulated/0/Pictures';
+      }
+
+      if (imageUrl != null && imageUrl.isNotEmpty) {
+        final res = await http.get(Uri.parse(imageUrl));
+        if (res.statusCode == 200) {
+          final fileName = 'STIELM_${DateTime.now().millisecondsSinceEpoch}.jpg';
+          final file = File('$saveDir/$fileName');
+          await file.writeAsBytes(res.bodyBytes);
+
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Foto postingan berhasil disimpan:\n$fileName'),
+                backgroundColor: const Color(0xFF15803D),
+                behavior: SnackBarBehavior.floating,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            );
+          }
+        } else {
+          throw Exception('Gagal mengunduh gambar');
+        }
+      } else {
+        final fileName = 'STIELM_catatan_${DateTime.now().millisecondsSinceEpoch}.txt';
+        final file = File('$saveDir/$fileName');
+        await file.writeAsString(textContent);
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Konten teks postingan disimpan ke Download:\n$fileName'),
+              backgroundColor: const Color(0xFF15803D),
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyimpan konten: $e'),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingContent = false);
+    }
+  }
+
+  Future<void> _submitInlineComment() async {
+    final text = _inlineCommentCtrl.text.trim();
+    if (text.isEmpty) return;
+    _inlineCommentCtrl.clear();
+    _inlineCommentFocus.unfocus();
+
+    final postRef = FirebaseFirestore.instance.collection('campus_feed').doc(widget.postId);
+    await postRef.collection('comments').add({
+      'author_name': widget.currentUserName,
+      'author_role': widget.currentUserRole,
+      'author_id': widget.currentUserId,
+      'comment': text,
+      'user_reactions': <String, dynamic>{},
+      'likes_count': 0,
+      'created_at': FieldValue.serverTimestamp(),
+    });
+    await postRef.update({'comments_count': FieldValue.increment(1)});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+
+    final author = (widget.data['author_name'] ?? 'Anonim').toString();
+    final rawRole = (widget.data['author_role'] ?? 'Mahasiswa').toString();
+    final authorId = (widget.data['author_id'] ?? '').toString();
+    final role = widget.resolveRole(rawRole, authorId);
+    final isDosen = role == 'Dosen';
+
+    final content = (widget.data['content'] ?? '').toString();
+    final imageUrl = widget.data['image_url'] as String?;
+    final ytId = _FeedScreenState.extractYoutubeId(content);
+    final tiktokUrl = _FeedScreenState.extractTiktokUrl(content);
+
+    final likes = (widget.data['likes_count'] ?? 0) as int;
+    final commentsCount = (widget.data['comments_count'] ?? 0) as int;
+    final likedBy = (widget.data['liked_by'] as List<dynamic>?) ?? [];
+    final isLiked = likedBy.contains(widget.currentUserId);
+    final userReactions = Map<String, dynamic>.from(widget.data['user_reactions'] ?? {});
+    final currentUserReaction = userReactions[widget.currentUserId] as String?;
+
+    final timeAgo = widget.formatTimeAgo(widget.data['created_at']);
+    final bool canDelete = widget.currentUserId == authorId ||
+        widget.currentUserRole.toLowerCase().contains('admin');
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                CircleAvatar(
+                  radius: 21,
+                  backgroundColor: isDosen ? const Color(0xFF0F172A) : const Color(0xFF1E88E5),
+                  child: isDosen
+                      ? Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFF10B981), width: 1.5),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            author.isNotEmpty ? author[0].toUpperCase() : 'U',
+                            style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.w900, fontSize: 16),
+                          ),
+                        )
+                      : Text(
+                          author.isNotEmpty ? author[0].toUpperCase() : 'U',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16),
+                        ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              author,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14.5,
+                                color: Color(0xFF0F172A),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (isDosen) ...[
+                            const SizedBox(width: 5),
+                            const Icon(Icons.verified_rounded, color: Color(0xFF0D47A1), size: 16),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Text(timeAgo, style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                          const Text('  •  ', style: TextStyle(color: Colors.grey, fontSize: 10)),
+                          const Icon(Icons.public, size: 12, color: Colors.grey),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (canDelete)
+                  PopupMenuButton<String>(
+                    icon: Icon(Icons.more_horiz_rounded, size: 20, color: Colors.grey.shade600),
+                    onSelected: (val) {
+                      if (val == 'delete') widget.onDeletePost(widget.postId);
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                            SizedBox(width: 8),
+                            Text('Hapus Kiriman', style: TextStyle(color: Colors.redAccent, fontSize: 13, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: ytId != null
+                ? SmartVideoTitleDisplay(content: content, videoId: ytId, fontSize: 14)
+                : tiktokUrl != null
+                    ? SmartTiktokTitleDisplay(content: content, tiktokUrl: tiktokUrl, fontSize: 14)
+                    : Text(
+                        content,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          height: 1.45,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+          ),
+
+          if (imageUrl != null && imageUrl.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: GestureDetector(
+                onDoubleTap: () => widget.onOpenFullscreenImage(imageUrl),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: CachedNetworkImage(
+                    imageUrl: imageUrl,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Container(
+                      height: 220,
+                      color: const Color(0xFFF1F5F9),
+                      child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                    ),
+                    errorWidget: (context, url, error) => Container(
+                      height: 140,
+                      color: const Color(0xFFF1F5F9),
+                      child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+
+          if (ytId != null) ...[
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: InkWell(
+                onTap: () => widget.onOpenYoutube(widget.postId, ytId),
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(16)),
+                  clipBehavior: Clip.antiAlias,
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CachedNetworkImage(
+                          imageUrl: 'https://img.youtube.com/vi/$ytId/hqdefault.jpg',
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => Container(color: Colors.black87),
+                          errorWidget: (_, __, ___) => Container(color: Colors.black87),
+                        ),
+                        Container(color: Colors.black.withValues(alpha: 0.25)),
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: const BoxDecoration(color: Color(0xFFCC0000), shape: BoxShape.circle),
+                            child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+
+          if (tiktokUrl != null && ytId == null) ...[
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: TiktokFeedPreviewCard(
+                tiktokUrl: tiktokUrl,
+                onTap: () => widget.onOpenTiktok(widget.postId, tiktokUrl),
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 14),
+
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                InkWell(
+                  onTap: () => widget.onToggleLike(widget.postId, likedBy),
+                  onLongPress: () => _showReactionPickerSheet(context),
+                  borderRadius: BorderRadius.circular(20),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (currentUserReaction != null && currentUserReaction != '👍')
+                          Text(currentUserReaction, style: const TextStyle(fontSize: 18))
+                        else ...[
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: isLiked ? const Color(0xFF0D47A1) : const Color(0xFF64748B),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.thumb_up_rounded, size: 11, color: Colors.white),
+                          ),
+                          const SizedBox(width: 5),
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFE11D48),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.favorite_rounded, size: 11, color: Colors.white),
+                          ),
+                        ],
+                        const SizedBox(width: 8),
+                        Text(
+                          '$likes',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isLiked ? const Color(0xFF0D47A1) : const Color(0xFF475569),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                InkWell(
+                  onTap: () => widget.onOpenComments(widget.postId),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.mode_comment_outlined, size: 17, color: Color(0xFF64748B)),
+                        const SizedBox(width: 5),
+                        Text('$commentsCount', style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  icon: const Icon(Icons.share_outlined, size: 18, color: Color(0xFF64748B)),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: content));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Tautan kiriman disalin')),
+                    );
+                  },
+                ),
+                const SizedBox(width: 14),
+                _isSavingContent
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0D47A1)),
+                      )
+                    : IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        tooltip: 'Unduh & Simpan Konten',
+                        icon: const Icon(Icons.bookmark_border_rounded, size: 20, color: Color(0xFF64748B)),
+                        onPressed: () => _savePostContentToDevice(imageUrl, content),
+                      ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 10),
+          const Divider(height: 1, color: Color(0xFFF1F5F9)),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 13,
+                    backgroundColor: const Color(0xFF0D47A1),
+                    child: Text(
+                      widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'U',
+                      style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _inlineCommentCtrl,
+                      focusNode: _inlineCommentFocus,
+                      style: const TextStyle(fontSize: 12.5, color: Color(0xFF0F172A)),
+                      decoration: const InputDecoration(
+                        hintText: 'Tulis komentar...',
+                        hintStyle: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(vertical: 8),
+                      ),
+                      onSubmitted: (_) => _submitInlineComment(),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: _openEmojiSheetForComment,
+                    borderRadius: BorderRadius.circular(16),
+                    child: const Padding(
+                      padding: EdgeInsets.all(5),
+                      child: Icon(Icons.sentiment_satisfied_alt_rounded, color: Color(0xFF64748B), size: 20),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  InkWell(
+                    onTap: _submitInlineComment,
+                    borderRadius: BorderRadius.circular(16),
+                    child: const Padding(
+                      padding: EdgeInsets.all(5),
+                      child: Icon(Icons.send_rounded, color: Color(0xFF0D47A1), size: 18),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class FullscreenImageViewer extends StatefulWidget {
+  final String imageUrl;
+
+  const FullscreenImageViewer({super.key, required this.imageUrl});
+
+  @override
+  State<FullscreenImageViewer> createState() => _FullscreenImageViewerState();
+}
+
+class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
+  bool _isDownloading = false;
+
+  Future<void> _downloadImageToDevice(BuildContext context) async {
+    setState(() => _isDownloading = true);
+    try {
+      final response = await http.get(Uri.parse(widget.imageUrl));
+      if (response.statusCode == 200) {
+        final bytes = response.bodyBytes;
+
+        String saveDir = '/storage/emulated/0/Download';
+        final dir = Directory(saveDir);
+        if (!dir.existsSync()) {
+          saveDir = '/storage/emulated/0/Pictures';
+        }
+
+        final fileName = 'STIELM_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        final file = File('$saveDir/$fileName');
+        await file.writeAsBytes(bytes);
+
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Foto berhasil disimpan ke folder Download:\n$fileName'),
+              backgroundColor: const Color(0xFF15803D),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 3),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          );
+        }
+      } else {
+        throw Exception('Gagal mengunduh berkas gambar');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyimpan gambar: $e'),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isDownloading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black.withValues(alpha: 0.6),
+        foregroundColor: Colors.white,
+        elevation: 0,
+        actions: [
+          if (_isDownloading)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
+            )
+          else
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+              onSelected: (val) {
+                if (val == 'download') _downloadImageToDevice(context);
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'download',
+                  child: Row(
+                    children: [
+                      Icon(Icons.download_rounded, color: Color(0xFF0D47A1), size: 20),
+                      SizedBox(width: 10),
+                      Text('Simpan ke Penyimpanan HP', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+      body: Center(
+        child: InteractiveViewer(
+          minScale: 0.8,
+          maxScale: 4.0,
+          child: CachedNetworkImage(
+            imageUrl: widget.imageUrl,
+            fit: BoxFit.contain,
+            placeholder: (_, __) => const Center(child: CircularProgressIndicator(color: Colors.white)),
+            errorWidget: (_, __, ___) => const Icon(Icons.broken_image_rounded, color: Colors.white54, size: 60),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class FullCommentSheet extends StatefulWidget {
   final String postId;
   final String currentUserId;
@@ -1131,14 +1539,14 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
           autofocus: true,
           decoration: InputDecoration(
             filled: true,
-            fillColor: const Color(0xFFF0F2F5),
+            fillColor: const Color(0xFFF1F5F9),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Batal', style: TextStyle(color: Colors.grey))),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1877F2), foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white),
             onPressed: () async {
               final newText = editCtrl.text.trim();
               if (newText.isEmpty) return;
@@ -1164,7 +1572,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (bCtx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1191,31 +1599,27 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   ],
                 ),
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: Text('Tanggapi komentar ini', style: TextStyle(color: Colors.grey, fontSize: 12)),
-              ),
               const Divider(height: 1),
               if (isMyComment)
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.edit, color: Colors.black87, size: 20)),
-                  title: const Text('Edit komentar', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.edit, color: Colors.black87, size: 18)),
+                  title: const Text('Edit komentar', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () {
                     Navigator.pop(bCtx);
                     _showEditCommentDialog(commentId, commentText);
                   },
                 ),
               ListTile(
-                leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.reply, color: Colors.black87, size: 20)),
-                title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.reply, color: Colors.black87, size: 18)),
+                title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
                   _triggerReply(authorName);
                 },
               ),
               ListTile(
-                leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.copy_rounded, color: Colors.black87, size: 20)),
-                title: const Text('Salin', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.copy_rounded, color: Colors.black87, size: 18)),
+                title: const Text('Salin', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
                   Clipboard.setData(ClipboardData(text: commentText));
@@ -1224,8 +1628,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
               ),
               if (canDelete)
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.delete, color: Colors.redAccent, size: 20)),
-                  title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 14)),
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFFEE2E2), child: Icon(Icons.delete, color: Colors.redAccent, size: 18)),
+                  title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () async {
                     Navigator.pop(bCtx);
                     final postRef = _firestore.collection('campus_feed').doc(widget.postId);
@@ -1242,264 +1646,267 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.75,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       padding: EdgeInsets.only(
-        left: 14,
-        right: 14,
+        left: 16,
+        right: 16,
         top: 14,
         bottom: MediaQuery.of(context).viewInsets.bottom + 14,
       ),
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.72,
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Komentar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Color(0xFF65676B)),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
+      child: Column(
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10)),
             ),
-            const Divider(height: 1),
-            Expanded(
-              child: StreamBuilder<QuerySnapshot>(
-                stream: _firestore
-                    .collection('campus_feed')
-                    .doc(widget.postId)
-                    .collection('comments')
-                    .orderBy('created_at', descending: false)
-                    .snapshots(),
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final comments = snapshot.data?.docs ?? [];
-                  if (comments.isEmpty) {
-                    return const Center(
-                      child: Text('Belum ada komentar. Tulis yang pertama!', style: TextStyle(color: Colors.grey, fontSize: 13)),
-                    );
-                  }
-                  return ListView.separated(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    itemCount: comments.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
-                    itemBuilder: (context, idx) {
-                      final cDoc = comments[idx];
-                      final cData = cDoc.data() as Map<String, dynamic>;
-                      final cId = cDoc.id;
-                      final cAuthor = cData['author_name'] ?? 'Sivitas';
-                      final cAuthorId = cData['author_id'] ?? '';
-                      final cText = cData['comment'] ?? '';
-                      final cTime = _formatCommentTime(cData['created_at']);
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Diskusi & Komentar', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF0F172A))),
+              IconButton(
+                icon: const Icon(Icons.close, color: Colors.black54),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot>(
+              stream: _firestore
+                  .collection('campus_feed')
+                  .doc(widget.postId)
+                  .collection('comments')
+                  .orderBy('created_at', descending: false)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator(color: Color(0xFF0D47A1)));
+                }
+                final comments = snapshot.data?.docs ?? [];
+                if (comments.isEmpty) {
+                  return const Center(
+                    child: Text('Belum ada komentar. Tulis yang pertama!', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                  );
+                }
+                return ListView.separated(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  itemCount: comments.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 12),
+                  itemBuilder: (context, idx) {
+                    final cDoc = comments[idx];
+                    final cData = cDoc.data() as Map<String, dynamic>;
+                    final cId = cDoc.id;
+                    final cAuthor = (cData['author_name'] ?? 'Sivitas').toString();
+                    final cAuthorId = (cData['author_id'] ?? '').toString();
+                    final cText = (cData['comment'] ?? '').toString();
+                    final cTime = _formatCommentTime(cData['created_at']);
 
-                      final userReactions = Map<String, dynamic>.from(cData['user_reactions'] ?? {});
-                      final userReaction = userReactions[widget.currentUserId] as String?;
-                      final hasReacted = userReaction != null;
-                      final totalReactions = userReactions.length;
-                      final reactionEmojis = userReactions.values.toSet().toList();
+                    final userReactions = Map<String, dynamic>.from(cData['user_reactions'] ?? {});
+                    final userReaction = userReactions[widget.currentUserId] as String?;
+                    final hasReacted = userReaction != null;
+                    final totalReactions = userReactions.length;
+                    final reactionEmojis = userReactions.values.toSet().toList();
 
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          CircleAvatar(
-                            radius: 16,
-                            backgroundColor: const Color(0xFF1877F2),
-                            child: Text(
-                              cAuthor.isNotEmpty ? cAuthor[0].toUpperCase() : 'U',
-                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-                            ),
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CircleAvatar(
+                          radius: 16,
+                          backgroundColor: const Color(0xFF0D47A1),
+                          child: Text(
+                            cAuthor.isNotEmpty ? cAuthor[0].toUpperCase() : 'U',
+                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    InkWell(
-                                      onLongPress: () => _showFbCommentOptions(
-                                        commentId: cId,
-                                        authorName: cAuthor,
-                                        authorId: cAuthorId,
-                                        commentText: cText,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  InkWell(
+                                    onLongPress: () => _showFbCommentOptions(
+                                      commentId: cId,
+                                      authorName: cAuthor,
+                                      authorId: cAuthorId,
+                                      commentText: cText,
+                                    ),
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF1F5F9),
+                                        borderRadius: BorderRadius.circular(16),
                                       ),
-                                      borderRadius: BorderRadius.circular(16),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(cAuthor, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF0F172A))),
+                                          const SizedBox(height: 3),
+                                          Text(cText, style: const TextStyle(fontSize: 13, color: Color(0xFF334155), height: 1.3)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  if (totalReactions > 0)
+                                    Positioned(
+                                      right: 4,
+                                      bottom: -8,
                                       child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFFF0F2F5),
-                                          borderRadius: BorderRadius.circular(16),
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(12),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.black.withValues(alpha: 0.15),
+                                              blurRadius: 4,
+                                              offset: const Offset(0, 1),
+                                            ),
+                                          ],
                                         ),
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Text(cAuthor, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                            const SizedBox(height: 3),
-                                            Text(cText, style: const TextStyle(fontSize: 13, color: Color(0xFF050505), height: 1.25)),
+                                            Text(reactionEmojis.take(3).join(''), style: const TextStyle(fontSize: 11)),
+                                            if (totalReactions > 1) ...[
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                '$totalReactions',
+                                                style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.bold),
+                                              ),
+                                            ],
                                           ],
                                         ),
                                       ),
                                     ),
-                                    if (totalReactions > 0)
-                                      Positioned(
-                                        right: 4,
-                                        bottom: -8,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius: BorderRadius.circular(12),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: Colors.black.withValues(alpha: 0.15),
-                                                blurRadius: 4,
-                                                offset: const Offset(0, 1),
-                                              ),
-                                            ],
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(reactionEmojis.take(3).join(''), style: const TextStyle(fontSize: 11)),
-                                              if (totalReactions > 1) ...[
-                                                const SizedBox(width: 3),
-                                                Text(
-                                                  '$totalReactions',
-                                                  style: const TextStyle(fontSize: 10, color: Color(0xFF65676B), fontWeight: FontWeight.bold),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
+                                ],
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6, top: 6),
+                                child: Row(
+                                  children: [
+                                    Text(cTime, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                                    const SizedBox(width: 14),
+                                    InkWell(
+                                      onTap: () {
+                                        if (userReactions.containsKey(widget.currentUserId)) {
+                                          _applyReaction(cId, userReactions[widget.currentUserId]);
+                                        } else {
+                                          _applyReaction(cId, '👍');
+                                        }
+                                      },
+                                      child: Text(
+                                        hasReacted ? 'Tergugah' : 'Suka',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: hasReacted ? const Color(0xFF0D47A1) : const Color(0xFF64748B),
                                         ),
                                       ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    InkWell(
+                                      onTap: () => _triggerReply(cAuthor),
+                                      child: const Text('Balas', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
+                                    ),
                                   ],
                                 ),
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 6, top: 6),
-                                  child: Row(
-                                    children: [
-                                      Text(cTime, style: const TextStyle(fontSize: 11, color: Color(0xFF65676B))),
-                                      const SizedBox(width: 14),
-                                      InkWell(
-                                        onTap: () {
-                                          if (userReactions.containsKey(widget.currentUserId)) {
-                                            _applyReaction(cId, userReactions[widget.currentUserId]);
-                                          } else {
-                                            _applyReaction(cId, '👍');
-                                          }
-                                        },
-                                        onLongPress: () => _showFbCommentOptions(
-                                          commentId: cId,
-                                          authorName: cAuthor,
-                                          authorId: cAuthorId,
-                                          commentText: cText,
-                                        ),
-                                        child: Text(
-                                          hasReacted ? 'Tergugah' : 'Suka',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: hasReacted ? const Color(0xFF1877F2) : const Color(0xFF65676B),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 14),
-                                      InkWell(
-                                        onTap: () => _triggerReply(cAuthor),
-                                        child: const Text('Balas', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF65676B))),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                        ],
-                      );
-                    },
-                  );
-                },
-              ),
+                        ),
+                      ],
+                    );
+                  },
+                );
+              },
             ),
-            if (_replyingToAuthor != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                color: const Color(0xFFE7F3FF),
-                child: Row(
-                  children: [
-                    Text('Membalas ke $_replyingToAuthor', style: const TextStyle(fontSize: 11, color: Color(0xFF1877F2), fontWeight: FontWeight.w600)),
-                    const Spacer(),
-                    InkWell(
-                      onTap: () {
-                        setState(() {
-                          _replyingToAuthor = null;
-                          _commentCtrl.clear();
-                        });
-                      },
-                      child: const Icon(Icons.close, size: 16, color: Color(0xFF1877F2)),
-                    ),
-                  ],
-                ),
-              ),
+          ),
+          if (_replyingToAuthor != null)
             Container(
-              padding: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              color: const Color(0xFFE0F2FE),
               child: Row(
                 children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0F2F5),
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: TextField(
-                        controller: _commentCtrl,
-                        focusNode: _focusNode,
-                        decoration: const InputDecoration(
-                          hintText: 'Tulis komentar...',
-                          hintStyle: TextStyle(fontSize: 13, color: Color(0xFF65676B)),
-                          border: InputBorder.none,
-                          contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    icon: const Icon(Icons.send_rounded, color: Color(0xFF1877F2)),
-                    onPressed: () async {
-                      final text = _commentCtrl.text.trim();
-                      if (text.isEmpty) return;
-                      _commentCtrl.clear();
-                      setState(() => _replyingToAuthor = null);
-
-                      final postRef = _firestore.collection('campus_feed').doc(widget.postId);
-                      await postRef.collection('comments').add({
-                        'author_name': widget.currentUserName,
-                        'author_role': widget.currentUserRole,
-                        'author_id': widget.currentUserId,
-                        'comment': text,
-                        'user_reactions': <String, dynamic>{},
-                        'likes_count': 0,
-                        'created_at': FieldValue.serverTimestamp(),
+                  Text('Membalas ke $_replyingToAuthor', style: const TextStyle(fontSize: 11, color: Color(0xFF0369A1), fontWeight: FontWeight.bold)),
+                  const Spacer(),
+                  InkWell(
+                    onTap: () {
+                      setState(() {
+                        _replyingToAuthor = null;
+                        _commentCtrl.clear();
                       });
-                      await postRef.update({'comments_count': FieldValue.increment(1)});
                     },
+                    child: const Icon(Icons.close, size: 16, color: Color(0xFF0369A1)),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
+          Container(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: TextField(
+                      controller: _commentCtrl,
+                      focusNode: _focusNode,
+                      decoration: const InputDecoration(
+                        hintText: 'Tulis komentar diskusi...',
+                        hintStyle: TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  icon: const Icon(Icons.send_rounded, color: Color(0xFF0D47A1)),
+                  onPressed: () async {
+                    final text = _commentCtrl.text.trim();
+                    if (text.isEmpty) return;
+                    _commentCtrl.clear();
+                    setState(() => _replyingToAuthor = null);
+
+                    final postRef = _firestore.collection('campus_feed').doc(widget.postId);
+                    await postRef.collection('comments').add({
+                      'author_name': widget.currentUserName,
+                      'author_role': widget.currentUserRole,
+                      'author_id': widget.currentUserId,
+                      'comment': text,
+                      'user_reactions': <String, dynamic>{},
+                      'likes_count': 0,
+                      'created_at': FieldValue.serverTimestamp(),
+                    });
+                    await postRef.update({'comments_count': FieldValue.increment(1)});
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// Judul Otomatis Video YouTube
 class SmartVideoTitleDisplay extends StatefulWidget {
   final String content;
   final String? videoId;
@@ -1561,7 +1968,7 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (textWithoutLink.isNotEmpty) ...[
-          Text(textWithoutLink, style: TextStyle(fontSize: widget.fontSize, height: 1.35)),
+          Text(textWithoutLink, style: TextStyle(fontSize: widget.fontSize, height: 1.4, color: const Color(0xFF1E293B))),
           const SizedBox(height: 6),
         ],
         Row(
@@ -1577,7 +1984,7 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
                 style: TextStyle(
                   fontSize: widget.fontSize,
                   fontWeight: FontWeight.bold,
-                  color: const Color(0xFF050505),
+                  color: const Color(0xFF0F172A),
                   height: 1.3,
                 ),
               ),
@@ -1589,7 +1996,6 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
   }
 }
 
-/// Judul Otomatis Video TikTok
 class SmartTiktokTitleDisplay extends StatefulWidget {
   final String content;
   final String tiktokUrl;
@@ -1656,7 +2062,7 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (textWithoutLink.isNotEmpty) ...[
-          Text(textWithoutLink, style: TextStyle(fontSize: widget.fontSize, height: 1.35)),
+          Text(textWithoutLink, style: TextStyle(fontSize: widget.fontSize, height: 1.4, color: const Color(0xFF1E293B))),
           const SizedBox(height: 6),
         ],
         Row(
@@ -1677,7 +2083,7 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
                     style: TextStyle(
                       fontSize: widget.fontSize,
                       fontWeight: FontWeight.bold,
-                      color: const Color(0xFF050505),
+                      color: const Color(0xFF0F172A),
                       height: 1.3,
                     ),
                   ),
@@ -1696,7 +2102,6 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
   }
 }
 
-/// Kartu Preview Feed TikTok
 class TiktokFeedPreviewCard extends StatefulWidget {
   final String tiktokUrl;
   final VoidCallback onTap;
@@ -1734,12 +2139,9 @@ class _TiktokFeedPreviewCardState extends State<TiktokFeedPreviewCard> {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: widget.onTap,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(14),
       child: Container(
-        decoration: BoxDecoration(
-          color: Colors.black,
-          borderRadius: BorderRadius.circular(10),
-        ),
+        decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(14)),
         clipBehavior: Clip.antiAlias,
         child: AspectRatio(
           aspectRatio: 16 / 9,
@@ -1747,56 +2149,23 @@ class _TiktokFeedPreviewCardState extends State<TiktokFeedPreviewCard> {
             fit: StackFit.expand,
             children: [
               if (_thumbnail != null)
-                Image.network(
-                  _thumbnail!,
+                CachedNetworkImage(
+                  imageUrl: _thumbnail!,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(color: Colors.black87),
+                  placeholder: (_, __) => Container(color: Colors.black87),
+                  errorWidget: (_, __, ___) => Container(color: Colors.black87),
                 )
               else
                 Container(
                   color: const Color(0xFF010101),
-                  child: const Center(
-                    child: Icon(Icons.music_note, color: Colors.white24, size: 60),
-                  ),
+                  child: const Center(child: Icon(Icons.music_note, color: Colors.white24, size: 60)),
                 ),
               Container(color: Colors.black.withValues(alpha: 0.3)),
               Center(
                 child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEE1D52),
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 38),
-                ),
-              ),
-              Positioned(
-                left: 10,
-                bottom: 10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.8),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.music_note, color: Color(0xFF25F4EE), size: 14),
-                      SizedBox(width: 5),
-                      Text(
-                        'Tonton di TikTok',
-                        style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
+                  padding: const EdgeInsets.all(12),
+                  decoration: const BoxDecoration(color: Color(0xFFEE1D52), shape: BoxShape.circle),
+                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
                 ),
               ),
             ],
@@ -1807,7 +2176,6 @@ class _TiktokFeedPreviewCardState extends State<TiktokFeedPreviewCard> {
   }
 }
 
-/// Halaman Penuh Dedicated Player untuk TikTok
 class DedicatedTiktokPage extends StatefulWidget {
   final Map<String, dynamic> postData;
   final String postId;
@@ -1943,6 +2311,39 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
     await cRef.update({'user_reactions': reactions, 'likes_count': reactions.length});
   }
 
+  void _showEditCommentDialog(String commentId, String currentText) {
+    final editCtrl = TextEditingController(text: currentText);
+    showDialog(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text('Edit Komentar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        content: TextField(
+          controller: editCtrl,
+          maxLines: 3,
+          autofocus: true,
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: const Color(0xFFF1F5F9),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Batal', style: TextStyle(color: Colors.grey))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white),
+            onPressed: () async {
+              final newText = editCtrl.text.trim();
+              if (newText.isEmpty) return;
+              Navigator.pop(dCtx);
+              await _firestore.collection('campus_feed').doc(widget.postId).collection('comments').doc(commentId).update({'comment': newText});
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showFbCommentOptions({
     required String commentId,
     required String authorName,
@@ -1955,7 +2356,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (bCtx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1982,22 +2383,27 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                   ],
                 ),
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: Text('Tanggapi komentar ini', style: TextStyle(color: Colors.grey, fontSize: 12)),
-              ),
               const Divider(height: 1),
+              if (isMyComment)
+                ListTile(
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.edit, color: Colors.black87, size: 18)),
+                  title: const Text('Edit komentar', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  onTap: () {
+                    Navigator.pop(bCtx);
+                    _showEditCommentDialog(commentId, commentText);
+                  },
+                ),
               ListTile(
-                leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.reply, color: Colors.black87, size: 20)),
-                title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.reply, color: Colors.black87, size: 18)),
+                title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
                   _triggerReply(authorName);
                 },
               ),
               ListTile(
-                leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.copy_rounded, color: Colors.black87, size: 20)),
-                title: const Text('Salin', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.copy_rounded, color: Colors.black87, size: 18)),
+                title: const Text('Salin', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
                   Clipboard.setData(ClipboardData(text: commentText));
@@ -2006,8 +2412,8 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
               ),
               if (canDelete)
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.delete, color: Colors.redAccent, size: 20)),
-                  title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 14)),
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFFEE2E2), child: Icon(Icons.delete, color: Colors.redAccent, size: 18)),
+                  title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () async {
                     Navigator.pop(bCtx);
                     final postRef = _firestore.collection('campus_feed').doc(widget.postId);
@@ -2024,25 +2430,22 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
 
   @override
   Widget build(BuildContext context) {
-    final author = widget.postData['author_name'] ?? 'Anonim';
-    final content = widget.postData['content'] ?? '';
+    final author = (widget.postData['author_name'] ?? 'Anonim').toString();
+    final content = (widget.postData['content'] ?? '').toString();
 
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.black,
+        backgroundColor: const Color(0xFF0F172A),
+        foregroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(author, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+        title: Text(author, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
       ),
       body: Column(
         children: [
           Container(
             color: Colors.black,
-            height: 320,
+            height: 300,
             child: Stack(
               children: [
                 if (_webViewController != null)
@@ -2067,30 +2470,30 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                 return Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           SmartTiktokTitleDisplay(content: content, tiktokUrl: widget.tiktokUrl, fontSize: 14),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 8),
                           Row(
                             children: [
                               InkWell(
                                 onTap: () => widget.onToggleLike(widget.postId, likedBy),
                                 child: Row(
                                   children: [
-                                    Icon(isLiked ? Icons.thumb_up_alt_rounded : Icons.thumb_up_outlined, size: 18, color: isLiked ? const Color(0xFF1877F2) : const Color(0xFF65676B)),
+                                    Icon(isLiked ? Icons.thumb_up_rounded : Icons.thumb_up_outlined, size: 18, color: isLiked ? const Color(0xFF0D47A1) : const Color(0xFF64748B)),
                                     const SizedBox(width: 6),
-                                    Text('$likes Suka', style: TextStyle(fontSize: 12, fontWeight: isLiked ? FontWeight.bold : FontWeight.w500, color: isLiked ? const Color(0xFF1877F2) : const Color(0xFF65676B))),
+                                    Text('$likes Suka', style: TextStyle(fontSize: 12, fontWeight: isLiked ? FontWeight.bold : FontWeight.w500, color: isLiked ? const Color(0xFF0D47A1) : const Color(0xFF64748B))),
                                   ],
                                 ),
                               ),
                               const SizedBox(width: 24),
                               Row(
                                 children: [
-                                  const Icon(Icons.chat_bubble_outline_rounded, size: 18, color: Color(0xFF65676B)),
+                                  const Icon(Icons.chat_bubble_outline_rounded, size: 18, color: Color(0xFF64748B)),
                                   const SizedBox(width: 6),
-                                  Text('$commentsCount Komentar', style: const TextStyle(fontSize: 12, color: Color(0xFF65676B))),
+                                  Text('$commentsCount Komentar', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
                                 ],
                               ),
                             ],
@@ -2116,9 +2519,9 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                               final cDoc = comments[idx];
                               final cData = cDoc.data() as Map<String, dynamic>;
                               final cId = cDoc.id;
-                              final cAuthor = cData['author_name'] ?? 'Sivitas';
-                              final cAuthorId = cData['author_id'] ?? '';
-                              final cText = cData['comment'] ?? '';
+                              final cAuthor = (cData['author_name'] ?? 'Sivitas').toString();
+                              final cAuthorId = (cData['author_id'] ?? '').toString();
+                              final cText = (cData['comment'] ?? '').toString();
                               final cTime = _formatCommentTime(cData['created_at']);
 
                               final userReactions = Map<String, dynamic>.from(cData['user_reactions'] ?? {});
@@ -2132,7 +2535,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                 children: [
                                   CircleAvatar(
                                     radius: 16,
-                                    backgroundColor: const Color(0xFF1877F2),
+                                    backgroundColor: const Color(0xFF0D47A1),
                                     child: Text(cAuthor.isNotEmpty ? cAuthor[0].toUpperCase() : 'U', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
                                   ),
                                   const SizedBox(width: 8),
@@ -2148,13 +2551,13 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                               borderRadius: BorderRadius.circular(16),
                                               child: Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                                                decoration: BoxDecoration(color: const Color(0xFFF0F2F5), borderRadius: BorderRadius.circular(16)),
+                                                decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(16)),
                                                 child: Column(
                                                   crossAxisAlignment: CrossAxisAlignment.start,
                                                   children: [
-                                                    Text(cAuthor, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                                    Text(cAuthor, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF0F172A))),
                                                     const SizedBox(height: 3),
-                                                    Text(cText, style: const TextStyle(fontSize: 13, color: Color(0xFF050505), height: 1.25)),
+                                                    Text(cText, style: const TextStyle(fontSize: 13, color: Color(0xFF334155), height: 1.3)),
                                                   ],
                                                 ),
                                               ),
@@ -2170,7 +2573,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                                     mainAxisSize: MainAxisSize.min,
                                                     children: [
                                                       Text(reactionEmojis.take(3).join(''), style: const TextStyle(fontSize: 11)),
-                                                      if (totalReactions > 1) ...[const SizedBox(width: 3), Text('$totalReactions', style: const TextStyle(fontSize: 10, color: Color(0xFF65676B), fontWeight: FontWeight.bold))],
+                                                      if (totalReactions > 1) ...[const SizedBox(width: 3), Text('$totalReactions', style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.bold))],
                                                     ],
                                                   ),
                                                 ),
@@ -2181,7 +2584,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                           padding: const EdgeInsets.only(left: 6, top: 6),
                                           child: Row(
                                             children: [
-                                              Text(cTime, style: const TextStyle(fontSize: 11, color: Color(0xFF65676B))),
+                                              Text(cTime, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
                                               const SizedBox(width: 14),
                                               InkWell(
                                                 onTap: () {
@@ -2191,16 +2594,15 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                                     _applyReaction(cId, '👍');
                                                   }
                                                 },
-                                                onLongPress: () => _showFbCommentOptions(commentId: cId, authorName: cAuthor, authorId: cAuthorId, commentText: cText),
                                                 child: Text(
                                                   hasReacted ? 'Tergugah' : 'Suka',
-                                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: hasReacted ? const Color(0xFF1877F2) : const Color(0xFF65676B)),
+                                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: hasReacted ? const Color(0xFF0D47A1) : const Color(0xFF64748B)),
                                                 ),
                                               ),
                                               const SizedBox(width: 14),
                                               InkWell(
                                                 onTap: () => _triggerReply(cAuthor),
-                                                child: const Text('Balas', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF65676B))),
+                                                child: const Text('Balas', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
                                               ),
                                             ],
                                           ),
@@ -2218,10 +2620,10 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                     if (_replyingToAuthor != null)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                        color: const Color(0xFFE7F3FF),
+                        color: const Color(0xFFE0F2FE),
                         child: Row(
                           children: [
-                            Text('Membalas ke $_replyingToAuthor', style: const TextStyle(fontSize: 11, color: Color(0xFF1877F2), fontWeight: FontWeight.w600)),
+                            Text('Membalas ke $_replyingToAuthor', style: const TextStyle(fontSize: 11, color: Color(0xFF0369A1), fontWeight: FontWeight.bold)),
                             const Spacer(),
                             InkWell(
                               onTap: () {
@@ -2230,29 +2632,29 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                   _commentCtrl.clear();
                                 });
                               },
-                              child: const Icon(Icons.close, size: 16, color: Color(0xFF1877F2)),
+                              child: const Icon(Icons.close, size: 16, color: Color(0xFF0369A1)),
                             ),
                           ],
                         ),
                       ),
                     Container(
                       padding: EdgeInsets.only(left: 12, right: 12, top: 6, bottom: MediaQuery.of(context).viewInsets.bottom + 8),
-                      decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Color(0xFFE4E6EB)))),
+                      decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Color(0xFFE2E8F0)))),
                       child: Row(
                         children: [
                           Expanded(
                             child: Container(
-                              decoration: BoxDecoration(color: const Color(0xFFF0F2F5), borderRadius: BorderRadius.circular(24)),
+                              decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(24)),
                               child: TextField(
                                 controller: _commentCtrl,
                                 focusNode: _commentFocusNode,
-                                decoration: const InputDecoration(hintText: 'Tulis komentar untuk video TikTok ini...', hintStyle: TextStyle(fontSize: 12, color: Color(0xFF65676B)), border: InputBorder.none, contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
+                                decoration: const InputDecoration(hintText: 'Tulis komentar untuk video TikTok ini...', hintStyle: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)), border: InputBorder.none, contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           IconButton(
-                            icon: const Icon(Icons.send_rounded, color: Color(0xFF1877F2)),
+                            icon: const Icon(Icons.send_rounded, color: Color(0xFF0D47A1)),
                             onPressed: () async {
                               final text = _commentCtrl.text.trim();
                               if (text.isEmpty) return;
@@ -2286,7 +2688,6 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
   }
 }
 
-/// Halaman Penuh Dedicated Player untuk YouTube
 class DedicatedVideoPage extends StatefulWidget {
   final Map<String, dynamic> postData;
   final String postId;
@@ -2395,14 +2796,14 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
           autofocus: true,
           decoration: InputDecoration(
             filled: true,
-            fillColor: const Color(0xFFF0F2F5),
+            fillColor: const Color(0xFFF1F5F9),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Batal', style: TextStyle(color: Colors.grey))),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1877F2), foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D47A1), foregroundColor: Colors.white),
             onPressed: () async {
               final newText = editCtrl.text.trim();
               if (newText.isEmpty) return;
@@ -2428,7 +2829,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (bCtx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -2455,31 +2856,27 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                   ],
                 ),
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 6),
-                child: Text('Tanggapi komentar ini', style: TextStyle(color: Colors.grey, fontSize: 12)),
-              ),
               const Divider(height: 1),
               if (isMyComment)
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.edit, color: Colors.black87, size: 20)),
-                  title: const Text('Edit komentar', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.edit, color: Colors.black87, size: 18)),
+                  title: const Text('Edit komentar', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () {
                     Navigator.pop(bCtx);
                     _showEditCommentDialog(commentId, commentText);
                   },
                 ),
               ListTile(
-                leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.reply, color: Colors.black87, size: 20)),
-                title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.reply, color: Colors.black87, size: 18)),
+                title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
                   _triggerReply(authorName);
                 },
               ),
               ListTile(
-                leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.copy_rounded, color: Colors.black87, size: 20)),
-                title: const Text('Salin', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.copy_rounded, color: Colors.black87, size: 18)),
+                title: const Text('Salin', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
                   Clipboard.setData(ClipboardData(text: commentText));
@@ -2488,8 +2885,8 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
               ),
               if (canDelete)
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFF0F2F5), child: Icon(Icons.delete, color: Colors.redAccent, size: 20)),
-                  title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 14)),
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFFEE2E2), child: Icon(Icons.delete, color: Colors.redAccent, size: 18)),
+                  title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () async {
                     Navigator.pop(bCtx);
                     final postRef = _firestore.collection('campus_feed').doc(widget.postId);
@@ -2506,19 +2903,16 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
 
   @override
   Widget build(BuildContext context) {
-    final author = widget.postData['author_name'] ?? 'Anonim';
-    final content = widget.postData['content'] ?? '';
+    final author = (widget.postData['author_name'] ?? 'Anonim').toString();
+    final content = (widget.postData['content'] ?? '').toString();
 
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.black,
+        backgroundColor: const Color(0xFF0F172A),
+        foregroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(author, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+        title: Text(author, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
       ),
       body: Column(
         children: [
@@ -2542,30 +2936,30 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                 return Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           SmartVideoTitleDisplay(content: content, videoId: widget.videoId, fontSize: 14),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 8),
                           Row(
                             children: [
                               InkWell(
                                 onTap: () => widget.onToggleLike(widget.postId, likedBy),
                                 child: Row(
                                   children: [
-                                    Icon(isLiked ? Icons.thumb_up_alt_rounded : Icons.thumb_up_outlined, size: 18, color: isLiked ? const Color(0xFF1877F2) : const Color(0xFF65676B)),
+                                    Icon(isLiked ? Icons.thumb_up_rounded : Icons.thumb_up_outlined, size: 18, color: isLiked ? const Color(0xFF0D47A1) : const Color(0xFF64748B)),
                                     const SizedBox(width: 6),
-                                    Text('$likes Suka', style: TextStyle(fontSize: 12, fontWeight: isLiked ? FontWeight.bold : FontWeight.w500, color: isLiked ? const Color(0xFF1877F2) : const Color(0xFF65676B))),
+                                    Text('$likes Suka', style: TextStyle(fontSize: 12, fontWeight: isLiked ? FontWeight.bold : FontWeight.w500, color: isLiked ? const Color(0xFF0D47A1) : const Color(0xFF64748B))),
                                   ],
                                 ),
                               ),
                               const SizedBox(width: 24),
                               Row(
                                 children: [
-                                  const Icon(Icons.chat_bubble_outline_rounded, size: 18, color: Color(0xFF65676B)),
+                                  const Icon(Icons.chat_bubble_outline_rounded, size: 18, color: Color(0xFF64748B)),
                                   const SizedBox(width: 6),
-                                  Text('$commentsCount Komentar', style: const TextStyle(fontSize: 12, color: Color(0xFF65676B))),
+                                  Text('$commentsCount Komentar', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
                                 ],
                               ),
                             ],
@@ -2591,9 +2985,9 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                               final cDoc = comments[idx];
                               final cData = cDoc.data() as Map<String, dynamic>;
                               final cId = cDoc.id;
-                              final cAuthor = cData['author_name'] ?? 'Sivitas';
-                              final cAuthorId = cData['author_id'] ?? '';
-                              final cText = cData['comment'] ?? '';
+                              final cAuthor = (cData['author_name'] ?? 'Sivitas').toString();
+                              final cAuthorId = (cData['author_id'] ?? '').toString();
+                              final cText = (cData['comment'] ?? '').toString();
                               final cTime = _formatCommentTime(cData['created_at']);
 
                               final userReactions = Map<String, dynamic>.from(cData['user_reactions'] ?? {});
@@ -2607,7 +3001,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                 children: [
                                   CircleAvatar(
                                     radius: 16,
-                                    backgroundColor: const Color(0xFF1877F2),
+                                    backgroundColor: const Color(0xFF0D47A1),
                                     child: Text(cAuthor.isNotEmpty ? cAuthor[0].toUpperCase() : 'U', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
                                   ),
                                   const SizedBox(width: 8),
@@ -2623,13 +3017,13 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                               borderRadius: BorderRadius.circular(16),
                                               child: Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                                                decoration: BoxDecoration(color: const Color(0xFFF0F2F5), borderRadius: BorderRadius.circular(16)),
+                                                decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(16)),
                                                 child: Column(
                                                   crossAxisAlignment: CrossAxisAlignment.start,
                                                   children: [
-                                                    Text(cAuthor, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                                    Text(cAuthor, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF0F172A))),
                                                     const SizedBox(height: 3),
-                                                    Text(cText, style: const TextStyle(fontSize: 13, color: Color(0xFF050505), height: 1.25)),
+                                                    Text(cText, style: const TextStyle(fontSize: 13, color: Color(0xFF334155), height: 1.3)),
                                                   ],
                                                 ),
                                               ),
@@ -2645,7 +3039,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                                     mainAxisSize: MainAxisSize.min,
                                                     children: [
                                                       Text(reactionEmojis.take(3).join(''), style: const TextStyle(fontSize: 11)),
-                                                      if (totalReactions > 1) ...[const SizedBox(width: 3), Text('$totalReactions', style: const TextStyle(fontSize: 10, color: Color(0xFF65676B), fontWeight: FontWeight.bold))],
+                                                      if (totalReactions > 1) ...[const SizedBox(width: 3), Text('$totalReactions', style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.bold))],
                                                     ],
                                                   ),
                                                 ),
@@ -2656,7 +3050,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                           padding: const EdgeInsets.only(left: 6, top: 6),
                                           child: Row(
                                             children: [
-                                              Text(cTime, style: const TextStyle(fontSize: 11, color: Color(0xFF65676B))),
+                                              Text(cTime, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
                                               const SizedBox(width: 14),
                                               InkWell(
                                                 onTap: () {
@@ -2666,16 +3060,15 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                                     _applyReaction(cId, '👍');
                                                   }
                                                 },
-                                                onLongPress: () => _showFbCommentOptions(commentId: cId, authorName: cAuthor, authorId: cAuthorId, commentText: cText),
                                                 child: Text(
                                                   hasReacted ? 'Tergugah' : 'Suka',
-                                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: hasReacted ? const Color(0xFF1877F2) : const Color(0xFF65676B)),
+                                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: hasReacted ? const Color(0xFF0D47A1) : const Color(0xFF64748B)),
                                                 ),
                                               ),
                                               const SizedBox(width: 14),
                                               InkWell(
                                                 onTap: () => _triggerReply(cAuthor),
-                                                child: const Text('Balas', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF65676B))),
+                                                child: const Text('Balas', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
                                               ),
                                             ],
                                           ),
@@ -2693,10 +3086,10 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                     if (_replyingToAuthor != null)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                        color: const Color(0xFFE7F3FF),
+                        color: const Color(0xFFE0F2FE),
                         child: Row(
                           children: [
-                            Text('Membalas ke $_replyingToAuthor', style: const TextStyle(fontSize: 11, color: Color(0xFF1877F2), fontWeight: FontWeight.w600)),
+                            Text('Membalas ke $_replyingToAuthor', style: const TextStyle(fontSize: 11, color: Color(0xFF0369A1), fontWeight: FontWeight.bold)),
                             const Spacer(),
                             InkWell(
                               onTap: () {
@@ -2705,29 +3098,29 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                   _commentCtrl.clear();
                                 });
                               },
-                              child: const Icon(Icons.close, size: 16, color: Color(0xFF1877F2)),
+                              child: const Icon(Icons.close, size: 16, color: Color(0xFF0369A1)),
                             ),
                           ],
                         ),
                       ),
                     Container(
                       padding: EdgeInsets.only(left: 12, right: 12, top: 6, bottom: MediaQuery.of(context).viewInsets.bottom + 8),
-                      decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Color(0xFFE4E6EB)))),
+                      decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: Color(0xFFE2E8F0)))),
                       child: Row(
                         children: [
                           Expanded(
                             child: Container(
-                              decoration: BoxDecoration(color: const Color(0xFFF0F2F5), borderRadius: BorderRadius.circular(24)),
+                              decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(24)),
                               child: TextField(
                                 controller: _commentCtrl,
                                 focusNode: _commentFocusNode,
-                                decoration: const InputDecoration(hintText: 'Tulis komentar untuk video ini...', hintStyle: TextStyle(fontSize: 12, color: Color(0xFF65676B)), border: InputBorder.none, contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
+                                decoration: const InputDecoration(hintText: 'Tulis komentar untuk video TikTok ini...', hintStyle: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)), border: InputBorder.none, contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           IconButton(
-                            icon: const Icon(Icons.send_rounded, color: Color(0xFF1877F2)),
+                            icon: const Icon(Icons.send_rounded, color: Color(0xFF0D47A1)),
                             onPressed: () async {
                               final text = _commentCtrl.text.trim();
                               if (text.isEmpty) return;
@@ -2760,10 +3153,3 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
     );
   }
 }
-
-
-
-
-
-
-

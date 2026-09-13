@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/book_service.dart';
 import '../models/book.dart';
@@ -44,7 +45,7 @@ class BookListScreen extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             image: book.coverUrl.isNotEmpty
                 ? DecorationImage(
-                    image: NetworkImage(book.coverUrl),
+                    image: CachedNetworkImageProvider(book.coverUrl),
                     fit: BoxFit.cover,
                   )
                 : null,
@@ -97,6 +98,7 @@ class BookListScreen extends StatelessWidget {
     );
   }
 }
+
 
 
 

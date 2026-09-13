@@ -1,3 +1,6 @@
+import 'my_notes_screen.dart';
+import 'notifications_screen.dart';
+import 'settings_screen.dart';
 import 'feed_screen.dart';
 import 'dosen_screen.dart';
 import 'journal_screen.dart';
@@ -16,10 +19,6 @@ import 'book_detail_screen.dart';
 import 'scan_attendance_screen.dart';
 import 'catalog_screen.dart';
 import 'history_screen.dart';
-import 'favorites_screen.dart';
-import 'notifications_screen.dart';
-import 'settings_screen.dart';
-import 'login_screen.dart';
 import 'borrowing_screen.dart';
 import 'reading_stats_screen.dart';
 
@@ -31,7 +30,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _selectedMenuIndex = 0; // 0: Beranda (Feed Sosial), 1: Buku Kita (Katalog Buku)
+  int _selectedMenuIndex = 0;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   String _selectedCategory = 'Semua';
@@ -187,14 +186,14 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       drawer: _buildDrawer(context),
       body: _selectedMenuIndex == 0
-            ? FeedScreen(
-                currentUserName: authService.currentNama ?? 'Mahasiswa',
-                currentUserId: authService.currentNpm ?? 'guest',
-                currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
-                    ? 'Admin Perpus'
-                    : 'Mahasiswa ()',
-              )
-            : _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
+          ? FeedScreen(
+              currentUserName: authService.currentNama ?? 'Mahasiswa',
+              currentUserId: authService.currentNpm ?? 'guest',
+              currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
+                  ? 'Admin Perpus'
+                  : 'Mahasiswa ()',
+            )
+          : _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
     );
   }
 
@@ -206,7 +205,7 @@ class _HomeScreenState extends State<HomeScreen> {
     AppSettings uiSettings,
   ) {
     Widget content = bookService.isLoading
-        ? const Center(child: StielmHeartbeatLoader(message: 'Memuat Koleksi Buku...', subMessage: 'Menghubungkan ke server perpustakaan'))
+        ? const Center(child: CircularProgressIndicator())
         : Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
             child: Column(
@@ -776,9 +775,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ===========================================================================
-  // DRAWER FULL EDGE-TO-EDGE, GRADASI MODERN & CENTANG SIVITAS BIRU
-  // ===========================================================================
   Widget _buildDrawer(BuildContext context) {
     final authService = Provider.of<AuthService>(context);
     final String currentNama = authService.currentNama ?? 'Mahasiswa';
@@ -786,7 +782,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Drawer(
       child: Container(
-        // Latar belakang gradasi halus modern (bukan putih polos)
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -800,10 +795,8 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         child: Column(
           children: [
-            // 1. HEADER FULL EDGE-TO-EDGE MENEMPEL KE ATAS
             Stack(
               children: [
-                // Gambar Latar Belakang Kampus
                 Positioned.fill(
                   child: Image.asset(
                     'assets/images/halaman utama/a1.jpg',
@@ -811,8 +804,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     errorBuilder: (_, __, ___) => const SizedBox(),
                   ),
                 ),
-
-                // Gradasi Hijau Zamrud ke Navy
                 Positioned.fill(
                   child: Container(
                     decoration: const BoxDecoration(
@@ -828,8 +819,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
-
-                // Konten Profil Pengguna
                 Padding(
                   padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 16, 20, 22),
                   child: Column(
@@ -870,7 +859,6 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           const Spacer(),
-                          // Lencana Sivitas Akademika dengan Centang Biru Terang
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                             decoration: BoxDecoration(
@@ -888,7 +876,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.verified_rounded, color: Color(0xFF29B6F6), size: 14), // Centang Biru Terang
+                                Icon(Icons.verified_rounded, color: Color(0xFF29B6F6), size: 14),
                                 SizedBox(width: 5),
                                 Text(
                                   'SIVITAS AKADEMIKA',
@@ -943,63 +931,54 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
-
-            // 2. DAFTAR MENU ELEGAN & RIWAYAT PEMINJAMAN
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 physics: const BouncingScrollPhysics(),
                 children: [
-                                                          _buildModernDrawerItem(
-                      icon: Icons.dynamic_feed_rounded,
-                      label: 'Beranda',
-                      badgeText: 'Sosial',
-                      isHighlight: _selectedMenuIndex == 0,
-                      onTap: () {
-                        Navigator.pop(context);
-                        setState(() => _selectedMenuIndex = 0);
-                      },
-                    ),
-                    _buildModernDrawerItem(
-                      icon: Icons.auto_stories_rounded,
-                      label: 'Buku Kita',
-                      badgeText: 'Katalog',
-                      isHighlight: _selectedMenuIndex == 1,
-                      onTap: () {
-                        Navigator.pop(context);
-                        setState(() => _selectedMenuIndex = 1);
-                      },
-                    ),
-                    _buildModernDrawerItem(
-                      icon: Icons.badge_rounded,
-                      label: 'Dosen STIELM',
-                      badgeText: 'Profil',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (context) => const DosenScreen()),
-                        );
-                      },
-                    ),
-                    _buildModernDrawerItem(
-                      icon: Icons.article_rounded,
-                      label: 'Layanan Jurnal STIELM',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const JournalScreen()));
-                      },
-                    ),
-                    _buildModernDrawerItem(
-                      icon: Icons.shelves,
-                      label: 'Data Buku & Lokasi Rak',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const BookLocationScreen()));
-                      },
-                    ),
+                  _buildSectionHeader('Utama & Komunitas'),
                   _buildModernDrawerItem(
-                    icon: Icons.auto_stories_rounded,
+                    imagePath: 'assets/images/widget_ikon/beranda_linimasa.png',
+                    label: 'Beranda Linimasa',
+                    isHighlight: _selectedMenuIndex == 0,
+                    onTap: () {
+                      Navigator.pop(context);
+                      setState(() => _selectedMenuIndex = 0);
+                    },
+                  ),
+                  _buildModernDrawerItem(
+                    imagePath: 'assets/images/widget_ikon/dosen_stielm.png',
+                    label: 'Dosen STIELM',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(context, MaterialPageRoute(builder: (context) => const DosenScreen()));
+                    },
+                  ),
+                  _buildModernDrawerItem(
+                    imagePath: 'assets/images/widget_ikon/absen_mandiri_perpus.png',
+                    label: 'Absen Mandiri Perpus',
+                    isHighlight: true,
+                    iconColor: const Color(0xFF047857),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(context, MaterialPageRoute(builder: (context) => const ScanAttendanceScreen()));
+                    },
+                  ),
+
+                  _buildMetaDivider(),
+
+                  _buildSectionHeader('Layanan Perpustakaan'),
+                  _buildModernDrawerItem(
+                    imagePath: 'assets/images/widget_ikon/buku_kita.png',
+                    label: 'Buku Kita',
+                    isHighlight: _selectedMenuIndex == 1,
+                    onTap: () {
+                      Navigator.pop(context);
+                      setState(() => _selectedMenuIndex = 1);
+                    },
+                  ),
+                  _buildModernDrawerItem(
+                    imagePath: 'assets/images/widget_ikon/katalog_koleksi_buku.png',
                     label: 'Katalog Koleksi Buku',
                     onTap: () {
                       Navigator.pop(context);
@@ -1007,21 +986,27 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
                   _buildModernDrawerItem(
-                    icon: Icons.qr_code_scanner_rounded,
-                    label: 'Absen Mandiri Perpus',
-                    isHighlight: true,
+                    imagePath: 'assets/images/widget_ikon/data_buku_&_lokasi_rak.png',
+                    label: 'Data Buku & Lokasi Rak',
                     onTap: () {
                       Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const ScanAttendanceScreen(),
-                        ),
-                      );
+                      Navigator.push(context, MaterialPageRoute(builder: (context) => const BookLocationScreen()));
                     },
                   ),
                   _buildModernDrawerItem(
-                    icon: Icons.bookmark_added_rounded,
+                    imagePath: 'assets/images/widget_ikon/layanan_jurnal_stielm.png',
+                    label: 'Layanan Jurnal STIELM',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(context, MaterialPageRoute(builder: (context) => const JournalScreen()));
+                    },
+                  ),
+
+                  _buildMetaDivider(),
+
+                  _buildSectionHeader('Aktivitas Anda'),
+                  _buildModernDrawerItem(
+                    imagePath: 'assets/images/widget_ikon/peminjaman_saya.png',
                     label: 'Peminjaman Saya',
                     onTap: () {
                       Navigator.pop(context);
@@ -1029,16 +1014,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
                   _buildModernDrawerItem(
-                    icon: Icons.insights_rounded,
-                    label: 'Statistik Literasi',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const ReadingStatsScreen()));
-                    },
-                  ),
-                  // DIUBAH: Riwayat Peminjaman (Bukan Transaksi)
-                  _buildModernDrawerItem(
-                    icon: Icons.menu_book_rounded,
+                    imagePath: 'assets/images/widget_ikon/riwayat_peminjaman.png',
                     label: 'Riwayat Peminjaman',
                     onTap: () {
                       Navigator.pop(context);
@@ -1046,21 +1022,27 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
                   _buildModernDrawerItem(
-                    icon: Icons.favorite_rounded,
-                    label: 'Buku Tersimpan',
+                    imagePath: 'assets/images/widget_ikon/statistik_literasi.png',
+                    label: 'Statistik Literasi',
                     onTap: () {
                       Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const FavoritesScreen()));
+                      Navigator.push(context, MaterialPageRoute(builder: (context) => const ReadingStatsScreen()));
+                    },
+                  ),
+                  _buildModernDrawerItem(
+                    imagePath: 'assets/images/widget_ikon/catatan_saya.png',
+                    label: 'Catatan Saya',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(context, MaterialPageRoute(builder: (context) => const MyNotesScreen()));
                     },
                   ),
 
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Divider(height: 1, thickness: 1, color: Color(0xFFDDE3EA)),
-                  ),
+                  _buildMetaDivider(),
 
+                  _buildSectionHeader('Bantuan & Informasi'),
                   _buildModernDrawerItem(
-                    icon: Icons.support_agent_rounded,
+                    imagePath: 'assets/images/widget_ikon/hubungi_pak_perpus.png',
                     label: 'Hubungi Pak Perpus',
                     iconColor: const Color(0xFF0D47A1),
                     onTap: () {
@@ -1072,7 +1054,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
                   _buildModernDrawerItem(
-                    icon: Icons.notifications_active_rounded,
+                    imagePath: 'assets/images/widget_ikon/warta_&_notifikasi.png',
                     label: 'Warta & Notifikasi',
                     onTap: () {
                       Navigator.pop(context);
@@ -1080,7 +1062,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
                   _buildModernDrawerItem(
-                    icon: Icons.tune_rounded,
+                    imagePath: 'assets/images/widget_ikon/pengaturan_tampilan.png',
                     label: 'Pengaturan Tampilan',
                     onTap: () {
                       Navigator.pop(context);
@@ -1088,58 +1070,24 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
                   _buildModernDrawerItem(
-                    icon: Icons.info_outline_rounded,
+                    imagePath: 'assets/images/widget_ikon/tentang_&_hak_cipta.png',
                     label: 'Tentang & Hak Cipta',
                     onTap: () {
                       Navigator.pop(context);
                       _showAboutDialog(context);
                     },
                   ),
-                ],
-              ),
-            ),
 
-            // 3. FOOTER LOGOUT BERKUALITAS
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                elevation: 1,
-                shadowColor: Colors.black12,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => _showLogoutDialog(context, authService),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.red.shade100, width: 1.2),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: Colors.red.shade50,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(Icons.power_settings_new_rounded, color: Colors.red.shade700, size: 18),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          'Keluar Akun',
-                          style: TextStyle(
-                            color: Colors.red.shade700,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                      ],
-                    ),
+                  _buildMetaDivider(),
+
+                  _buildSectionHeader('Login & Keamanan'),
+                  _buildModernDrawerItem(
+                    imagePath: 'assets/images/widget_ikon/keluar_akun.png',
+                    label: 'Keluar Akun',
+                    isDestructive: true,
+                    onTap: () => _showLogoutDialog(context, authService),
                   ),
-                ),
+                ],
               ),
             ),
           ],
@@ -1148,72 +1096,97 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildSectionHeader(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+          color: Color(0xFF64748B),
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMetaDivider() {
+    return Container(
+      height: 7,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      color: const Color(0xFFE2E8F0).withValues(alpha: 0.65),
+    );
+  }
+
   Widget _buildModernDrawerItem({
-    required IconData icon,
+    IconData? icon,
+    String? imagePath,
     required String label,
     required VoidCallback onTap,
     Color? iconColor,
-    String? badgeText,
     bool isHighlight = false,
+    bool isDestructive = false,
   }) {
-    final effectiveColor = iconColor ?? (isHighlight ? const Color(0xFF1B5E20) : const Color(0xFF334155));
+    final effectiveColor = isDestructive
+        ? const Color(0xFFDC2626)
+        : (iconColor ?? (isHighlight ? const Color(0xFF0D5322) : const Color(0xFF0F172A)));
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 5),
-      decoration: BoxDecoration(
-        color: isHighlight ? const Color(0xFFE8F5E9) : Colors.white.withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isHighlight ? const Color(0xFFA5D6A7) : const Color(0xFFE2E8F0),
-          width: 0.9,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
-          ),
-        ],
-      ),
-      child: ListTile(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-        leading: Container(
-          padding: const EdgeInsets.all(7),
-          decoration: BoxDecoration(
-            color: isHighlight ? const Color(0xFF2E7D32) : const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Icon(
-            icon,
-            size: 18,
-            color: isHighlight ? Colors.white : effectiveColor,
-          ),
-        ),
-        title: Text(
-          label,
-          style: TextStyle(
-            color: isHighlight ? const Color(0xFF1B5E20) : const Color(0xFF1E293B),
-            fontWeight: isHighlight ? FontWeight.w800 : FontWeight.w700,
-            fontSize: 12.8,
-            letterSpacing: 0.15,
-          ),
-        ),
-        trailing: badgeText != null
-            ? Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D47A1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  badgeText,
-                  style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
-                ),
-              )
-            : const Icon(Icons.chevron_right_rounded, size: 16, color: Color(0xFF94A3B8)),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
         onTap: onTap,
-        dense: true,
+        splashColor: Colors.black.withValues(alpha: 0.05),
+        highlightColor: Colors.black.withValues(alpha: 0.03),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 26,
+                height: 26,
+                child: Center(
+                  child: imagePath != null && imagePath.isNotEmpty
+                      ? Image.asset(
+                          imagePath,
+                          width: 26,
+                          height: 26,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => Icon(
+                            icon ?? Icons.image_not_supported_rounded,
+                            size: 24,
+                            color: effectiveColor,
+                          ),
+                        )
+                      : Icon(
+                          icon ?? Icons.circle,
+                          size: 24,
+                          color: effectiveColor,
+                        ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w600,
+                    color: effectiveColor,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 22,
+                color: isDestructive
+                    ? const Color(0xFFDC2626).withValues(alpha: 0.5)
+                    : const Color(0xFF94A3B8),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1363,7 +1336,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         CircleAvatar(
                           radius: 16,
                           backgroundColor: Colors.amber.shade50,
-                          child: Icon(Icons.verified_rounded, color: Colors.amber.shade800, size: 18),
+                          child: const Icon(Icons.verified_rounded, color: Colors.amber, size: 18),
                         ),
                         const SizedBox(width: 12),
                         const Expanded(
@@ -1378,44 +1351,48 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ],
                     ),
-                                          const SizedBox(height: 16),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.pop(context);
-                            showLicensePage(
-                              context: context,
-                              applicationName: 'Perpus STIELM',
-                              applicationVersion: '1.0.0',
-                              applicationLegalese: '© 2026 UPT Perpustakaan STIE Latifah Mubarokiyah',
-                              applicationIcon: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                child: Image.asset(
-                                  'assets/images/depan.png',
-                                  height: 48,
-                                  width: 48,
-                                  errorBuilder: (_, __, ___) => const Icon(Icons.school, size: 40, color: Color(0xFF0D47A1)),
-                                ),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.policy_outlined, size: 16, color: Color(0xFF0D47A1)),
-                          label: const Text(
-                            'Lisensi Open Source',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Color(0xFF0D47A1), width: 1.2),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                        ),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0D47A1).withValues(alpha: 0.1),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.military_tech_rounded, color: Color(0xFF0D47A1), size: 22),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Mengetahui Pimpinan',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'Kepala UPT Perpustakaan STIELM',
+                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
                         onPressed: () => Navigator.pop(context),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF0D47A1),
@@ -1440,218 +1417,23 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Keluar'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Konfirmasi Keluar', style: TextStyle(fontWeight: FontWeight.bold)),
         content: const Text('Apakah Anda yakin ingin keluar dari akun ini?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Batal'),
+            child: const Text('Batal', style: TextStyle(color: Colors.grey)),
           ),
           TextButton(
-            onPressed: () {
-              authService.logout();
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (context) => const LoginScreen()),
-                (route) => false,
-              );
+            onPressed: () async {
+              Navigator.pop(context);
+              await authService.logout();
             },
-            child: const Text('Keluar', style: TextStyle(color: Colors.red)),
+            child: const Text('Keluar', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
     );
   }
 }
-
-class StielmHeartbeatLoader extends StatefulWidget {
-  final String? message;
-  final String? subMessage;
-
-  const StielmHeartbeatLoader({
-    super.key,
-    this.message,
-    this.subMessage,
-  });
-
-  @override
-  State<StielmHeartbeatLoader> createState() => _StielmHeartbeatLoaderState();
-}
-
-class _StielmHeartbeatLoaderState extends State<StielmHeartbeatLoader>
-    with TickerProviderStateMixin {
-  late AnimationController _pulseController;
-  late AnimationController _rotationController;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _glowAura;
-
-  @override
-  void initState() {
-    super.initState();
-
-    // 1. Controller untuk denyut detak jantung (Heartbeat pulse)
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
-
-    _scaleAnimation = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 0.88, end: 1.06)
-            .chain(CurveTween(curve: Curves.easeInOutSine)),
-        weight: 50,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(begin: 1.06, end: 0.88)
-            .chain(CurveTween(curve: Curves.easeInOutSine)),
-        weight: 50,
-      ),
-    ]).animate(_pulseController);
-
-    _glowAura = Tween<double>(begin: 0.15, end: 0.45).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-    );
-
-    // 2. Controller untuk loop putaran orbit mengelilingi logo
-    _rotationController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1800),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _pulseController.dispose();
-    _rotationController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SizedBox(
-        width: 140,
-        height: 140,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Aura pendar lembut di belakang logo
-            AnimatedBuilder(
-              animation: _pulseController,
-              builder: (context, child) {
-                return Container(
-                  width: 100,
-                  height: 100,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        const Color(0xFF0D47A1).withValues(alpha: _glowAura.value),
-                        Colors.transparent,
-                      ],
-                      stops: const [0.3, 1.0],
-                    ),
-                  ),
-                );
-              },
-            ),
-
-            // Lingkaran loop berputar dinamis (Orbit ring) mengelilingi logo
-            AnimatedBuilder(
-              animation: _rotationController,
-              builder: (context, child) {
-                return Transform.rotate(
-                  angle: _rotationController.value * 2 * 3.141592653589793,
-                  child: CustomPaint(
-                    size: const Size(125, 125),
-                    painter: _ModernOrbitPainter(),
-                  ),
-                );
-              },
-            ),
-
-            // Logo tengah dengan detak heartbeat tanpa background kaku
-            AnimatedBuilder(
-              animation: _pulseController,
-              builder: (context, child) {
-                return Transform.scale(
-                  scale: _scaleAnimation.value,
-                  child: Image.asset(
-                    'assets/images/depan.png',
-                    width: 78,
-                    height: 78,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) {
-                      return const Icon(
-                        Icons.auto_stories_rounded,
-                        size: 48,
-                        color: Color(0xFF0D47A1),
-                      );
-                    },
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// Custom Painter untuk cincin garis orbit bergradien pendar & satelit titik neon
-class _ModernOrbitPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Rect rect = Offset.zero & size;
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2;
-
-    // Track cincin tipis transparan
-    final trackPaint = Paint()
-      ..color = const Color(0xFF0D47A1).withValues(alpha: 0.12)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-    canvas.drawCircle(center, radius, trackPaint);
-
-    // Cincin loop gradien neon menyapu (Sweep Gradient Trail)
-    final sweepGradient = SweepGradient(
-      colors: [
-        Colors.transparent,
-        const Color(0xFF1E88E5).withValues(alpha: 0.3),
-        const Color(0xFF00E5FF),
-      ],
-      stops: const [0.0, 0.65, 1.0],
-    );
-
-    final sweepPaint = Paint()
-      ..shader = sweepGradient.createShader(rect)
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 3.5;
-
-    canvas.drawArc(rect, 0, 4.8, false, sweepPaint);
-
-    // Titik partikel menyala di ujung putaran
-    final dotPaint = Paint()
-      ..color = const Color(0xFF00E5FF)
-      ..style = PaintingStyle.fill;
-
-    // Glow pada partikel
-    final glowPaint = Paint()
-      ..color = const Color(0xFF00E5FF).withValues(alpha: 0.45)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0);
-
-    final dotOffset = Offset(
-      center.dx + radius * 0.99,
-      center.dy,
-    );
-
-    canvas.drawCircle(dotOffset, 4.0, glowPaint);
-    canvas.drawCircle(dotOffset, 2.5, dotPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
-}
-

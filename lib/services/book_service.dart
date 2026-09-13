@@ -33,9 +33,23 @@ class BookService extends ChangeNotifier {
         }
       }
 
-      if (response.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(response.body);
-        _books = data.map((json) => Book.fromJson(json)).toList();
+              debugPrint('📦 Raw response fetchBooks: ${response.body}');
+        if (response.statusCode == 200) {
+          final dynamic decoded = jsonDecode(response.body);
+          List<dynamic> rawList = [];
+
+          if (decoded is List) {
+            rawList = decoded;
+          } else if (decoded is Map<String, dynamic>) {
+            if (decoded['data'] is List) {
+              rawList = decoded['data'];
+            } else if (decoded['books'] is List) {
+              rawList = decoded['books'];
+            }
+          }
+
+          _books = rawList.map((json) => Book.fromJson(json as Map<String, dynamic>)).toList();
+          debugPrint('✅ Berhasil memuat ${_books.length} buku!');
         _errorMessage = null;
       } else {
         _errorMessage = 'Gagal memuat data: ${response.statusCode}';

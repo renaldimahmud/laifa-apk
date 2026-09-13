@@ -51,10 +51,8 @@ class _ScanAttendanceScreenState extends State<ScanAttendanceScreen> {
       Navigator.pop(context);
     }
 
-    // 2. Kirim data ke Web App monitor di latar belakang tanpa membuat pengguna menunggu
-    Future.microtask(() async {
-      final client = http.Client();
-      try {
+    // 2. Kirim data ke Web App monitor di latar belakang dengan mekanisme retry
+      Future.microtask(() async {
         final uri = Uri.parse(targetWebAppDataUrl);
         final payload = jsonEncode({
           'action': 'submit_qr_pc',
@@ -62,24 +60,44 @@ class _ScanAttendanceScreenState extends State<ScanAttendanceScreen> {
           'nim': nim,
         });
 
-        var response = await client.post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: payload,
-        ).timeout(const Duration(seconds: 15));
+        int attempts = 0;
+        const maxAttempts = 3;
+        bool delivered = false;
 
-        if (response.statusCode == 302 || response.statusCode == 301) {
-          final location = response.headers['location'];
-          if (location != null) {
-            await client.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
+        while (attempts < maxAttempts && !delivered) {
+          attempts++;
+          final client = http.Client();
+          try {
+            var response = await client.post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: payload,
+            ).timeout(const Duration(seconds: 10));
+
+            if (response.statusCode == 302 || response.statusCode == 301) {
+              final location = response.headers['location'];
+              if (location != null) {
+                response = await client.get(Uri.parse(location)).timeout(const Duration(seconds: 10));
+              }
+            }
+
+            if (response.statusCode == 200) {
+              debugPrint('✅ Presensi berhasil disinkronkan ke monitor PC (Percobaan $attempts)');
+              delivered = true;
+            } else {
+              debugPrint('⚠️ Percobaan $attempts presensi gagal status: ${response.statusCode}');
+            }
+          } catch (e) {
+            debugPrint('⚠️ Percobaan $attempts presensi error: $e');
+          } finally {
+            client.close();
+          }
+
+          if (!delivered && attempts < maxAttempts) {
+            await Future.delayed(Duration(seconds: attempts)); // jeda bertahap: 1s, 2s
           }
         }
-      } catch (e) {
-        debugPrint('Background attendance sync error: $e');
-      } finally {
-        client.close();
-      }
-    });
+      });
   }
 
   void _showFeedback({required bool success, required String message}) {

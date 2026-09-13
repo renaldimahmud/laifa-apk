@@ -233,29 +233,35 @@ class _AdminBorrowingsScreenState extends State<AdminBorrowingsScreen> {
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
             ),
-            onPressed: () async {
-              Navigator.pop(context);
-              final messenger = ScaffoldMessenger.of(context);
-              final success = await adminService.deleteBorrowing(b.id);
-              if (success) {
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('Data peminjaman berhasil dihapus!'),
-                    backgroundColor: Colors.green,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              } else {
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('Gagal menghapus peminjaman.'),
-                    backgroundColor: Colors.red,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            },
-            child: const Text('Hapus'),
+            onPressed: () {
+                          // Tutup bottom sheet seketika
+                          Navigator.pop(context);
+                          final messenger = ScaffoldMessenger.of(context);
+
+                          // Tampilkan konfirmasi instan di layar
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text('Data peminjaman berhasil dihapus'),
+                              backgroundColor: Colors.green,
+                              behavior: SnackBarBehavior.floating,
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+
+                          // Sinkronisasi ke GAS di latar belakang tanpa memblokir UI
+                          adminService.deleteBorrowing(b.id).then((success) {
+                            if (!success) {
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text('Gagal sinkronisasi ke server. Data dikembalikan.'),
+                                  backgroundColor: Colors.red,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          });
+                        },
+                        child: const Text('Hapus'),
           ),
         ],
       ),

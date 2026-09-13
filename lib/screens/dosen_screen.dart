@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -319,11 +320,7 @@ class _DosenScreenState extends State<DosenScreen> {
                 padding: const EdgeInsets.all(2),
                 child: ClipOval(
                   child: dosen.hasValidNetworkImage
-                      ? Image.network(
-                          dosen.formattedImageUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _buildAvatarFallback(),
-                        )
+                      ? CachedNetworkImage(imageUrl: dosen.formattedImageUrl, fit: BoxFit.cover, placeholder: (_, __) => _buildAvatarFallback(), errorWidget: (_, __, ___) => _buildAvatarFallback())
                       : Image.asset(
                           'assets/images/depan.png',
                           fit: BoxFit.cover,

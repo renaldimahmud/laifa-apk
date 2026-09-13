@@ -1,8 +1,7 @@
-================================================================
-FILE: \lib\main.dart
-================================================================
+=== FILE: lib\main.dart ===
+import 'services/notification_listener_service.dart';
+import 'services/local_notification_service.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'screens/splash_screen.dart';
@@ -26,14 +25,11 @@ void main() async {
 
   try {
     await Firebase.initializeApp();
+    await LocalNotificationService.initialize();
+    NotificationListenerService.startListening();
   } catch (e) {
     debugPrint('Firebase init error (ignored): $e');
   }
-
-  await Supabase.initialize(
-    url: 'https://vvgtijznwxmypqkawues.supabase.co',
-    publishableKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ2Z3Rpanpud3hteXBxa2F3dWVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwMTgzOTEsImV4cCI6MjEwNDU5NDM5MX0.hCRvPAF9tohUQpWHVnB7w5G0aF7ba7PcJluJl6z0mOM',
-  );
 
   runApp(const PerpusSTIELMApp());
 }
@@ -112,9 +108,26 @@ class _PerpusSTIELMAppState extends State<PerpusSTIELMApp> with WidgetsBindingOb
 
 
 
-================================================================
-FILE: \lib\l10n\app_localizations.dart
-================================================================
+
+=== FILE: lib\constants\api_constants.dart ===
+class ApiConstants {
+  // Endpoint utama Google Apps Script (Auth, Books, Borrowings, Admin, Members)
+  static const String gasMainUrl = 'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+
+  // Endpoint upload gambar feed ke Google Drive
+  static const String gasUploadUrl = 'https://script.google.com/macros/s/AKfycbzL_PGYhR-6Eoau_rM7_ZHV2ejYlz6SZjnRwUCoWcOrFElYxPdHuHnU9Uyjkzt3kF4/exec';
+
+  // Endpoint sinkronisasi kehadiran ke monitor Web App
+  static const String gasAttendanceUrl = 'https://script.google.com/macros/s/AKfycbzAgt8Uw5b0o27r7RkiI4Rh1c8AZz5e4VYE31Wpu5YwXcJlmopwynnAXJTkw_6rMkz5nw/exec';
+
+  // Secret token untuk aksi administrasi mutasi (disamakan dengan ADMIN_SECRET di GAS Script Properties)
+  static const String adminSecret = 'STIELM_ADMIN_SECRET_2026';
+}
+
+
+
+
+=== FILE: lib\l10n\app_localizations.dart ===
 import 'package:flutter/material.dart';
 
 class AppLocalizations {
@@ -203,10 +216,7 @@ class AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
 
 
 
-
-================================================================
-FILE: \lib\models\admin_book.dart
-================================================================
+=== FILE: lib\models\admin_book.dart ===
 class AdminBook {
   final String id;
   final String title;
@@ -270,10 +280,7 @@ class AdminBook {
 
 
 
-
-================================================================
-FILE: \lib\models\admin_borrowing.dart
-================================================================
+=== FILE: lib\models\admin_borrowing.dart ===
 class AdminBorrowing {
   final String id;
   final String npm;
@@ -333,10 +340,7 @@ class AdminBorrowing {
 
 
 
-
-================================================================
-FILE: \lib\models\admin_member.dart
-================================================================
+=== FILE: lib\models\admin_member.dart ===
 class AdminMember {
   final String npm;
   final String nama;
@@ -372,10 +376,7 @@ class AdminMember {
 
 
 
-
-================================================================
-FILE: \lib\models\admin_stats.dart
-================================================================
+=== FILE: lib\models\admin_stats.dart ===
 class AdminStats {
   final int totalMembers;
   final int activeBorrowings;
@@ -411,10 +412,7 @@ class AdminStats {
 
 
 
-
-================================================================
-FILE: \lib\models\announcement.dart
-================================================================
+=== FILE: lib\models\announcement.dart ===
 class Announcement {
   final String id;
   final String title;
@@ -457,10 +455,7 @@ class Announcement {
 
 
 
-
-================================================================
-FILE: \lib\models\app_settings.dart
-================================================================
+=== FILE: lib\models\app_settings.dart ===
 import 'dart:convert';
 
 class AppSettings {
@@ -538,10 +533,7 @@ class AppSettings {
 
 
 
-
-================================================================
-FILE: \lib\models\book.dart
-================================================================
+=== FILE: lib\models\book.dart ===
 class Book {
   final String id;
   final String title;
@@ -585,10 +577,7 @@ class Book {
 
 
 
-
-================================================================
-FILE: \lib\models\borrowing.dart
-================================================================
+=== FILE: lib\models\borrowing.dart ===
 class Borrowing {
   final String id;
   final String studentNpm;
@@ -685,10 +674,7 @@ class Borrowing {
 
 
 
-
-================================================================
-FILE: \lib\models\member.dart
-================================================================
+=== FILE: lib\models\member.dart ===
 class Member {
   final String npm;
   final String name;
@@ -739,10 +725,7 @@ class Member {
 
 
 
-
-================================================================
-FILE: \lib\models\reading_stat.dart
-================================================================
+=== FILE: lib\models\reading_stat.dart ===
 
 class ReadingStat {
   final String npm;
@@ -814,10 +797,7 @@ class ReadingStat {
 
 
 
-
-================================================================
-FILE: \lib\screens\announcements_screen.dart
-================================================================
+=== FILE: lib\screens\announcements_screen.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/announcement_service.dart';
@@ -951,10 +931,8 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\book_detail_screen.dart
-================================================================
+=== FILE: lib\screens\book_detail_screen.dart ===
+import 'package:cached_network_image/cached_network_image.dart';
 import '../widgets/deepseek_assistant_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1218,7 +1196,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                           BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 20, offset: const Offset(0, 10)),
                         ],
                         image: directCover.isNotEmpty
-                            ? DecorationImage(image: NetworkImage(directCover), fit: BoxFit.cover)
+                            ? DecorationImage(image: CachedNetworkImageProvider(directCover), fit: BoxFit.cover)
                             : null,
                       ),
                       child: directCover.isEmpty ? Icon(Icons.book, size: 60, color: Colors.grey.shade300) : null,
@@ -1669,9 +1647,9 @@ class _DeepSeekButtonState extends State<_DeepSeekButton> {
 
 
 
-================================================================
-FILE: \lib\screens\book_list_screen.dart
-================================================================
+
+=== FILE: lib\screens\book_list_screen.dart ===
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/book_service.dart';
@@ -1718,7 +1696,7 @@ class BookListScreen extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             image: book.coverUrl.isNotEmpty
                 ? DecorationImage(
-                    image: NetworkImage(book.coverUrl),
+                    image: CachedNetworkImageProvider(book.coverUrl),
                     fit: BoxFit.cover,
                   )
                 : null,
@@ -1778,9 +1756,8 @@ class BookListScreen extends StatelessWidget {
 
 
 
-================================================================
-FILE: \lib\screens\book_location_screen.dart
-================================================================
+=== FILE: lib\screens\book_location_screen.dart ===
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -1794,7 +1771,7 @@ class BookLocationScreen extends StatefulWidget {
 
 class _BookLocationScreenState extends State<BookLocationScreen> {
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   List<dynamic> _books = [];
   List<dynamic> _filtered = [];
@@ -1957,10 +1934,7 @@ class _BookLocationScreenState extends State<BookLocationScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\borrowing_screen.dart
-================================================================
+=== FILE: lib\screens\borrowing_screen.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/borrowing_service.dart';
@@ -2088,14 +2062,28 @@ class _BorrowingScreenState extends State<BorrowingScreen> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  ElevatedButton(
-                    onPressed: () => _handleReturn(borrowing),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0D47A1),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.amber.shade300),
                     ),
-                    child: const Text('Kembalikan Buku'),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.info_outline, size: 14, color: Colors.amber.shade900),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Kembalikan ke petugas',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.amber.shade900,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -2109,31 +2097,12 @@ class _BorrowingScreenState extends State<BorrowingScreen> {
       ),
     );
   }
-
-  void _handleReturn(Borrowing borrowing) async {
-    final success = await Provider.of<BorrowingService>(context, listen: false).returnBook(borrowing.id);
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(success ? 'Buku berhasil dikembalikan' : 'Gagal mengembalikan buku')),
-      );
-      if (success) {
-        final npm = Provider.of<AuthService>(context, listen: false).currentNpm;
-        Provider.of<BorrowingService>(context, listen: false).fetchBorrowings(npm!);
-      }
-    }
-  }
 }
 
 
 
-
-
-
-
-
-================================================================
-FILE: \lib\screens\catalog_screen.dart
-================================================================
+=== FILE: lib\screens\catalog_screen.dart ===
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/book_service.dart';
@@ -2283,10 +2252,20 @@ class CatalogScreen extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: hasCover
-                      ? Image.network(
-                          directCover,
+                      ? CachedNetworkImage(
+                          imageUrl: directCover,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _buildFallbackCover(book.title),
+                          placeholder: (context, url) => Container(
+                            color: const Color(0xFFF1F5F9),
+                            child: const Center(
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            ),
+                          ),
+                          errorWidget: (context, url, error) => _buildFallbackCover(book.title),
                         )
                       : _buildFallbackCover(book.title),
                 ),
@@ -2441,10 +2420,9 @@ class CatalogScreen extends StatelessWidget {
 
 
 
-
-================================================================
-FILE: \lib\screens\dosen_screen.dart
-================================================================
+=== FILE: lib\screens\dosen_screen.dart ===
+import 'package:cached_network_image/cached_network_image.dart';
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -2487,7 +2465,7 @@ class DosenScreen extends StatefulWidget {
 
 class _DosenScreenState extends State<DosenScreen> {
   final String _gasUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -2765,11 +2743,7 @@ class _DosenScreenState extends State<DosenScreen> {
                 padding: const EdgeInsets.all(2),
                 child: ClipOval(
                   child: dosen.hasValidNetworkImage
-                      ? Image.network(
-                          dosen.formattedImageUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _buildAvatarFallback(),
-                        )
+                      ? CachedNetworkImage(imageUrl: dosen.formattedImageUrl, fit: BoxFit.cover, placeholder: (_, __) => _buildAvatarFallback(), errorWidget: (_, __, ___) => _buildAvatarFallback())
                       : Image.asset(
                           'assets/images/depan.png',
                           fit: BoxFit.cover,
@@ -2847,9 +2821,7 @@ class _DosenScreenState extends State<DosenScreen> {
 
 
 
-================================================================
-FILE: \lib\screens\favorites_screen.dart
-================================================================
+=== FILE: lib\screens\favorites_screen.dart ===
 import 'package:flutter/material.dart';
 
 class FavoritesScreen extends StatelessWidget {
@@ -2891,10 +2863,9 @@ class FavoritesScreen extends StatelessWidget {
 
 
 
-
-================================================================
-FILE: \lib\screens\feed_screen.dart
-================================================================
+=== FILE: lib\screens\feed_screen.dart ===
+import 'package:cached_network_image/cached_network_image.dart';
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -2926,7 +2897,7 @@ class _FeedScreenState extends State<FeedScreen> {
   final ImagePicker _picker = ImagePicker();
 
   final String _gasUploadUrl =
-      'https://script.google.com/macros/s/AKfycbzL_PGYhR-6Eoau_rM7_ZHV2ejYlz6SZjnRwUCoWcOrFElYxPdHuHnU9Uyjkzt3kF4/exec';
+      ApiConstants.gasUploadUrl;
 
   String _selectedCategory = 'Semua';
 
@@ -3749,11 +3720,12 @@ class _FeedScreenState extends State<FeedScreen> {
                                     child: Stack(
                                       fit: StackFit.expand,
                                       children: [
-                                        Image.network(
-                                          'https://img.youtube.com/vi/$ytId/hqdefault.jpg',
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => Container(color: Colors.black87),
-                                        ),
+                                        CachedNetworkImage(
+                                        imageUrl: 'https://img.youtube.com/vi/$ytId/hqdefault.jpg',
+                                        fit: BoxFit.cover,
+                                        placeholder: (_, __) => Container(color: Colors.black87),
+                                        errorWidget: (_, __, ___) => Container(color: Colors.black87),
+                                      ),
                                         Container(color: Colors.black.withValues(alpha: 0.25)),
                                         Center(
                                           child: Container(
@@ -3814,27 +3786,22 @@ class _FeedScreenState extends State<FeedScreen> {
                               const SizedBox(height: 10),
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
-                                child: Image.network(
-                                  imageUrl,
+                                child: CachedNetworkImage(
+                                  imageUrl: imageUrl,
                                   width: double.infinity,
                                   fit: BoxFit.cover,
-                                  loadingBuilder: (context, child, progress) {
-                                    if (progress == null) return child;
-                                    return Container(
-                                      height: 200,
-                                      color: const Color(0xFFF0F2F5),
-                                      child: const Center(child: CircularProgressIndicator()),
-                                    );
-                                  },
-                                  errorBuilder: (context, error, stackTrace) {
-                                    return Container(
-                                      height: 140,
-                                      color: const Color(0xFFF0F2F5),
-                                      child: const Center(
-                                        child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40),
-                                      ),
-                                    );
-                                  },
+                                  placeholder: (context, url) => Container(
+                                    height: 200,
+                                    color: const Color(0xFFF0F2F5),
+                                    child: const Center(child: CircularProgressIndicator()),
+                                  ),
+                                  errorWidget: (context, url, error) => Container(
+                                    height: 140,
+                                    color: const Color(0xFFF0F2F5),
+                                    child: const Center(
+                                      child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -4643,10 +4610,11 @@ class _TiktokFeedPreviewCardState extends State<TiktokFeedPreviewCard> {
             fit: StackFit.expand,
             children: [
               if (_thumbnail != null)
-                Image.network(
-                  _thumbnail!,
+                CachedNetworkImage(
+                  imageUrl: _thumbnail!,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(color: Colors.black87),
+                  placeholder: (_, __) => Container(color: Colors.black87),
+                  errorWidget: (_, __, ___) => Container(color: Colors.black87),
                 )
               else
                 Container(
@@ -5667,9 +5635,8 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
 
 
 
-================================================================
-FILE: \lib\screens\history_screen.dart
-================================================================
+
+=== FILE: lib\screens\history_screen.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
@@ -5964,10 +5931,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\home_screen.dart
-================================================================
+=== FILE: lib\screens\home_screen.dart ===
+import 'my_notes_screen.dart';
 import 'feed_screen.dart';
 import 'dosen_screen.dart';
 import 'journal_screen.dart';
@@ -5986,7 +5951,6 @@ import 'book_detail_screen.dart';
 import 'scan_attendance_screen.dart';
 import 'catalog_screen.dart';
 import 'history_screen.dart';
-import 'favorites_screen.dart';
 import 'notifications_screen.dart';
 import 'settings_screen.dart';
 import 'login_screen.dart';
@@ -7016,11 +6980,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
                   _buildModernDrawerItem(
-                    icon: Icons.favorite_rounded,
-                    label: 'Buku Tersimpan',
+                    icon: Icons.note_alt_rounded,
+                    label: 'Catatan Saya',
                     onTap: () {
                       Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const FavoritesScreen()));
+                      Navigator.push(context, MaterialPageRoute(builder: (context) => const MyNotesScreen()));
                     },
                   ),
 
@@ -7629,9 +7593,8 @@ class _ModernOrbitPainter extends CustomPainter {
 
 
 
-================================================================
-FILE: \lib\screens\journal_screen.dart
-================================================================
+=== FILE: lib\screens\journal_screen.dart ===
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -7646,7 +7609,7 @@ class JournalScreen extends StatefulWidget {
 
 class _JournalScreenState extends State<JournalScreen> {
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   List<dynamic> _journals = [];
   List<dynamic> _filteredJournals = [];
@@ -7789,10 +7752,7 @@ class _JournalScreenState extends State<JournalScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\login_screen.dart
-================================================================
+=== FILE: lib\screens\login_screen.dart ===
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -7818,8 +7778,6 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _isLoading = false;
 
-  late Timer _clockTimer;
-  DateTime _now = DateTime.now();
 
   int _currentImageIndex = 0;
   Timer? _wallpaperTimer;
@@ -7837,12 +7795,6 @@ class _LoginScreenState extends State<LoginScreen> {
     super.initState();
     initializeDateFormatting('id_ID', null);
 
-    _clockTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (mounted) {
-        setState(() => _now = DateTime.now());
-      }
-    });
-
     _wallpaperTimer = Timer.periodic(const Duration(seconds: 6), (timer) {
       if (mounted) {
         setState(() {
@@ -7854,7 +7806,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    _clockTimer.cancel();
     _wallpaperTimer?.cancel();
     _npmController.dispose();
     _passwordController.dispose();
@@ -7910,8 +7861,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final timeStr = DateFormat('HH : mm : ss').format(_now);
-    final dateStr = DateFormat('EEEE, d MMMM yyyy', 'id_ID').format(_now).toUpperCase();
 
     return Scaffold(
       body: Stack(
@@ -8066,43 +8015,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             const SizedBox(height: 20),
 
-                            // Jam Digital & Tanggal
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF0F172A).withValues(alpha: 0.55),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.12),
-                                  width: 1,
-                                ),
-                              ),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    timeStr,
-                                    style: const TextStyle(
-                                      color: Color(0xFF38BDF8),
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: 2.2,
-                                      fontFamily: 'monospace',
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    dateStr,
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.6),
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.8,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            // Jam Digital & Tanggal (Terisolasi)
+                            const LiveDigitalClock(),
                             const SizedBox(height: 20),
 
                             // Input NPM
@@ -8269,12 +8183,312 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
+// ========== WIDGET JAM DIGITAL TERISOLASI ==========
+class LiveDigitalClock extends StatefulWidget {
+  const LiveDigitalClock({super.key});
+
+  @override
+  State<LiveDigitalClock> createState() => _LiveDigitalClockState();
+}
+
+class _LiveDigitalClockState extends State<LiveDigitalClock> {
+  late Timer _timer;
+  DateTime _currentTime = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (mounted) {
+        setState(() => _currentTime = DateTime.now());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final timeStr = DateFormat('HH : mm : ss').format(_currentTime);
+    final dateStr = DateFormat('EEEE, d MMMM yyyy', 'id_ID').format(_currentTime).toUpperCase();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F172A).withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.12),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        children: [
+          Text(
+            timeStr,
+            style: const TextStyle(
+              color: Color(0xFF38BDF8),
+              fontSize: 24,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 2.2,
+              fontFamily: 'monospace',
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            dateStr,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.6),
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.8,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 
 
-================================================================
-FILE: \lib\screens\notifications_screen.dart
-================================================================
+=== FILE: lib\screens\my_notes_screen.dart ===
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../services/notes_service.dart';
+
+class MyNotesScreen extends StatefulWidget {
+  const MyNotesScreen({super.key});
+
+  @override
+  State<MyNotesScreen> createState() => _MyNotesScreenState();
+}
+
+class _MyNotesScreenState extends State<MyNotesScreen> {
+  List<NoteItem> _notes = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotes();
+  }
+
+  Future<void> _loadNotes() async {
+    final data = await NotesService.getNotes();
+    if (!mounted) return;
+    setState(() {
+      _notes = data;
+      _isLoading = false;
+    });
+  }
+
+  void _openNoteEditor([NoteItem? note]) {
+    final titleController = TextEditingController(text: note?.title ?? '');
+    final contentController = TextEditingController(text: note?.content ?? '');
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+          ),
+          child: Container(
+            padding: const EdgeInsets.all(20),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      note == null ? 'Catatan Baru' : 'Edit Catatan',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: titleController,
+                  decoration: InputDecoration(
+                    hintText: 'Judul catatan...',
+                    filled: true,
+                    fillColor: Colors.grey.shade100,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: contentController,
+                  maxLines: 5,
+                  decoration: InputDecoration(
+                    hintText: 'Tulis ringkasan, kutipan, atau ide di sini...',
+                    filled: true,
+                    fillColor: Colors.grey.shade100,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final title = titleController.text.trim();
+                    final content = contentController.text.trim();
+                    if (title.isEmpty && content.isEmpty) return;
+
+                    final item = NoteItem(
+                      id: note?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
+                      title: title.isEmpty ? 'Tanpa Judul' : title,
+                      content: content,
+                      updatedAt: DateTime.now(),
+                    );
+
+                    await NotesService.saveNote(item);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    _loadNotes();
+                  },
+                  icon: const Icon(Icons.check, color: Colors.white),
+                  label: const Text('Simpan Catatan', style: TextStyle(color: Colors.white)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1B5E20),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Catatan Saya', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        backgroundColor: const Color(0xFF1B5E20),
+        iconTheme: const IconThemeData(color: Colors.white),
+        elevation: 0,
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _notes.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.edit_note_rounded, size: 72, color: Colors.grey.shade400),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Belum Ada Catatan',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black54),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Simpan kutipan atau ringkasan buku secara aman di HP',
+                        style: TextStyle(fontSize: 13, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _notes.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    final item = _notes[index];
+                    final dateStr = DateFormat('dd MMM yyyy, HH:mm').format(item.updatedAt);
+
+                    return Card(
+                      elevation: 1,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.all(14),
+                        title: Text(
+                          item.title,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 6),
+                            Text(
+                              item.content,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 14, color: Colors.black87),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              dateStr,
+                              style: const TextStyle(fontSize: 11, color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (val) async {
+                            if (val == 'edit') {
+                              _openNoteEditor(item);
+                            } else if (val == 'delete') {
+                              await NotesService.deleteNote(item.id);
+                              _loadNotes();
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Text('Hapus', style: TextStyle(color: Colors.red)),
+                            ),
+                          ],
+                        ),
+                        onTap: () => _openNoteEditor(item),
+                      ),
+                    );
+                  },
+                ),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: const Color(0xFF1B5E20),
+        onPressed: () => _openNoteEditor(),
+        child: const Icon(Icons.add, color: Colors.white),
+      ),
+    );
+  }
+}
+
+
+
+=== FILE: lib\screens\notifications_screen.dart ===
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -8286,7 +8500,7 @@ class NotificationsScreen extends StatelessWidget {
 
   // Tautan Google Drive untuk file APK rilis STIELM Perpus
   // Ganti file ID / link dengan file APK yang Anda unggah di Google Drive
-  static const String apkDownloadUrl = 'https://drive.google.com/drive/folders/PERPUS_STIELM_APK_RELEASE';
+  static const String apkDownloadUrl = 'https://drive.google.com/drive/folders/1aPUr_0KCkDgaOJ-KkUNVyHe0WFw_I0kh?usp=sharing';
 
   String _normalizeCoverUrl(String? url) {
     if (url == null) return '';
@@ -8580,11 +8794,7 @@ class NotificationsScreen extends StatelessWidget {
                   width: double.infinity,
                   color: const Color(0xFFE2E8F0),
                   child: hasCover
-                      ? Image.network(
-                          directCover,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _buildFallbackCover(book.title),
-                        )
+                      ? CachedNetworkImage(imageUrl: directCover, fit: BoxFit.cover, placeholder: (_, __) => _buildFallbackCover(book.title), errorWidget: (_, __, ___) => _buildFallbackCover(book.title))
                       : _buildFallbackCover(book.title),
                 ),
               ),
@@ -8747,9 +8957,8 @@ class NotificationsScreen extends StatelessWidget {
 
 
 
-================================================================
-FILE: \lib\screens\privacy_policy_screen.dart
-================================================================
+
+=== FILE: lib\screens\privacy_policy_screen.dart ===
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 
@@ -8783,10 +8992,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
 
 
 
-
-================================================================
-FILE: \lib\screens\reading_stats_screen.dart
-================================================================
+=== FILE: lib\screens\reading_stats_screen.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/borrowing_service.dart';
@@ -8952,10 +9158,8 @@ class _ReadingStatsScreenState extends State<ReadingStatsScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\register_screen.dart
-================================================================
+=== FILE: lib\screens\register_screen.dart ===
+import '../constants/api_constants.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -8987,7 +9191,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Timer? _debounceTimer;
 
   final String _gasEndpointUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   @override
   void initState() {
@@ -9474,10 +9678,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\scan_attendance_screen.dart
-================================================================
+=== FILE: lib\screens\scan_attendance_screen.dart ===
+import '../constants/api_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
@@ -9494,7 +9696,7 @@ class ScanAttendanceScreen extends StatefulWidget {
 
 class _ScanAttendanceScreenState extends State<ScanAttendanceScreen> {
   static const String targetWebAppDataUrl = 
-      'https://script.google.com/macros/s/AKfycbzAgt8Uw5b0o27r7RkiI4Rh1c8AZz5e4VYE31Wpu5YwXcJlmopwynnAXJTkw_6rMkz5nw/exec';
+      ApiConstants.gasAttendanceUrl;
 
   final MobileScannerController _scannerController = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
@@ -9530,10 +9732,8 @@ class _ScanAttendanceScreenState extends State<ScanAttendanceScreen> {
       Navigator.pop(context);
     }
 
-    // 2. Kirim data ke Web App monitor di latar belakang tanpa membuat pengguna menunggu
-    Future.microtask(() async {
-      final client = http.Client();
-      try {
+    // 2. Kirim data ke Web App monitor di latar belakang dengan mekanisme retry
+      Future.microtask(() async {
         final uri = Uri.parse(targetWebAppDataUrl);
         final payload = jsonEncode({
           'action': 'submit_qr_pc',
@@ -9541,24 +9741,44 @@ class _ScanAttendanceScreenState extends State<ScanAttendanceScreen> {
           'nim': nim,
         });
 
-        var response = await client.post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: payload,
-        ).timeout(const Duration(seconds: 15));
+        int attempts = 0;
+        const maxAttempts = 3;
+        bool delivered = false;
 
-        if (response.statusCode == 302 || response.statusCode == 301) {
-          final location = response.headers['location'];
-          if (location != null) {
-            await client.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
+        while (attempts < maxAttempts && !delivered) {
+          attempts++;
+          final client = http.Client();
+          try {
+            var response = await client.post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: payload,
+            ).timeout(const Duration(seconds: 10));
+
+            if (response.statusCode == 302 || response.statusCode == 301) {
+              final location = response.headers['location'];
+              if (location != null) {
+                response = await client.get(Uri.parse(location)).timeout(const Duration(seconds: 10));
+              }
+            }
+
+            if (response.statusCode == 200) {
+              debugPrint('✅ Presensi berhasil disinkronkan ke monitor PC (Percobaan $attempts)');
+              delivered = true;
+            } else {
+              debugPrint('⚠️ Percobaan $attempts presensi gagal status: ${response.statusCode}');
+            }
+          } catch (e) {
+            debugPrint('⚠️ Percobaan $attempts presensi error: $e');
+          } finally {
+            client.close();
+          }
+
+          if (!delivered && attempts < maxAttempts) {
+            await Future.delayed(Duration(seconds: attempts)); // jeda bertahap: 1s, 2s
           }
         }
-      } catch (e) {
-        debugPrint('Background attendance sync error: $e');
-      } finally {
-        client.close();
-      }
-    });
+      });
   }
 
   void _showFeedback({required bool success, required String message}) {
@@ -9672,10 +9892,7 @@ class _ScanAttendanceScreenState extends State<ScanAttendanceScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\settings_screen.dart
-================================================================
+=== FILE: lib\screens\settings_screen.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
@@ -10133,10 +10350,7 @@ class SettingsScreen extends StatelessWidget {
 
 
 
-
-================================================================
-FILE: \lib\screens\splash_screen.dart
-================================================================
+=== FILE: lib\screens\splash_screen.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'dart:async';
@@ -10333,10 +10547,7 @@ class _SplashScreenState extends State<SplashScreen>
 
 
 
-
-================================================================
-FILE: \lib\screens\admin\admin_add_announcement.dart
-================================================================
+=== FILE: lib\screens\admin\admin_add_announcement.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -10554,10 +10765,7 @@ class _AdminAddAnnouncementScreenState extends State<AdminAddAnnouncementScreen>
 
 
 
-
-================================================================
-FILE: \lib\screens\admin\admin_add_book.dart
-================================================================
+=== FILE: lib\screens\admin\admin_add_book.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/admin_book.dart';
@@ -10843,15 +11051,38 @@ class _AdminAddBookScreenState extends State<AdminAddBookScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\admin\admin_add_borrowing.dart
-================================================================
+=== FILE: lib\screens\admin\admin_add_borrowing.dart ===
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import '../../constants/api_constants.dart';
 import '../../services/admin_service.dart';
-import '../../services/admin_book_service.dart';
+
+class BukuFisik {
+  final String id;
+  final String title;
+  final String author;
+  final String rak;
+  final int stok;
+
+  BukuFisik({
+    required this.id,
+    required this.title,
+    required this.author,
+    required this.rak,
+    required this.stok,
+  });
+
+  factory BukuFisik.fromJson(Map<String, dynamic> json) => BukuFisik(
+        id: json['id']?.toString() ?? '',
+        title: json['title']?.toString() ?? '',
+        author: json['author']?.toString() ?? '',
+        rak: json['rak']?.toString() ?? '',
+        stok: int.tryParse(json['stok']?.toString() ?? '1') ?? 1,
+      );
+}
 
 class AdminAddBorrowingScreen extends StatefulWidget {
   const AdminAddBorrowingScreen({super.key});
@@ -10862,28 +11093,399 @@ class AdminAddBorrowingScreen extends StatefulWidget {
 
 class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
   String? _selectedNpm;
-  String? _selectedBookTitle;
+  BukuFisik? _selectedBuku;
   final DateTime _borrowDate = DateTime.now();
   DateTime _dueDate = DateTime.now().add(const Duration(days: 7));
+  bool _isSubmitting = false;
+
+  List<BukuFisik> _daftarBuku = [];
+  bool _isLoadingBooks = false;
+  String? _booksError;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Menggunakan AdminService yang sudah diperbaiki untuk mengambil data anggota
-      Provider.of<AdminService>(context, listen: false).fetchMembers();
-      Provider.of<AdminBookService>(context, listen: false).fetchAllBooks();
+      context.read<AdminService>().fetchMembers();
+      _fetchPhysicalBooks();
     });
+  }
+
+  Future<void> _fetchPhysicalBooks() async {
+    setState(() {
+      _isLoadingBooks = true;
+      _booksError = null;
+    });
+
+    final client = HttpClient();
+    try {
+      debugPrint('📚 [Buku Fisik] Mengirim POST awal ke GAS...');
+      final request = await client.postUrl(Uri.parse(ApiConstants.gasMainUrl));
+      request.followRedirects = false;
+      request.headers.contentType = ContentType("application", "json", charset: "utf-8");
+      request.write(jsonEncode({'action': 'get_physical_books'}));
+
+      var response = await request.close();
+      String responseBody = '';
+
+      // Tangani redirect 302 dari GAS: ambil header Location lalu fetch via GET
+      if (response.statusCode == 302 || response.statusCode == 301) {
+        final redirectUrl = response.headers.value(HttpHeaders.locationHeader);
+        debugPrint('📚 [Buku Fisik] Redirect 302 terdeteksi. Target: $redirectUrl');
+
+        if (redirectUrl == null || redirectUrl.isEmpty) {
+          throw Exception('Header Location redirect kosong dari GAS');
+        }
+
+        final getReq = await client.getUrl(Uri.parse(redirectUrl));
+        response = await getReq.close();
+      }
+
+      responseBody = await response.transform(utf8.decoder).join();
+      debugPrint('📚 [Buku Fisik] Status akhir: ${response.statusCode}, panjang data: ${responseBody.length}');
+
+      final decoded = jsonDecode(responseBody);
+      final List rawList = (decoded is Map && decoded['data'] is List)
+          ? decoded['data']
+          : (decoded is List ? decoded : []);
+
+      final Map<String, BukuFisik> uniqueBooks = {};
+      for (var item in rawList) {
+        final b = BukuFisik.fromJson(Map<String, dynamic>.from(item));
+        if (b.title.trim().isEmpty) continue;
+
+        if (!uniqueBooks.containsKey(b.title.trim())) {
+          uniqueBooks[b.title.trim()] = b;
+        } else {
+          final existing = uniqueBooks[b.title.trim()]!;
+          final newRak = (existing.rak.isNotEmpty && !existing.rak.contains(b.rak))
+              ? '${existing.rak}, ${b.rak}'
+              : existing.rak;
+          uniqueBooks[b.title.trim()] = BukuFisik(
+            id: existing.id,
+            title: existing.title,
+            author: existing.author,
+            rak: newRak,
+            stok: existing.stok + b.stok,
+          );
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _daftarBuku = uniqueBooks.values.toList();
+          _isLoadingBooks = false;
+        });
+        debugPrint('✅ [Buku Fisik] Berhasil agregasi: ${_daftarBuku.length} judul unik siap dipilih');
+      }
+    } catch (e) {
+      debugPrint('❌ [Buku Fisik] Gagal: $e');
+      if (mounted) {
+        setState(() {
+          _booksError = e.toString();
+          _isLoadingBooks = false;
+        });
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  void _showMemberSearchPicker(List<dynamic> members) {
+    final seen = <String>{};
+    final uniqueMembers = members
+        .where((m) => m.npm.toString().trim().isNotEmpty && seen.add(m.npm.toString().trim()))
+        .toList();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        String query = '';
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final filtered = uniqueMembers.where((m) {
+              final q = query.toLowerCase();
+              return m.nama.toString().toLowerCase().contains(q) ||
+                  m.npm.toString().toLowerCase().contains(q);
+            }).toList();
+
+            return AnimatedPadding(
+              duration: const Duration(milliseconds: 150),
+              padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+              child: Material(
+                color: Colors.white,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                clipBehavior: Clip.antiAlias,
+                child: SafeArea(
+                  top: false,
+                  child: SizedBox(
+                    height: MediaQuery.of(context).size.height * 0.70,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                      child: Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Pilih Anggota Perpustakaan',
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close),
+                                onPressed: () => Navigator.pop(ctx),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            autofocus: false,
+                            decoration: InputDecoration(
+                              hintText: 'Cari Nama atau NPM...',
+                              prefixIcon: const Icon(Icons.search, color: Color(0xFF0D47A1)),
+                              filled: true,
+                              fillColor: Colors.grey.shade100,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                            onChanged: (val) => setModalState(() => query = val),
+                          ),
+                          const SizedBox(height: 12),
+                          Expanded(
+                            child: filtered.isEmpty
+                                ? const Center(child: Text('Anggota tidak ditemukan'))
+                                : ListView.separated(
+                                    itemCount: filtered.length,
+                                    separatorBuilder: (_, __) => const Divider(height: 1),
+                                    itemBuilder: (context, idx) {
+                                      final m = filtered[idx];
+                                      final isSelected = _selectedNpm == m.npm.toString().trim();
+                                      return ListTile(
+                                        leading: CircleAvatar(
+                                          backgroundColor: isSelected
+                                              ? const Color(0xFF0D47A1)
+                                              : const Color(0xFF0D47A1).withValues(alpha: 0.1),
+                                          child: Icon(
+                                            Icons.person,
+                                            color: isSelected ? Colors.white : const Color(0xFF0D47A1),
+                                            size: 20,
+                                          ),
+                                        ),
+                                        title: Text(m.nama.toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
+                                        subtitle: Text('NPM: ${m.npm}', style: const TextStyle(fontSize: 12)),
+                                        trailing: isSelected
+                                            ? const Icon(Icons.check_circle, color: Color(0xFF0D47A1))
+                                            : null,
+                                        onTap: () {
+                                          setState(() => _selectedNpm = m.npm.toString().trim());
+                                          Navigator.pop(ctx);
+                                        },
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showBookSearchPicker() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        String query = '';
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final filtered = _daftarBuku.where((b) {
+              final q = query.toLowerCase();
+              return b.title.toLowerCase().contains(q) ||
+                  b.rak.toLowerCase().contains(q);
+            }).toList();
+
+            return AnimatedPadding(
+              duration: const Duration(milliseconds: 150),
+              padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+              child: Material(
+                color: Colors.white,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                clipBehavior: Clip.antiAlias,
+                child: SafeArea(
+                  top: false,
+                  child: SizedBox(
+                    height: MediaQuery.of(context).size.height * 0.70,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                      child: Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Pilih Buku Fisik',
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close),
+                                onPressed: () => Navigator.pop(ctx),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            autofocus: false,
+                            decoration: InputDecoration(
+                              hintText: 'Cari Judul atau Rak Buku...',
+                              prefixIcon: const Icon(Icons.search, color: Color(0xFF0D47A1)),
+                              filled: true,
+                              fillColor: Colors.grey.shade100,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                            onChanged: (val) => setModalState(() => query = val),
+                          ),
+                          const SizedBox(height: 12),
+                          Expanded(
+                            child: _daftarBuku.isEmpty && _isLoadingBooks
+                                ? const Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        CircularProgressIndicator(),
+                                        SizedBox(height: 12),
+                                        Text('Sedang memuat data...'),
+                                      ],
+                                    ),
+                                  )
+                                : filtered.isEmpty
+                                    ? const Center(child: Text('Buku fisik tidak ditemukan'))
+                                    : ListView.separated(
+                                        itemCount: filtered.length,
+                                        separatorBuilder: (_, __) => const Divider(height: 1),
+                                        itemBuilder: (context, idx) {
+                                          final b = filtered[idx];
+                                          final isSelected = _selectedBuku?.title == b.title;
+                                          final isAvailable = b.stok > 0;
+
+                                          return ListTile(
+                                            enabled: isAvailable,
+                                            leading: CircleAvatar(
+                                              backgroundColor: isAvailable
+                                                  ? (isSelected ? const Color(0xFF0D47A1) : Colors.teal.shade50)
+                                                  : Colors.grey.shade200,
+                                              child: Icon(
+                                                Icons.menu_book_rounded,
+                                                color: isAvailable
+                                                    ? (isSelected ? Colors.white : Colors.teal.shade700)
+                                                    : Colors.grey,
+                                                size: 20,
+                                              ),
+                                            ),
+                                            title: Text(
+                                              b.title,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                color: isAvailable ? Colors.black87 : Colors.grey,
+                                              ),
+                                            ),
+                                            subtitle: Text(
+                                              '${b.rak.isNotEmpty ? "[${b.rak}] • " : ""}${isAvailable ? "Stok: ${b.stok}" : "Stok Habis"}',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: isAvailable ? Colors.teal.shade800 : Colors.red,
+                                                fontWeight: isAvailable ? FontWeight.normal : FontWeight.bold,
+                                              ),
+                                            ),
+                                            trailing: isSelected
+                                                ? const Icon(Icons.check_circle, color: Color(0xFF0D47A1))
+                                                : null,
+                                            onTap: isAvailable
+                                                ? () {
+                                                    setState(() => _selectedBuku = b);
+                                                    Navigator.pop(ctx);
+                                                  }
+                                                : null,
+                                          );
+                                        },
+                                      ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _submitBorrowing() async {
+    if (_selectedNpm == null || _selectedBuku == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Harap pilih anggota dan buku terlebih dahulu!')),
+      );
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+
+    final adminService = context.read<AdminService>();
+
+    final success = await adminService.addBorrowing(
+      _selectedNpm!,
+      _selectedBuku!.title,
+      DateFormat('dd/MM/yyyy').format(_borrowDate),
+      DateFormat('dd/MM/yyyy').format(_dueDate),
+    );
+
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Peminjaman berhasil disimpan!'),
+          backgroundColor: Colors.green,
+        ),
+      );
+      Navigator.pop(context, true);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(adminService.errorMessage ?? 'Gagal menyimpan peminjaman'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final adminService = Provider.of<AdminService>(context);
-    final bookService = Provider.of<AdminBookService>(context);
+    final adminService = context.watch<AdminService>();
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Tambah Peminjaman'),
+        title: const Text('Tambah Peminjaman', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: const Color(0xFF0D47A1),
         foregroundColor: Colors.white,
       ),
@@ -10894,41 +11496,97 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
           children: [
             const Text('Pilih Anggota (Nama - NPM)', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _selectedNpm,
-              hint: const Text('Pilih Mahasiswa'),
-              items: adminService.members
-                  .map((m) => DropdownMenuItem(
-                        value: m.npm,
-                        child: Text('${m.nama} (${m.npm})', overflow: TextOverflow.ellipsis),
-                      ))
-                  .toList(),
-              onChanged: (val) => setState(() => _selectedNpm = val),
-              decoration: InputDecoration(
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                filled: true,
-                fillColor: Colors.grey.shade50,
+            InkWell(
+              onTap: () => _showMemberSearchPicker(adminService.members),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade400),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.person_search_rounded, color: Color(0xFF0D47A1), size: 22),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _selectedNpm != null
+                            ? (() {
+                                final m = adminService.members.firstWhere(
+                                  (e) => e.npm.toString().trim() == _selectedNpm,
+                                  orElse: () => adminService.members.first,
+                                );
+                                return '${m.nama} (${m.npm})';
+                              })()
+                            : 'Pilih Mahasiswa (Ketik nama / NPM)...',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: _selectedNpm != null ? Colors.black87 : Colors.black54,
+                          fontWeight: _selectedNpm != null ? FontWeight.w600 : FontWeight.normal,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const Icon(Icons.arrow_drop_down, color: Colors.grey),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 24),
-            const Text('Pilih Buku', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text('Pilih Buku Fisik', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: _selectedBookTitle,
-              hint: const Text('Pilih Judul Buku'),
-              items: bookService.books
-                  .map((b) => DropdownMenuItem(
-                        value: b.title,
-                        child: Text(b.title, overflow: TextOverflow.ellipsis),
-                      ))
-                  .toList(),
-              onChanged: (val) => setState(() => _selectedBookTitle = val),
-              decoration: InputDecoration(
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                filled: true,
-                fillColor: Colors.grey.shade50,
+            InkWell(
+              onTap: _isLoadingBooks ? null : _showBookSearchPicker,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade400),
+                ),
+                child: Row(
+                  children: [
+                    _isLoadingBooks
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.search_rounded, color: Color(0xFF0D47A1), size: 22),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _isLoadingBooks
+                            ? 'Sedang memuat katalog buku fisik...'
+                            : _booksError != null
+                                ? 'Gagal memuat buku (Klik ikon refresh)'
+                                : _selectedBuku != null
+                                    ? '${_selectedBuku!.title} [${_selectedBuku!.rak}]'
+                                    : 'Pilih Buku Fisik (Ketik judul / rak)...',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: _booksError != null
+                              ? Colors.red
+                              : _selectedBuku != null
+                                  ? Colors.black87
+                                  : Colors.black54,
+                          fontWeight: _selectedBuku != null ? FontWeight.w600 : FontWeight.normal,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (_booksError != null)
+                      IconButton(
+                        icon: const Icon(Icons.refresh, color: Colors.red),
+                        onPressed: _fetchPhysicalBooks,
+                      )
+                    else
+                      const Icon(Icons.arrow_drop_down, color: Colors.grey),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 24),
@@ -10941,14 +11599,16 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
                       const Text('Tanggal Pinjam', style: TextStyle(fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
                       Container(
-                        padding: const EdgeInsets.all(12),
-                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                         decoration: BoxDecoration(
                           color: Colors.grey.shade100,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: Colors.grey.shade300),
                         ),
-                        child: Text(DateFormat('dd/MM/yyyy').format(_borrowDate)),
+                        child: Text(
+                          DateFormat('dd/MM/yyyy').format(_borrowDate),
+                          style: const TextStyle(fontSize: 15),
+                        ),
                       ),
                     ],
                   ),
@@ -10962,25 +11622,32 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
                       const SizedBox(height: 8),
                       InkWell(
                         onTap: () async {
-                          final date = await showDatePicker(
+                          final picked = await showDatePicker(
                             context: context,
                             initialDate: _dueDate,
-                            firstDate: DateTime.now(),
-                            lastDate: DateTime.now().add(const Duration(days: 30)),
+                            firstDate: _borrowDate,
+                            lastDate: _borrowDate.add(const Duration(days: 60)),
                           );
-                          if (date != null) setState(() => _dueDate = date);
+                          if (picked != null) {
+                            setState(() => _dueDate = picked);
+                          }
                         },
+                        borderRadius: BorderRadius.circular(12),
                         child: Container(
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                           decoration: BoxDecoration(
-                            border: Border.all(color: const Color(0xFF0D47A1)),
+                            color: Colors.white,
                             borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFF0D47A1)),
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(DateFormat('dd/MM/yyyy').format(_dueDate)),
-                              const Icon(Icons.calendar_today, size: 16, color: Color(0xFF0D47A1)),
+                              Text(
+                                DateFormat('dd/MM/yyyy').format(_dueDate),
+                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                              ),
+                              const Icon(Icons.calendar_month_outlined, size: 20, color: Color(0xFF0D47A1)),
                             ],
                           ),
                         ),
@@ -10990,50 +11657,27 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 48),
+            const SizedBox(height: 36),
             SizedBox(
               width: double.infinity,
-              height: 55,
+              height: 50,
               child: ElevatedButton(
-                onPressed: adminService.isLoading ? null : () async {
-                  if (_selectedNpm == null || _selectedBookTitle == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Mohon lengkapi pilihan Anggota dan Buku!'), backgroundColor: Colors.orange),
-                    );
-                    return;
-                  }
-                  
-                  final success = await adminService.addBorrowing(
-                    _selectedNpm!,
-                    _selectedBookTitle!,
-                    DateFormat('yyyy-MM-dd').format(_borrowDate),
-                    DateFormat('yyyy-MM-dd').format(_dueDate),
-                  );
-
-                  if (!context.mounted) return;
-
-                  if (success) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Peminjaman berhasil disimpan!'), backgroundColor: Colors.green),
-                    );
-                    Navigator.pop(context, true);
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(adminService.errorMessage ?? 'Gagal menyimpan peminjaman'),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                  }
-                },
+                onPressed: _isSubmitting ? null : _submitBorrowing,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF0D47A1),
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                child: adminService.isLoading
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text('Simpan Peminjaman', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                child: _isSubmitting
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
+                    : const Text(
+                        'Simpan Peminjaman',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
               ),
             ),
           ],
@@ -11045,14 +11689,7 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
 
 
 
-
-
-
-
-
-================================================================
-FILE: \lib\screens\admin\admin_announcements.dart
-================================================================
+=== FILE: lib\screens\admin\admin_announcements.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/announcement_service.dart';
@@ -11208,10 +11845,7 @@ class _AdminAnnouncementsScreenState extends State<AdminAnnouncementsScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\admin\admin_borrowings.dart
-================================================================
+=== FILE: lib\screens\admin\admin_borrowings.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/admin_service.dart';
@@ -11447,29 +12081,35 @@ class _AdminBorrowingsScreenState extends State<AdminBorrowingsScreen> {
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
             ),
-            onPressed: () async {
-              Navigator.pop(context);
-              final messenger = ScaffoldMessenger.of(context);
-              final success = await adminService.deleteBorrowing(b.id);
-              if (success) {
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('Data peminjaman berhasil dihapus!'),
-                    backgroundColor: Colors.green,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              } else {
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('Gagal menghapus peminjaman.'),
-                    backgroundColor: Colors.red,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            },
-            child: const Text('Hapus'),
+            onPressed: () {
+                          // Tutup bottom sheet seketika
+                          Navigator.pop(context);
+                          final messenger = ScaffoldMessenger.of(context);
+
+                          // Tampilkan konfirmasi instan di layar
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text('Data peminjaman berhasil dihapus'),
+                              backgroundColor: Colors.green,
+                              behavior: SnackBarBehavior.floating,
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+
+                          // Sinkronisasi ke GAS di latar belakang tanpa memblokir UI
+                          adminService.deleteBorrowing(b.id).then((success) {
+                            if (!success) {
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text('Gagal sinkronisasi ke server. Data dikembalikan.'),
+                                  backgroundColor: Colors.red,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          });
+                        },
+                        child: const Text('Hapus'),
           ),
         ],
       ),
@@ -11781,10 +12421,7 @@ class _AdminBorrowingsScreenState extends State<AdminBorrowingsScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\admin\admin_dashboard.dart
-================================================================
+=== FILE: lib\screens\admin\admin_dashboard.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/admin_book.dart';
@@ -12398,10 +13035,7 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
 
 
 
-
-================================================================
-FILE: \lib\screens\admin\admin_edit_announcement.dart
-================================================================
+=== FILE: lib\screens\admin\admin_edit_announcement.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -12614,10 +13248,7 @@ class _AdminEditAnnouncementScreenState extends State<AdminEditAnnouncementScree
 
 
 
-
-================================================================
-FILE: \lib\screens\admin\admin_login_screen.dart
-================================================================
+=== FILE: lib\screens\admin\admin_login_screen.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/admin_service.dart';
@@ -12759,10 +13390,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\admin\admin_members.dart
-================================================================
+=== FILE: lib\screens\admin\admin_members.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/admin_service.dart';
@@ -13127,10 +13755,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
 
 
 
-
-================================================================
-FILE: \lib\screens\admin\admin_settings.dart
-================================================================
+=== FILE: lib\screens\admin\admin_settings.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/settings_service.dart';
@@ -13330,10 +13955,8 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
 
 
 
-
-================================================================
-FILE: \lib\services\admin_book_service.dart
-================================================================
+=== FILE: lib\services\admin_book_service.dart ===
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -13363,7 +13986,7 @@ class AdminBookService extends ChangeNotifier {
     debugPrint('📚 Berhasil memuat ${_books.length} buku ke Dashboard Admin');
   }
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   List<AdminBook> _books = [];
   bool _isLoading = false;
@@ -13569,10 +14192,8 @@ class AdminBookService extends ChangeNotifier {
 
 
 
-
-================================================================
-FILE: \lib\services\admin_member_service.dart
-================================================================
+=== FILE: lib\services\admin_member_service.dart ===
+import '../constants/api_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
@@ -13580,7 +14201,7 @@ import '../models/admin_member.dart';
 
 class AdminMemberService extends ChangeNotifier {
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   List<AdminMember> _members = [];
   bool _isLoading = false;
@@ -13628,11 +14249,9 @@ class AdminMemberService extends ChangeNotifier {
 
 
 
-
-================================================================
-FILE: \lib\services\admin_service.dart
-================================================================
-import 'package:supabase_flutter/supabase_flutter.dart';
+=== FILE: lib\services\admin_service.dart ===
+import '../utils/network_retry.dart';
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -13644,7 +14263,7 @@ import '../models/reading_stat.dart';
 
 class AdminService extends ChangeNotifier {
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   bool _isAdminLoggedIn = false;
   String? _adminName;
@@ -13756,14 +14375,44 @@ class AdminService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final List<Map<String, dynamic>> response = await Supabase.instance.client
-          .from('pengunjung')
-          .select();
+      final uri = Uri.parse('$apiUrl?action=get_all_members');
+      var response = await http.get(uri).timeout(const Duration(seconds: 15));
 
-      _members = response.map((item) => Member.fromJson(item)).toList();
-      debugPrint('✅ Berhasil load ${_members.length} anggota dari Supabase');
+      // Handle redirect GAS (302/301)
+      if (response.statusCode == 302 || response.statusCode == 301) {
+        final loc = response.headers['location'];
+        if (loc != null) {
+          response = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 15));
+        }
+      }
+
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        final List<dynamic> rawList = (decoded is Map && decoded.containsKey('data'))
+            ? decoded['data']
+            : (decoded is List ? decoded : []);
+
+        final seen = <String>{};
+        final List<Member> parsed = [];
+
+        for (var item in rawList) {
+          try {
+            final m = Member.fromJson(item);
+            if (m.npm.isNotEmpty && m.npm != '-' && seen.add(m.npm)) {
+              parsed.add(m);
+            }
+          } catch (e) {
+            debugPrint('⚠️ Skip member row: $e');
+          }
+        }
+
+        _members = parsed;
+        debugPrint('✅ Berhasil memuat ${_members.length} anggota unik');
+      } else {
+        throw Exception('Server error: ${response.statusCode}');
+      }
     } catch (e) {
-      debugPrint('❌ Error fetchMembers Supabase: $e');
+      debugPrint('❌ Error fetchMembers GAS: $e');
       _errorMessage = e.toString();
     } finally {
       _isLoading = false;
@@ -13771,7 +14420,7 @@ class AdminService extends ChangeNotifier {
     }
   }
 
-  // ========== RESET MEMBER PASSWORD ==========
+  // ========== RESET MEMBER PASSWORD =========='
   Future<bool> resetPassword(String npm) async {
     _isLoading = true;
     _errorMessage = null;
@@ -13783,6 +14432,7 @@ class AdminService extends ChangeNotifier {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'action': 'reset_password',
+          'admin_secret': ApiConstants.adminSecret,
           'npm': npm,
         }),
       ).timeout(const Duration(seconds: 15));
@@ -13879,45 +14529,102 @@ class AdminService extends ChangeNotifier {
     return _allBorrowings.where((b) => b.studentNpm == npm).toList();
   }
 
-  // ========== ADD BORROWING ==========
+  // ========== ADD BORROWING (OPTIMISTIC UI) ==========
   Future<bool> addBorrowing(String npm, String bookTitle, String borrowDate, String dueDate) async {
-    _isLoading = true;
+    // Cari nama peminjam dari cache members
+    final member = _members.firstWhere(
+      (m) => m.npm.trim().toLowerCase() == npm.trim().toLowerCase(),
+      orElse: () => Member(npm: npm, name: 'Mahasiswa ($npm)'),
+    );
+
+    // Buat item peminjaman sementara untuk UI instan
+    final tempId = 'TEMP_${DateTime.now().millisecondsSinceEpoch}';
+    final tempBorrowing = Borrowing(
+      id: tempId,
+      studentNpm: npm,
+      studentName: member.name,
+      bookTitle: bookTitle,
+      borrowDate: DateTime.tryParse(borrowDate) ?? DateTime.now(),
+      dueDate: DateTime.tryParse(dueDate) ?? DateTime.now().add(const Duration(days: 7)),
+      status: 'borrowed',
+    );
+
+    final originalList = List<Borrowing>.from(_allBorrowings);
+    _allBorrowings.insert(0, tempBorrowing);
     notifyListeners();
 
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'add_borrowing',
-          'npm': npm,
-          'book_title': bookTitle,
-          'borrow_date': borrowDate,
-          'due_date': dueDate,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final response = await NetworkRetry.execute<http.Response>(
+        contextName: 'addBorrowing',
+        maxAttempts: 3,
+        delay: const Duration(milliseconds: 1000),
+        action: () async {
+          const secret = ApiConstants.adminSecret;
+          final uri = Uri.parse(
+            '$apiUrl?action=add_borrowing&npm=${Uri.encodeComponent(npm)}&book_title=${Uri.encodeComponent(bookTitle)}&borrow_date=$borrowDate&due_date=$dueDate&secret=$secret&admin_secret=$secret',
+          );
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
-      }
+          var res = await http.post(
+            uri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'action': 'add_borrowing',
+              'npm': npm,
+              'book_title': bookTitle,
+              'borrow_date': borrowDate,
+              'due_date': dueDate,
+              'secret': secret,
+              'admin_secret': secret,
+            }),
+          ).timeout(const Duration(seconds: 15));
+
+          if (res.statusCode == 302 || res.statusCode == 301) {
+            final location = res.headers['location'];
+            if (location != null) {
+              res = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
+            }
+          }
+
+          if (res.statusCode == 200) {
+            return res;
+          }
+          throw Exception('HTTP ${res.statusCode}: ${res.body}');
+        },
+      );
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          await fetchAllBorrowings();
+        if (data['success'] == true || data['status'] == 'success') {
+          // Sinkronisasi ID riil dari server jika dikembalikan
+          if (data['borrowing_id'] != null || data['id'] != null) {
+            final realId = (data['borrowing_id'] ?? data['id']).toString();
+            final idx = _allBorrowings.indexWhere((b) => b.id == tempId);
+            if (idx != -1) {
+              _allBorrowings[idx] = Borrowing(
+                id: realId,
+                studentNpm: tempBorrowing.studentNpm,
+                studentName: tempBorrowing.studentName,
+                bookTitle: tempBorrowing.bookTitle,
+                borrowDate: tempBorrowing.borrowDate,
+                dueDate: tempBorrowing.dueDate,
+                status: tempBorrowing.status,
+              );
+              notifyListeners();
+            }
+          }
           return true;
         }
       }
+
+      // Rollback jika server menolak
+      _allBorrowings = originalList;
+      notifyListeners();
       return false;
     } catch (e) {
-      debugPrint('❌ Error adding borrowing: $e');
-      return false;
-    } finally {
-      _isLoading = false;
+      debugPrint('❌ Error addBorrowing: $e');
+      _allBorrowings = originalList;
       notifyListeners();
+      return false;
     }
   }
 
@@ -13986,13 +14693,23 @@ class AdminService extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final cleanId = borrowingId.trim();
+      const secret = ApiConstants.adminSecret;
+      
+      // Kirim via URL query string agar kebal terhadap HTTP redirect 302 GAS
+      final uri = Uri.parse(
+        '$apiUrl?action=delete_borrowing&id=$cleanId&borrowing_id=$cleanId&secret=$secret&admin_secret=$secret',
+      );
+
       var response = await http.post(
-        Uri.parse(apiUrl),
+        uri,
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'action': 'delete_borrowing',
-          'borrowing_id': borrowingId,
-          'id': borrowingId,
+          'borrowing_id': cleanId,
+          'id': cleanId,
+          'secret': secret,
+          'admin_secret': secret,
         }),
       ).timeout(const Duration(seconds: 15));
 
@@ -14003,11 +14720,16 @@ class AdminService extends ChangeNotifier {
         }
       }
 
+      debugPrint('🗑️ Response deleteBorrowing [${response.statusCode}]: ${response.body}');
+
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        if (data['success'] == true) return true;
+        if (data['success'] == true || data['status'] == 'success') {
+          return true;
+        }
       }
 
+      // Revert optimistic UI jika gagal
       _allBorrowings = originalList;
       notifyListeners();
       return false;
@@ -14019,7 +14741,7 @@ class AdminService extends ChangeNotifier {
     }
   }
 
-  // ========== ADMIN LOGIN ==========
+  // ========== ADMIN LOGIN =========='
   Future<bool> adminLogin(String username, String password) async {
     _isLoading = true;
     notifyListeners();
@@ -14084,10 +14806,8 @@ class AdminService extends ChangeNotifier {
 
 
 
-
-================================================================
-FILE: \lib\services\announcement_service.dart
-================================================================
+=== FILE: lib\services\announcement_service.dart ===
+import '../constants/api_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
@@ -14104,7 +14824,7 @@ class AnnouncementService extends ChangeNotifier {
     }
   }
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   List<Announcement> _announcements = [];
   bool _isLoading = false;
@@ -14173,6 +14893,7 @@ class AnnouncementService extends ChangeNotifier {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'action': 'add_announcement',
+          'admin_secret': ApiConstants.adminSecret,
           ...item.toJson(),
         }),
       ).timeout(const Duration(seconds: 15));
@@ -14221,6 +14942,7 @@ class AnnouncementService extends ChangeNotifier {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'action': 'update_announcement',
+          'admin_secret': ApiConstants.adminSecret,
           ...item.toJson(),
         }),
       ).timeout(const Duration(seconds: 15));
@@ -14260,21 +14982,22 @@ class AnnouncementService extends ChangeNotifier {
   Future<bool> deleteAnnouncement(String id) async {
     _errorMessage = null;
 
-    // 1. Optimistic UI: langsung hapus dari list lokal agar UI seketika terupdate
     final previousList = List<Announcement>.from(_announcements);
     _announcements.removeWhere((item) => item.id == id);
     notifyListeners();
 
     try {
       debugPrint('🚀 Deleting announcement: $id');
-      
-      // Kirim via GET query parameter untuk respon tercepat tanpa antre
-      final uri = Uri.parse(apiUrl).replace(queryParameters: {
-        'action': 'delete_announcement',
-        'id': id,
-      });
 
-      var response = await http.get(uri).timeout(const Duration(seconds: 15));
+      var response = await http.post(
+        Uri.parse(apiUrl),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'action': 'delete_announcement',
+          'admin_secret': ApiConstants.adminSecret,
+          'id': id,
+        }),
+      ).timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 302 || response.statusCode == 301) {
         final location = response.headers['location'];
@@ -14289,31 +15012,18 @@ class AnnouncementService extends ChangeNotifier {
         final data = jsonDecode(response.body);
         if (data['success'] == true) {
           return true;
+        } else {
+          _errorMessage = data['message'] ?? 'Gagal menghapus pengumuman';
         }
+      } else {
+        _errorMessage = 'Gagal terhubung ke server (HTTP ${response.statusCode})';
       }
-
-      // Fallback via POST jika backend menuntut POST
-      final postRes = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'delete_announcement',
-          'id': id,
-        }),
-      ).timeout(const Duration(seconds: 15));
-
-      final postData = jsonDecode(postRes.body);
-      if (postData['success'] == true) {
-        return true;
-      }
-
-      _errorMessage = 'Gagal menghapus pengumuman';
     } catch (e) {
-      debugPrint('❌ Error deleting announcement: $e');
-      _errorMessage = e.toString();
+      debugPrint('❌ Error delete announcement: $e');
+      _errorMessage = 'Terjadi kesalahan: $e';
     }
 
-    // Jika server gagal total, kembalikan data
+    // Rollback jika gagal
     _announcements = previousList;
     notifyListeners();
     return false;
@@ -14331,13 +15041,13 @@ class AnnouncementService extends ChangeNotifier {
 
 
 
-================================================================
-FILE: \lib\services\auth_service.dart
-================================================================
+
+=== FILE: lib\services\auth_service.dart ===
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../constants/api_constants.dart';
 
 class AuthService extends ChangeNotifier {
   String? _currentNpm;
@@ -14346,14 +15056,30 @@ class AuthService extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
 
-  bool get isLoggedIn => _isLoggedIn;
+  String? get errorMessage => _errorMessage;
   String? get currentNpm => _currentNpm;
   String? get currentNama => _currentNama;
+  bool get isLoggedIn => _isLoggedIn;
   bool get isLoading => _isLoading;
-  String? get errorMessage => _errorMessage;
 
-  static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+  String get apiUrl => ApiConstants.gasMainUrl;
+
+  // ========== CHECK SESSION ==========
+  Future<bool> checkSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedNpm = prefs.getString('user_npm');
+    final savedNama = prefs.getString('user_nama');
+    final loggedIn = prefs.getBool('is_logged_in') ?? false;
+
+    if (loggedIn && savedNpm != null) {
+      _currentNpm = savedNpm;
+      _currentNama = savedNama ?? savedNpm;
+      _isLoggedIn = true;
+      notifyListeners();
+      return true;
+    }
+    return false;
+  }
 
   // ========== LOGIN WITH ROLE ==========
   Future<Map<String, dynamic>> loginWithRole(String npm, String password) async {
@@ -14381,34 +15107,68 @@ class AuthService extends ChangeNotifier {
       final cleanNpm = npm.trim();
       final cleanPass = password.trim();
 
-      final loginUri = Uri.parse(apiUrl).replace(queryParameters: {
-        'action': 'login',
-        'npm': cleanNpm,
-        'password': cleanPass,
-      });
+      final uri = Uri.parse(
+        '$apiUrl?action=login&npm=${Uri.encodeComponent(cleanNpm)}&password=${Uri.encodeComponent(cleanPass)}',
+      );
 
-      debugPrint('Mengirim login cepat: $loginUri');
-      final response = await http.get(loginUri).timeout(const Duration(seconds: 20));
+      var response = await http.post(
+        uri,
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'action': 'login',
+          'npm': cleanNpm,
+          'password': cleanPass,
+        }),
+      ).timeout(const Duration(seconds: 25));
 
-      debugPrint('Status login: ${response.statusCode}');
-      debugPrint('Body login: ${response.body}');
+      if (response.statusCode == 302 || response.statusCode == 301) {
+        final location = response.headers['location'];
+        if (location != null) {
+          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 25));
+        }
+      }
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          final userData = data['data'] ?? {};
-          _currentNama = userData['nama']?.toString() ?? 'Pengguna';
-          _currentNpm = userData['npm']?.toString() ?? cleanNpm;
+        final res = jsonDecode(response.body);
+        if (res['success'] == true || res['status'] == 'success') {
           _isLoggedIn = true;
+          _currentNpm = cleanNpm;
+
+          // Ekstraksi nama: dukung nested res['data']['nama'] maupun root res['nama']
+          final Map<String, dynamic>? dataObj = (res['data'] is Map<String, dynamic>) 
+              ? res['data'] 
+              : null;
+
+          // Cari nama dari berbagai kemungkinan key backend GAS
+          dynamic rawNama = dataObj?['nama'] ?? 
+                            dataObj?['nama_lengkap'] ?? 
+                            dataObj?['name'] ?? 
+                            dataObj?['full_name'] ?? 
+                            res['nama'] ?? 
+                            res['nama_lengkap'] ?? 
+                            res['user']?['nama'] ?? 
+                            res['user']?['nama_lengkap'];
+
+          String parsedNama = (rawNama != null && rawNama.toString().trim().isNotEmpty)
+              ? rawNama.toString().trim()
+              : '';
+
+          // Jika nama kosong atau hanya berisi angka NPM, fallback ke 'Mahasiswa'
+          if (parsedNama.isEmpty || parsedNama == cleanNpm) {
+            _currentNama = 'Mahasiswa';
+          } else {
+            _currentNama = parsedNama;
+          }
 
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('npm', _currentNpm!);
-          await prefs.setString('nama', _currentNama!);
+          await prefs.setString('user_npm', _currentNpm!);
+          await prefs.setString('user_nama', _currentNama!);
           await prefs.setBool('is_logged_in', true);
 
+          notifyListeners();
           return true;
         } else {
-          _errorMessage = data['message'] ?? 'NPM atau Password salah';
+          _errorMessage = res['message'] ?? 'Login gagal. Periksa NPM dan password.';
           return false;
         }
       } else {
@@ -14436,48 +15196,46 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final client = http.Client();
-      String responseBody = '';
+      final cleanNama = nama.trim();
+      final cleanNpm = npm.trim();
+      final cleanPass = password.trim();
 
-      try {
-        final request = http.Request('POST', Uri.parse(apiUrl))
-          ..followRedirects = false
-          ..headers['Content-Type'] = 'application/json'
-          ..body = jsonEncode({
-            'action': 'register',
-            'nama': nama.trim(),
-            'npm': npm.trim(),
-            'password': password.trim(),
-          });
+      final uri = Uri.parse(
+        '$apiUrl?action=register&nama=${Uri.encodeComponent(cleanNama)}&npm=${Uri.encodeComponent(cleanNpm)}&password=${Uri.encodeComponent(cleanPass)}',
+      );
 
-        final streamedRes = await client.send(request).timeout(const Duration(seconds: 25));
-        if (streamedRes.statusCode == 302 || streamedRes.statusCode == 301) {
-          final location = streamedRes.headers['location'];
-          if (location != null) {
-            final getRes = await client.get(Uri.parse(location)).timeout(const Duration(seconds: 25));
-            responseBody = getRes.body;
-          }
-        } else {
-          responseBody = await streamedRes.stream.bytesToString();
+      var response = await http.post(
+        uri,
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'action': 'register',
+          'nama': cleanNama,
+          'npm': cleanNpm,
+          'password': cleanPass,
+        }),
+      ).timeout(const Duration(seconds: 25));
+
+      if (response.statusCode == 302 || response.statusCode == 301) {
+        final location = response.headers['location'];
+        if (location != null) {
+          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 25));
         }
-      } finally {
-        client.close();
       }
 
-      if (responseBody.isNotEmpty) {
-        final data = jsonDecode(responseBody);
-        if (data['success'] == true) {
+      if (response.statusCode == 200) {
+        final res = jsonDecode(response.body);
+        if (res['success'] == true || res['status'] == 'success') {
           return true;
         } else {
-          _errorMessage = data['message'] ?? 'Gagal mendaftar';
+          _errorMessage = res['message'] ?? 'Gagal mendaftar akun.';
           return false;
         }
       } else {
-        _errorMessage = 'Respon server kosong';
+        _errorMessage = 'Gagal terhubung ke server (HTTP ${response.statusCode})';
         return false;
       }
     } catch (e) {
-      _errorMessage = 'Terjadi kesalahan: $e';
+      _errorMessage = 'Koneksi bermasalah: $e';
       return false;
     } finally {
       _isLoading = false;
@@ -14485,29 +15243,13 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  // ========== CHECK LOGIN STATUS / SESSION ==========
-  Future<void> checkSession() async {
-    await checkLoginStatus();
-  }
-
-  Future<void> checkLoginStatus() async {
-    final prefs = await SharedPreferences.getInstance();
-    _isLoggedIn = prefs.getBool('is_logged_in') ?? false;
-    if (_isLoggedIn) {
-      _currentNpm = prefs.getString('npm');
-      _currentNama = prefs.getString('nama');
-    }
-    notifyListeners();
-  }
-
   // ========== LOGOUT ==========
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
+    _isLoggedIn = false;
     _currentNpm = null;
     _currentNama = null;
-    _isLoggedIn = false;
-    _errorMessage = null;
     notifyListeners();
   }
 }
@@ -14515,9 +15257,8 @@ class AuthService extends ChangeNotifier {
 
 
 
-================================================================
-FILE: \lib\services\book_service.dart
-================================================================
+=== FILE: lib\services\book_service.dart ===
+import '../constants/api_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
@@ -14533,7 +15274,7 @@ class BookService extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
 
   static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+      ApiConstants.gasMainUrl;
 
   // ========== FETCH BUKU ==========
   Future<void> fetchBooks() async {
@@ -14552,9 +15293,23 @@ class BookService extends ChangeNotifier {
         }
       }
 
-      if (response.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(response.body);
-        _books = data.map((json) => Book.fromJson(json)).toList();
+              debugPrint('📦 Raw response fetchBooks: ${response.body}');
+        if (response.statusCode == 200) {
+          final dynamic decoded = jsonDecode(response.body);
+          List<dynamic> rawList = [];
+
+          if (decoded is List) {
+            rawList = decoded;
+          } else if (decoded is Map<String, dynamic>) {
+            if (decoded['data'] is List) {
+              rawList = decoded['data'];
+            } else if (decoded['books'] is List) {
+              rawList = decoded['books'];
+            }
+          }
+
+          _books = rawList.map((json) => Book.fromJson(json as Map<String, dynamic>)).toList();
+          debugPrint('✅ Berhasil memuat ${_books.length} buku!');
         _errorMessage = null;
       } else {
         _errorMessage = 'Gagal memuat data: ${response.statusCode}';
@@ -14595,10 +15350,9 @@ class BookService extends ChangeNotifier {
 
 
 
-
-================================================================
-FILE: \lib\services\borrowing_service.dart
-================================================================
+=== FILE: lib\services\borrowing_service.dart ===
+import '../constants/api_constants.dart';
+import '../utils/network_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
@@ -14606,8 +15360,7 @@ import '../models/borrowing.dart';
 import '../models/reading_stat.dart';
 
 class BorrowingService extends ChangeNotifier {
-  static const String apiUrl =
-      'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+  static const String apiUrl = ApiConstants.gasMainUrl;
 
   List<Borrowing> _borrowings = [];
   List<ReadingStat> _leaderboard = [];
@@ -14621,23 +15374,35 @@ class BorrowingService extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
+  // Helper internal untuk mengeksekusi request POST dengan penanganan redirect GAS
+  Future<http.Response> _postGas(Map<String, dynamic> body) async {
+    return await NetworkHelper.retry(
+      maxAttempts: 2,
+      delay: const Duration(milliseconds: 1500),
+      action: () async {
+        var response = await http.post(
+          Uri.parse(apiUrl),
+          body: jsonEncode(body),
+        ).timeout(const Duration(seconds: 15));
+
+        if (response.statusCode == 302 || response.statusCode == 301) {
+          final location = response.headers['location'];
+          if (location != null) {
+            response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
+          }
+        }
+        return response;
+      },
+    );
+  }
+
   Future<void> fetchBorrowings(String npm) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        body: jsonEncode({'action': 'get_borrowings', 'npm': npm}),
-      );
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location));
-        }
-      }
+      final response = await _postGas({'action': 'get_borrowings', 'npm': npm});
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -14663,17 +15428,7 @@ class BorrowingService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        body: jsonEncode({'action': 'get_reading_stats', 'npm': npm}),
-      );
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location));
-        }
-      }
+      final response = await _postGas({'action': 'get_reading_stats', 'npm': npm});
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -14701,17 +15456,7 @@ class BorrowingService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        body: jsonEncode({'action': 'return_book', 'id': borrowingId}),
-      );
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location));
-        }
-      }
+      final response = await _postGas({'action': 'return_book', 'id': borrowingId});
 
       _isLoading = false;
       notifyListeners();
@@ -14725,14 +15470,11 @@ class BorrowingService extends ChangeNotifier {
 
   Future<void> updateReadingDuration(String npm, int minutes) async {
     try {
-      await http.post(
-        Uri.parse(apiUrl),
-        body: jsonEncode({
-          'action': 'update_reading_time',
-          'npm': npm,
-          'minutes': minutes,
-        }),
-      );
+      await _postGas({
+        'action': 'update_reading_time',
+        'npm': npm,
+        'minutes': minutes,
+      });
     } catch (e) {
       debugPrint('Error updating reading duration: $e');
     }
@@ -14740,13 +15482,10 @@ class BorrowingService extends ChangeNotifier {
 
   Future<void> updateVisits(String npm) async {
     try {
-      await http.post(
-        Uri.parse(apiUrl),
-        body: jsonEncode({
-          'action': 'update_visits',
-          'npm': npm,
-        }),
-      );
+      await _postGas({
+        'action': 'update_visits',
+        'npm': npm,
+      });
     } catch (e) {
       debugPrint('Error updating visits: $e');
     }
@@ -14755,14 +15494,273 @@ class BorrowingService extends ChangeNotifier {
 
 
 
+=== FILE: lib\services\local_notification_service.dart ===
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class LocalNotificationService {
+  static final FlutterLocalNotificationsPlugin _notificationsPlugin =
+      FlutterLocalNotificationsPlugin();
+
+  static const String prefKeyBookNotif = 'notif_buku_baru';
+  static const String prefKeyFeedNotif = 'notif_postingan_baru';
+
+  static const String channelId = 'stielm_floating_channel';
+  static const String channelName = 'Pemberitahuan STIELM';
+  static const String channelDesc = 'Notifikasi instan untuk buku dan kiriman baru';
+
+  static Future<void> initialize() async {
+    const AndroidInitializationSettings androidSettings =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
+
+    const InitializationSettings initSettings =
+        InitializationSettings(android: androidSettings);
+
+    // Menggunakan named parameter settings
+    await _notificationsPlugin.initialize(
+      settings: initSettings,
+      onDidReceiveNotificationResponse: (NotificationResponse details) {
+        debugPrint('Notifikasi diklik: ${details.payload}');
+      },
+    );
+
+    final androidImplementation = _notificationsPlugin
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+
+    if (androidImplementation != null) {
+      const AndroidNotificationChannel highPriorityChannel =
+          AndroidNotificationChannel(
+        channelId,
+        channelName,
+        description: channelDesc,
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+      );
+
+      await androidImplementation.createNotificationChannel(highPriorityChannel);
+      await androidImplementation.requestNotificationsPermission();
+    }
+  }
+
+  static Future<void> showFloatingNotification({
+    required int id,
+    required String title,
+    required String body,
+    required String type,
+    String? payload,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+
+      final bool isAllowed = type == 'buku'
+          ? (prefs.getBool(prefKeyBookNotif) ?? true)
+          : (prefs.getBool(prefKeyFeedNotif) ?? true);
+
+      if (!isAllowed) {
+        debugPrint('Notifikasi $type dimatikan oleh pengguna.');
+        return;
+      }
+
+      const AndroidNotificationDetails androidDetails =
+          AndroidNotificationDetails(
+        channelId,
+        channelName,
+        channelDescription: channelDesc,
+        importance: Importance.max,
+        priority: Priority.high,
+        showWhen: true,
+        enableVibration: true,
+        playSound: true,
+      );
+
+      const NotificationDetails platformDetails =
+          NotificationDetails(android: androidDetails);
+
+      // Menggunakan named arguments penuh untuk show()
+      await _notificationsPlugin.show(
+        id: id,
+        title: title,
+        body: body,
+        notificationDetails: platformDetails,
+        payload: payload,
+      );
+    } catch (e) {
+      debugPrint('Gagal menampilkan notifikasi: $e');
+    }
+  }
+}
 
 
 
+=== FILE: lib\services\notes_service.dart ===
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class NoteItem {
+  final String id;
+  String title;
+  String content;
+  DateTime updatedAt;
+
+  NoteItem({
+    required this.id,
+    required this.title,
+    required this.content,
+    required this.updatedAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'content': content,
+    'updatedAt': updatedAt.toIso8601String(),
+  };
+
+  factory NoteItem.fromJson(Map<String, dynamic> json) => NoteItem(
+    id: json['id'] ?? '',
+    title: json['title'] ?? '',
+    content: json['content'] ?? '',
+    updatedAt: DateTime.tryParse(json['updatedAt'] ?? '') ?? DateTime.now(),
+  );
+}
+
+class NotesService {
+  static const String _storageKey = 'user_personal_notes';
+
+  static Future<List<NoteItem>> getNotes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_storageKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final List list = jsonDecode(raw);
+      return list.map((e) => NoteItem.fromJson(e)).toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveNote(NoteItem note) async {
+    final notes = await getNotes();
+    final idx = notes.indexWhere((e) => e.id == note.id);
+    if (idx >= 0) {
+      notes[idx] = note;
+    } else {
+      notes.insert(0, note);
+    }
+    await _persist(notes);
+  }
+
+  static Future<void> deleteNote(String id) async {
+    final notes = await getNotes();
+    notes.removeWhere((e) => e.id == id);
+    await _persist(notes);
+  }
+
+  static Future<void> _persist(List<NoteItem> notes) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(notes.map((e) => e.toJson()).toList());
+    await prefs.setString(_storageKey, encoded);
+  }
+}
 
 
-================================================================
-FILE: \lib\services\settings_service.dart
-================================================================
+
+=== FILE: lib\services\notification_listener_service.dart ===
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'local_notification_service.dart';
+
+class NotificationListenerService {
+  static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  static bool _isListening = false;
+  static DateTime _startTime = DateTime.now();
+
+  /// Mulai memantau postingan feed dan buku baru
+  static Future<void> startListening() async {
+    if (_isListening) return;
+    _isListening = true;
+    _startTime = DateTime.now();
+
+    final prefs = await SharedPreferences.getInstance();
+    // Ambil ID user dari sesi lokal yang tersimpan
+    final currentUserId = prefs.getString('user_id') ?? 
+                          prefs.getString('npm') ?? 
+                          prefs.getString('nidn');
+
+    // 1. Pantau Postingan Baru di 'campus_feed'
+    _firestore
+        .collection('campus_feed')
+        .where('created_at', isGreaterThanOrEqualTo: Timestamp.fromDate(_startTime))
+        .snapshots()
+        .listen((snapshot) {
+      for (var change in snapshot.docChanges) {
+        if (change.type == DocumentChangeType.added) {
+          final data = change.doc.data();
+          if (data == null) continue;
+
+          final authorId = data['author_id'] as String?;
+          // Abaikan notifikasi jika postingan dibuat oleh akun ini sendiri
+          if (authorId != null && currentUserId != null && authorId == currentUserId) {
+            continue;
+          }
+
+          final authorName = data['author_name'] ?? 'Seseorang';
+          final content = data['content'] ?? 'Membagikan postingan baru di feed';
+
+          LocalNotificationService.showFloatingNotification(
+            id: change.doc.id.hashCode,
+            title: 'Postingan Baru dari $authorName',
+            body: content.toString().length > 80
+                ? '${content.toString().substring(0, 80)}...'
+                : content.toString(),
+            type: 'feed',
+          );
+        }
+      }
+    }, onError: (e) {
+      debugPrint('Error Feed Notification Listener: $e');
+    });
+
+    // 2. Pantau Buku Baru di 'books'
+    _firestore
+        .collection('books')
+        .snapshots()
+        .listen((snapshot) {
+      for (var change in snapshot.docChanges) {
+        if (change.type == DocumentChangeType.added) {
+          final data = change.doc.data();
+          if (data == null) continue;
+
+          final createdAt = (data['created_at'] as Timestamp?)?.toDate();
+          if (createdAt != null && createdAt.isBefore(_startTime)) {
+            continue; // Lewati buku yang sudah lama ada di katalog
+          }
+
+          final title = data['judul'] ?? data['title'] ?? 'Buku Baru';
+          final writer = data['pengarang'] ?? data['author'] ?? 'Perpustakaan STIELM';
+
+          LocalNotificationService.showFloatingNotification(
+            id: change.doc.id.hashCode,
+            title: 'Koleksi Buku Baru!',
+            body: '$title oleh $writer telah tersedia.',
+            type: 'buku',
+          );
+        }
+      }
+    }, onError: (e) {
+      debugPrint('Error Book Notification Listener: $e');
+    });
+  }
+}
+
+
+
+=== FILE: lib\services\settings_service.dart ===
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
@@ -14839,10 +15837,7 @@ class SettingsService extends ChangeNotifier {
 
 
 
-
-================================================================
-FILE: \lib\theme\app_theme.dart
-================================================================
+=== FILE: lib\theme\app_theme.dart ===
 import 'package:flutter/material.dart';
 
 class AppTheme {
@@ -14875,10 +15870,7 @@ class AppTheme {
 
 
 
-
-================================================================
-FILE: \lib\theme\theme_provider.dart
-================================================================
+=== FILE: lib\theme\theme_provider.dart ===
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14918,10 +15910,75 @@ class ThemeProvider extends ChangeNotifier {
 
 
 
+=== FILE: lib\utils\network_helper.dart ===
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 
-================================================================
-FILE: \lib\widgets\admin_book_card.dart
-================================================================
+class NetworkHelper {
+  /// Menjalankan request async dengan auto-retry jika terjadi kendala jaringan/timeout
+  static Future<T> retry<T>({
+    required Future<T> Function() action,
+    int maxAttempts = 2,
+    Duration delay = const Duration(milliseconds: 1500),
+  }) async {
+    int attempts = 0;
+    while (true) {
+      attempts++;
+      try {
+        return await action();
+      } on SocketException catch (e) {
+        if (attempts >= maxAttempts) rethrow;
+        debugPrint('⚠️ Koneksi terputus ($e). Percobaan ulang $attempts/$maxAttempts...');
+        await Future.delayed(delay);
+      } on TimeoutException catch (e) {
+        if (attempts >= maxAttempts) rethrow;
+        debugPrint('⚠️ Request timeout ($e). Percobaan ulang $attempts/$maxAttempts...');
+        await Future.delayed(delay);
+      } catch (e) {
+        // Error logika server / HTTP status tidak di-retry
+        rethrow;
+      }
+    }
+  }
+}
+
+
+
+=== FILE: lib\utils\network_retry.dart ===
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+
+class NetworkRetry {
+  /// Menjalankan [action] dengan percobaan ulang otomatis jika terjadi error atau timeout.
+  /// Cocok untuk transaksi krusial ke Google Apps Script (GAS).
+  static Future<T> execute<T>({
+    required Future<T> Function() action,
+    int maxAttempts = 3,
+    Duration delay = const Duration(milliseconds: 1200),
+    String contextName = 'Transaksi',
+  }) async {
+    int attempts = 0;
+    while (true) {
+      attempts++;
+      try {
+        return await action();
+      } catch (e) {
+        debugPrint('[$contextName] Percobaan ke-$attempts gagal: $e');
+        if (attempts >= maxAttempts) {
+          rethrow;
+        }
+        // Jeda backoff sebelum percobaan berikutnya
+        await Future.delayed(delay * attempts);
+      }
+    }
+  }
+}
+
+
+
+=== FILE: lib\widgets\admin_book_card.dart ===
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/admin_book.dart';
 
@@ -14998,28 +16055,25 @@ class AdminBookCard extends StatelessWidget {
         children: [
           Expanded(
             child: hasCover
-                ? Image.network(
-                    directCover,
+                ? CachedNetworkImage(
+                    imageUrl: directCover,
                     width: double.infinity,
                     fit: BoxFit.cover,
-                    cacheWidth: 350, // Optimasi RAM & GPU decoding
-                    loadingBuilder: (context, child, loadingProgress) {
-                      if (loadingProgress == null) return child;
-                      return Container(
-                        color: const Color(0xFFF1F5F9),
-                        child: const Center(
-                          child: SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Color(0xFF0D47A1),
-                            ),
+                    memCacheWidth: 350,
+                    placeholder: (context, url) => Container(
+                      color: const Color(0xFFF1F5F9),
+                      child: const Center(
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF0D47A1),
                           ),
                         ),
-                      );
-                    },
-                    errorBuilder: (context, error, stackTrace) =>
+                      ),
+                    ),
+                    errorWidget: (context, url, error) =>
                         _buildFallbackCover(book.title),
                   )
                 : _buildFallbackCover(book.title),
@@ -15094,10 +16148,7 @@ class AdminBookCard extends StatelessWidget {
 
 
 
-
-================================================================
-FILE: \lib\widgets\announcement_banner.dart
-================================================================
+=== FILE: lib\widgets\announcement_banner.dart ===
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/announcement_service.dart';
@@ -15232,10 +16283,7 @@ class AnnouncementBanner extends StatelessWidget {
 
 
 
-
-================================================================
-FILE: \lib\widgets\background_slideshow.dart
-================================================================
+=== FILE: lib\widgets\background_slideshow.dart ===
 import 'package:flutter/material.dart';
 import 'dart:async';
 
@@ -15351,10 +16399,7 @@ class _BackgroundSlideshowState extends State<BackgroundSlideshow>
 
 
 
-
-================================================================
-FILE: \lib\widgets\contact_admin_dialog.dart
-================================================================
+=== FILE: lib\widgets\contact_admin_dialog.dart ===
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -15651,10 +16696,7 @@ class ContactAdminDialog extends StatelessWidget {
 
 
 
-
-================================================================
-FILE: \lib\widgets\custom_dropdown.dart
-================================================================
+=== FILE: lib\widgets\custom_dropdown.dart ===
 import 'package:flutter/material.dart';
 
 class CustomDropdown extends StatelessWidget {
@@ -15705,10 +16747,7 @@ class CustomDropdown extends StatelessWidget {
 
 
 
-
-================================================================
-FILE: \lib\widgets\deepseek_assistant_sheet.dart
-================================================================
+=== FILE: lib\widgets\deepseek_assistant_sheet.dart ===
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -15996,6 +17035,146 @@ class _DeepSeekAssistantSheetState extends State<DeepSeekAssistantSheet> {
             color: isSelected ? Colors.white : Colors.white70,
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+
+=== FILE: lib\widgets\notification_settings_sheet.dart ===
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/local_notification_service.dart';
+
+class NotificationSettingsSheet extends StatefulWidget {
+  const NotificationSettingsSheet({super.key});
+
+  @override
+  State<NotificationSettingsSheet> createState() =>
+      _NotificationSettingsSheetState();
+}
+
+class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> {
+  bool _notifBuku = true;
+  bool _notifFeed = true;
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPreferences();
+  }
+
+  Future<void> _loadPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _notifBuku =
+          prefs.getBool(LocalNotificationService.prefKeyBookNotif) ?? true;
+      _notifFeed =
+          prefs.getBool(LocalNotificationService.prefKeyFeedNotif) ?? true;
+      _isLoading = false;
+    });
+  }
+
+  Future<void> _toggleSetting(String key, bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(key, value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const SizedBox(
+        height: 180,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1877F2).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.notifications_active_outlined,
+                  color: Color(0xFF1877F2),
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Pengaturan Notifikasi',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Atur pemberitahuan melayang di layar perangkat',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Divider(),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.menu_book_outlined, color: Colors.teal),
+            title: const Text(
+              'Buku Baru',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+            ),
+            subtitle: const Text(
+              'Pemberitahuan saat katalog baru ditambahkan',
+              style: TextStyle(fontSize: 12),
+            ),
+            value: _notifBuku,
+            activeThumbColor: const Color(0xFF1877F2),
+            onChanged: (val) {
+              setState(() => _notifBuku = val);
+              _toggleSetting(LocalNotificationService.prefKeyBookNotif, val);
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.forum_outlined, color: Colors.indigo),
+            title: const Text(
+              'Postingan & Feed Kampus',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+            ),
+            subtitle: const Text(
+              'Pemberitahuan saat ada kiriman baru di beranda',
+              style: TextStyle(fontSize: 12),
+            ),
+            value: _notifFeed,
+            activeThumbColor: const Color(0xFF1877F2),
+            onChanged: (val) {
+              setState(() => _notifFeed = val);
+              _toggleSetting(LocalNotificationService.prefKeyFeedNotif, val);
+            },
+          ),
+          const SizedBox(height: 12),
+        ],
       ),
     );
   }

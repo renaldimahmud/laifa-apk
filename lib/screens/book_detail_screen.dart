@@ -1,4 +1,5 @@
-﻿import '../widgets/deepseek_assistant_sheet.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import '../widgets/deepseek_assistant_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -261,7 +262,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                           BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 20, offset: const Offset(0, 10)),
                         ],
                         image: directCover.isNotEmpty
-                            ? DecorationImage(image: NetworkImage(directCover), fit: BoxFit.cover)
+                            ? DecorationImage(image: CachedNetworkImageProvider(directCover), fit: BoxFit.cover)
                             : null,
                       ),
                       child: directCover.isEmpty ? Icon(Icons.book, size: 60, color: Colors.grey.shade300) : null,
@@ -709,3 +710,4 @@ class _DeepSeekButtonState extends State<_DeepSeekButton> {
     );
   }
 }
+
