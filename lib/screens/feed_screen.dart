@@ -1,4 +1,4 @@
-import '../services/update_service.dart';
+﻿import '../services/update_service.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../constants/api_constants.dart';
 import 'dart:convert';
@@ -152,7 +152,6 @@ class _FeedScreenState extends State<FeedScreen> {
   void _openCreatePostModal() {
     final contentController = TextEditingController();
     File? selectedImage;
-    bool isUploading = false;
     final effectiveRole = _resolveRole(widget.currentUserRole, widget.currentUserId);
 
     showModalBottomSheet(
@@ -163,11 +162,7 @@ class _FeedScreenState extends State<FeedScreen> {
         builder: (context, setModalState) {
           Future<void> pickImage(ImageSource source) async {
             try {
-              final picked = await _picker.pickImage(
-                source: source,
-                imageQuality: 70,
-                maxWidth: 1080,
-              );
+              final picked = await _picker.pickImage(source: source, imageQuality: 70, maxWidth: 1080, maxHeight: 1080);
               if (picked != null) {
                 setModalState(() {
                   selectedImage = File(picked.path);
@@ -218,7 +213,7 @@ class _FeedScreenState extends State<FeedScreen> {
                       ),
                       IconButton(
                         icon: const Icon(Icons.close_rounded, color: Colors.black54),
-                        onPressed: isUploading ? null : () => Navigator.pop(ctx),
+                        onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
                   ),
@@ -258,7 +253,6 @@ class _FeedScreenState extends State<FeedScreen> {
                   TextField(
                     controller: contentController,
                     maxLines: 5,
-                    enabled: !isUploading,
                     style: const TextStyle(fontSize: 14, height: 1.45, color: Color(0xFF0F172A)),
                     decoration: InputDecoration(
                       hintText: 'Apa yang ingin kamu bagikan hari ini?',
@@ -297,7 +291,7 @@ class _FeedScreenState extends State<FeedScreen> {
                           top: 8,
                           right: 8,
                           child: InkWell(
-                            onTap: isUploading ? null : () => setModalState(() => selectedImage = null),
+                            onTap: () => setModalState(() => selectedImage = null),
                             child: Container(
                               padding: const EdgeInsets.all(6),
                               decoration: const BoxDecoration(color: Colors.black87, shape: BoxShape.circle),
@@ -328,12 +322,12 @@ class _FeedScreenState extends State<FeedScreen> {
                             IconButton(
                               tooltip: 'Dari Galeri',
                               icon: const Icon(Icons.photo_library_rounded, color: Color(0xFF16A34A), size: 22),
-                              onPressed: isUploading ? null : () => pickImage(ImageSource.gallery),
+                              onPressed: () => pickImage(ImageSource.gallery),
                             ),
                             IconButton(
                               tooltip: 'Buka Kamera',
                               icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF0D47A1), size: 22),
-                              onPressed: isUploading ? null : () => pickImage(ImageSource.camera),
+                              onPressed: () => pickImage(ImageSource.camera),
                             ),
                           ],
                         ),
@@ -350,58 +344,81 @@ class _FeedScreenState extends State<FeedScreen> {
                         elevation: 0,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
-                      onPressed: isUploading
-                          ? null
-                          : () async {
-                              final text = contentController.text.trim();
-                              if (text.isEmpty && selectedImage == null) return;
+                      onPressed: () {
+                        final text = contentController.text.trim();
+                        final imgFile = selectedImage;
+                        if (text.isEmpty && imgFile == null) return;
 
-                              setModalState(() => isUploading = true);
+                        // 1. Simpan ScaffoldMessengerState sebelum async gap
+                        final messenger = ScaffoldMessenger.of(context);
 
-                              String? imageUrl;
-                              try {
-                                if (selectedImage != null) {
-                                  imageUrl = await _uploadImageToDrive(selectedImage!);
-                                }
+                        // 2. Langsung tutup modal dialog seketika
+                        Navigator.pop(ctx);
 
-                                await _firestore.collection('campus_feed').add({
-                                  'author_name': widget.currentUserName,
-                                  'author_role': effectiveRole,
-                                  'author_id': widget.currentUserId,
-                                  'category': 'Umum',
-                                  'content': text,
-                                  'image_url': imageUrl,
-                                  'likes_count': 0,
-                                  'liked_by': <String>[],
-                                  'user_reactions': <String, dynamic>{},
-                                  'comments_count': 0,
-                                  'created_at': FieldValue.serverTimestamp(),
-                                });
-
-                                if (ctx.mounted) Navigator.pop(ctx);
-                              } catch (e) {
-                                setModalState(() => isUploading = false);
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Gagal mengirim postingan: $e')),
-                                  );
-                                }
-                              }
-                            },
-                      icon: isUploading ? const SizedBox.shrink() : const Icon(Icons.send_rounded, color: Colors.white, size: 18),
-                      label: isUploading
-                          ? const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                        // 3. Tampilkan notifikasi awal bahwa proses berjalan di latar belakang
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Row(
                               children: [
-                                SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
-                                SizedBox(width: 10),
-                                Text('Mengunggah...', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                                SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                ),
+                                SizedBox(width: 12),
+                                Text('Mengunggah postingan di latar belakang...'),
                               ],
-                            )
-                          : const Text(
-                              'Bagikan Postingan',
-                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                             ),
+                            duration: Duration(seconds: 2),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+
+                        // 4. Eksekusi unggahan secara asinkron tanpa membebani context UI
+                        () async {
+                          try {
+                            String? imageUrl;
+                            if (imgFile != null) {
+                              imageUrl = await _uploadImageToDrive(imgFile);
+                            }
+
+                            await _firestore.collection('campus_feed').add({
+                              'author_name': widget.currentUserName,
+                              'author_role': effectiveRole,
+                              'author_id': widget.currentUserId,
+                              'category': 'Umum',
+                              'content': text,
+                              'image_url': imageUrl,
+                              'likes_count': 0,
+                              'liked_by': <String>[],
+                              'user_reactions': <String, dynamic>{},
+                              'comments_count': 0,
+                              'created_at': FieldValue.serverTimestamp(),
+                            });
+
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text('Postingan berhasil dibagikan!'),
+                                backgroundColor: Color(0xFF15803D),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          } catch (e) {
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text('Gagal mengirim postingan: $e'),
+                                backgroundColor: Colors.red.shade700,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        }();
+                      },
+                      icon: const Icon(Icons.send_rounded, color: Colors.white, size: 18),
+                      label: const Text(
+                        'Bagikan Postingan',
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
                     ),
                   ),
                 ],
@@ -724,25 +741,21 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
         ],
       ),
-      floatingActionButton: SizedBox(
-        width: 56,
-        height: 56,
-        child: FloatingActionButton(
-          onPressed: _openCreatePostModal,
-          backgroundColor: Colors.transparent,
-          elevation: 4,
-          highlightElevation: 2,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: Image.asset(
-            'assets/images/beranda/posting.png',
-            width: 56,
-            height: 56,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Container(
-              color: const Color(0xFF0D47A1),
-              child: const Icon(Icons.edit_note_rounded, color: Colors.white, size: 28),
+      floatingActionButton: GestureDetector(
+        onTap: _openCreatePostModal,
+        child: Image.asset(
+          'assets/images/beranda/posting.png',
+          width: 68,
+          height: 68,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => Container(
+            width: 52,
+            height: 52,
+            decoration: const BoxDecoration(
+              color: Color(0xFF0D47A1),
+              shape: BoxShape.circle,
             ),
+            child: const Icon(Icons.edit_note_rounded, color: Colors.white, size: 28),
           ),
         ),
       ),
@@ -2761,9 +2774,6 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      UpdateService.checkForUpdate(context);
-    });
     _controller = YoutubePlayerController.fromVideoId(
       videoId: widget.videoId,
       autoPlay: true,
@@ -2771,7 +2781,9 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
         showControls: true,
         mute: false,
         showFullscreenButton: true,
-        strictRelatedVideos: true,
+        strictRelatedVideos: false,
+        showVideoAnnotations: false,
+        enableJavaScript: true,
       ),
     );
   }
@@ -3194,4 +3206,3 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
     );
   }
 }
-

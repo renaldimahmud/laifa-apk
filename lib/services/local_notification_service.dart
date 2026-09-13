@@ -9,7 +9,7 @@ class LocalNotificationService {
   static const String prefKeyBookNotif = 'notif_buku_baru';
   static const String prefKeyFeedNotif = 'notif_postingan_baru';
 
-  static const String channelId = 'stielm_channel_v7';
+  static const String channelId = 'stielm_channel_v9';
   static const String channelName = 'Pemberitahuan STIELM';
   static const String channelDesc = 'Notifikasi instan untuk buku dan kiriman baru';
 
@@ -40,6 +40,7 @@ class LocalNotificationService {
         importance: Importance.max,
         playSound: true,
         enableVibration: true,
+        showBadge: true,
       );
 
       await androidImplementation.createNotificationChannel(highPriorityChannel);
@@ -75,10 +76,11 @@ class LocalNotificationService {
         priority: Priority.high,
         icon: '@drawable/ic_stat_stielm',
         largeIcon: DrawableResourceAndroidBitmap('nopi'),
-        color: Color(0xFFFBC02D),
+        color: Color(0xFFFBC02D), // Kuning aksen STIELM
         showWhen: true,
         enableVibration: true,
         playSound: true,
+        ticker: 'Pemberitahuan Baru STIELM',
       );
 
       const NotificationDetails platformDetails =
