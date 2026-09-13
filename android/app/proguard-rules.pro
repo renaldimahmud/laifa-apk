@@ -1,0 +1,3 @@
+-keep class com.dexterous.flutterlocalnotifications.** { *; }
+-dontwarn com.dexterous.flutterlocalnotifications.**
+-keep class io.flutter.embedding.** { *; }

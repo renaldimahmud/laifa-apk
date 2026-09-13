@@ -9,7 +9,7 @@ class LocalNotificationService {
   static const String prefKeyBookNotif = 'notif_buku_baru';
   static const String prefKeyFeedNotif = 'notif_postingan_baru';
 
-  static const String channelId = 'stielm_channel_v4';
+  static const String channelId = 'stielm_channel_v7';
   static const String channelName = 'Pemberitahuan STIELM';
   static const String channelDesc = 'Notifikasi instan untuk buku dan kiriman baru';
 
@@ -20,7 +20,6 @@ class LocalNotificationService {
     const InitializationSettings initSettings =
         InitializationSettings(android: androidSettings);
 
-    // Menggunakan named parameter settings
     await _notificationsPlugin.initialize(
       settings: initSettings,
       onDidReceiveNotificationResponse: (NotificationResponse details) {
@@ -85,7 +84,6 @@ class LocalNotificationService {
       const NotificationDetails platformDetails =
           NotificationDetails(android: androidDetails);
 
-      // Menggunakan named arguments penuh untuk show()
       await _notificationsPlugin.show(
         id: id,
         title: title,

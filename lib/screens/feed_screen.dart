@@ -1,4 +1,5 @@
-﻿import 'package:cached_network_image/cached_network_image.dart';
+import '../services/update_service.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -37,6 +38,9 @@ class _FeedScreenState extends State<FeedScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      UpdateService.checkForUpdate(context);
+    });
     _feedStream = _firestore
         .collection('campus_feed')
         .orderBy('created_at', descending: true)
@@ -1952,6 +1956,9 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      UpdateService.checkForUpdate(context);
+    });
     _fetchTitle();
   }
 
@@ -2042,6 +2049,9 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      UpdateService.checkForUpdate(context);
+    });
     _fetchTiktokData();
   }
 
@@ -2140,6 +2150,9 @@ class _TiktokFeedPreviewCardState extends State<TiktokFeedPreviewCard> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      UpdateService.checkForUpdate(context);
+    });
     _fetchThumbnail();
   }
 
@@ -2233,6 +2246,9 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      UpdateService.checkForUpdate(context);
+    });
     _initTiktokWebView();
   }
 
@@ -2745,6 +2761,9 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      UpdateService.checkForUpdate(context);
+    });
     _controller = YoutubePlayerController.fromVideoId(
       videoId: widget.videoId,
       autoPlay: true,
@@ -3175,3 +3194,4 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
     );
   }
 }
+

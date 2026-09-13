@@ -1,3 +1,4 @@
+﻿import 'login_screen.dart';
 import 'my_notes_screen.dart';
 import 'notifications_screen.dart';
 import 'settings_screen.dart';
@@ -1085,7 +1086,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     imagePath: 'assets/images/widget_ikon/keluar_akun.png',
                     label: 'Keluar Akun',
                     isDestructive: true,
-                    onTap: () => _showLogoutDialog(context, authService),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _showLogoutDialog(context, authService);
+                    },
+                    
                   ),
                 ],
               ),
@@ -1416,19 +1421,25 @@ class _HomeScreenState extends State<HomeScreen> {
   void _showLogoutDialog(BuildContext context, AuthService authService) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Konfirmasi Keluar', style: TextStyle(fontWeight: FontWeight.bold)),
         content: const Text('Apakah Anda yakin ingin keluar dari akun ini?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(ctx),
             child: const Text('Batal', style: TextStyle(color: Colors.grey)),
           ),
           TextButton(
             onPressed: () async {
-              Navigator.pop(context);
+              Navigator.pop(ctx);
               await authService.logout();
+              if (context.mounted) {
+                Navigator.of(context).pushAndRemoveUntil(
+                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+                  (route) => false,
+                );
+              }
             },
             child: const Text('Keluar', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
           ),
