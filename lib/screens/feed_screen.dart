@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+﻿import 'package:cached_network_image/cached_network_image.dart';
 import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -651,7 +651,6 @@ class _FeedScreenState extends State<FeedScreen> {
               ),
             ),
           ),
-
           StreamBuilder<QuerySnapshot>(
             stream: _feedStream,
             builder: (context, snapshot) {
@@ -730,6 +729,9 @@ class _FeedScreenState extends State<FeedScreen> {
                 ),
               );
             },
+          ),
+          SliverToBoxAdapter(
+            child: SizedBox(height: MediaQuery.of(context).padding.bottom + 90),
           ),
         ],
       ),

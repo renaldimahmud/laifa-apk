@@ -9,7 +9,7 @@ class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
 
   // Tautan rilis resmi GitHub Releases
-  static const String githubReleasesUrl = 'https://github.com/RenaldiMahmud/perpus_stielm/releases';
+  static const String githubReleasesUrl = 'https://github.com/renaldimahmud/perpus-stielm-apk/releases/latest/download/app-release.apk';
 
   String _normalizeCoverUrl(String? url) {
     if (url == null) return '';

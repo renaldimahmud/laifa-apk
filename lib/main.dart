@@ -1,4 +1,4 @@
-import 'theme/app_theme.dart';
+﻿import 'theme/app_theme.dart';
 import 'services/notification_listener_service.dart';
 import 'services/local_notification_service.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -93,6 +93,18 @@ class _PerpusSTIELMAppState extends State<PerpusSTIELMApp> with WidgetsBindingOb
               GlobalCupertinoLocalizations.delegate,
             ],
             home: const SplashScreen(),
+            builder: (context, child) {
+              return MediaQuery(
+                data: MediaQuery.of(context),
+                child: SafeArea(
+                  top: false,
+                  left: false,
+                  right: false,
+                  bottom: true,
+                  child: child ?? const SizedBox(),
+                ),
+              );
+            },
           );
         },
       ),

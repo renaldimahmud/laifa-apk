@@ -784,7 +784,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildDrawer(BuildContext context) {
+  Widget _buildDrawer(BuildContext context) { return SafeArea(top: false, bottom: true, child: _buildRawDrawer(context)); } Widget _buildRawDrawer(BuildContext context) {
     final authService = Provider.of<AuthService>(context);
     final String currentNama = authService.currentNama ?? 'Mahasiswa';
     final String currentNpm = authService.currentNpm ?? '-';
@@ -942,7 +942,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.fromLTRB(0, 8, 0, 60),
                 physics: const BouncingScrollPhysics(),
                 children: [
                   _buildSectionHeader('Utama & Komunitas'),
@@ -1100,6 +1100,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                     
                   ),
+                  const SizedBox(height: 24),
                 ],
               ),
             ),
