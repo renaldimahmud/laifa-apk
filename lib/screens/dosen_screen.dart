@@ -22,8 +22,14 @@ class DosenItem {
 
   String get formattedImageUrl {
     if (imagePathOrUrl.contains('drive.google.com')) {
-      final regExp = RegExp(r'/d/([a-zA-Z0-9_-]+)');
-      final match = regExp.firstMatch(imagePathOrUrl);
+      final regExp1 = RegExp(r'/file/d/([a-zA-Z0-9_-]+)');
+      final regExp2 = RegExp(r'/d/([a-zA-Z0-9_-]+)');
+      final regExp3 = RegExp(r'[?&]id=([a-zA-Z0-9_-]+)');
+
+      final match = regExp1.firstMatch(imagePathOrUrl) ??
+          regExp2.firstMatch(imagePathOrUrl) ??
+          regExp3.firstMatch(imagePathOrUrl);
+
       if (match != null) {
         final id = match.group(1);
         return 'https://drive.google.com/thumbnail?id=$id&sz=w600';
@@ -41,8 +47,7 @@ class DosenScreen extends StatefulWidget {
 }
 
 class _DosenScreenState extends State<DosenScreen> {
-  final String _gasUrl =
-      ApiConstants.gasMainUrl;
+  final String _gasUrl = ApiConstants.gasMainUrl;
 
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -63,7 +68,6 @@ class _DosenScreenState extends State<DosenScreen> {
     super.dispose();
   }
 
-  // Helper pencari key fleksibel (kebal "a (nama)" atau "nama")
   String _extractField(Map item, List<String> possibleKeys) {
     for (var key in possibleKeys) {
       if (item.containsKey(key) && item[key] != null) {
@@ -80,8 +84,8 @@ class _DosenScreenState extends State<DosenScreen> {
       _errorMessage = null;
     });
 
+    final client = http.Client();
     try {
-      final client = http.Client();
       final request = http.Request(
         'GET',
         Uri.parse(_gasUrl).replace(queryParameters: {'action': 'get_lecturers'}),
@@ -138,6 +142,8 @@ class _DosenScreenState extends State<DosenScreen> {
           _errorMessage = 'Koneksi: ${e.toString().replaceAll("Exception:", "").trim()}';
         });
       }
+    } finally {
+      client.close();
     }
   }
 
@@ -320,7 +326,12 @@ class _DosenScreenState extends State<DosenScreen> {
                 padding: const EdgeInsets.all(2),
                 child: ClipOval(
                   child: dosen.hasValidNetworkImage
-                      ? CachedNetworkImage(imageUrl: dosen.formattedImageUrl, fit: BoxFit.cover, placeholder: (_, __) => _buildAvatarFallback(), errorWidget: (_, __, ___) => _buildAvatarFallback())
+                      ? CachedNetworkImage(
+                          imageUrl: dosen.formattedImageUrl,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => _buildAvatarFallback(),
+                          errorWidget: (_, __, ___) => _buildAvatarFallback(),
+                        )
                       : Image.asset(
                           'assets/images/depan.png',
                           fit: BoxFit.cover,

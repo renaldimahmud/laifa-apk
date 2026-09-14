@@ -1,4 +1,3 @@
-﻿import '../services/update_service.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../constants/api_constants.dart';
 import 'dart:convert';
@@ -38,9 +37,7 @@ class _FeedScreenState extends State<FeedScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      UpdateService.checkForUpdate(context);
-    });
+    
     _feedStream = _firestore
         .collection('campus_feed')
         .orderBy('created_at', descending: true)
@@ -349,13 +346,9 @@ class _FeedScreenState extends State<FeedScreen> {
                         final imgFile = selectedImage;
                         if (text.isEmpty && imgFile == null) return;
 
-                        // 1. Simpan ScaffoldMessengerState sebelum async gap
                         final messenger = ScaffoldMessenger.of(context);
-
-                        // 2. Langsung tutup modal dialog seketika
                         Navigator.pop(ctx);
 
-                        // 3. Tampilkan notifikasi awal bahwa proses berjalan di latar belakang
                         messenger.showSnackBar(
                           const SnackBar(
                             content: Row(
@@ -374,7 +367,6 @@ class _FeedScreenState extends State<FeedScreen> {
                           ),
                         );
 
-                        // 4. Eksekusi unggahan secara asinkron tanpa membebani context UI
                         () async {
                           try {
                             String? imageUrl;
@@ -930,17 +922,33 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
   Future<void> _savePostContentToDevice(String? imageUrl, String textContent) async {
     setState(() => _isSavingContent = true);
     try {
-      String saveDir = '/storage/emulated/0/Download';
-      final dir = Directory(saveDir);
-      if (!dir.existsSync()) {
-        saveDir = '/storage/emulated/0/Pictures';
+      Directory? targetDir;
+      final candidates = [
+        Directory('/storage/emulated/0/Download'),
+        Directory('/storage/emulated/0/Download/STIELM'),
+        Directory('/storage/emulated/0/Pictures'),
+      ];
+
+      for (final dir in candidates) {
+        try {
+          if (!dir.existsSync()) {
+            dir.createSync(recursive: true);
+          }
+          final testFile = File('${dir.path}/.test_write');
+          testFile.writeAsStringSync('ok');
+          testFile.deleteSync();
+          targetDir = dir;
+          break;
+        } catch (_) {}
       }
+
+      targetDir ??= Directory.systemTemp;
 
       if (imageUrl != null && imageUrl.isNotEmpty) {
         final res = await http.get(Uri.parse(imageUrl));
         if (res.statusCode == 200) {
           final fileName = 'STIELM_${DateTime.now().millisecondsSinceEpoch}.jpg';
-          final file = File('$saveDir/$fileName');
+          final file = File('${targetDir.path}/$fileName');
           await file.writeAsBytes(res.bodyBytes);
 
           if (mounted) {
@@ -958,13 +966,13 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
         }
       } else {
         final fileName = 'STIELM_catatan_${DateTime.now().millisecondsSinceEpoch}.txt';
-        final file = File('$saveDir/$fileName');
+        final file = File('${targetDir.path}/$fileName');
         await file.writeAsString(textContent);
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Konten teks postingan disimpan ke Download:\n$fileName'),
+              content: Text('Konten teks postingan disimpan:\n$fileName'),
               backgroundColor: const Color(0xFF15803D),
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -1403,20 +1411,36 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
       if (response.statusCode == 200) {
         final bytes = response.bodyBytes;
 
-        String saveDir = '/storage/emulated/0/Download';
-        final dir = Directory(saveDir);
-        if (!dir.existsSync()) {
-          saveDir = '/storage/emulated/0/Pictures';
+        Directory? targetDir;
+        final candidates = [
+          Directory('/storage/emulated/0/Download'),
+          Directory('/storage/emulated/0/Download/STIELM'),
+          Directory('/storage/emulated/0/Pictures'),
+        ];
+
+        for (final dir in candidates) {
+          try {
+            if (!dir.existsSync()) {
+              dir.createSync(recursive: true);
+            }
+            final testFile = File('${dir.path}/.test_write');
+            testFile.writeAsStringSync('ok');
+            testFile.deleteSync();
+            targetDir = dir;
+            break;
+          } catch (_) {}
         }
 
+        targetDir ??= Directory.systemTemp;
+
         final fileName = 'STIELM_${DateTime.now().millisecondsSinceEpoch}.jpg';
-        final file = File('$saveDir/$fileName');
+        final file = File('${targetDir.path}/$fileName');
         await file.writeAsBytes(bytes);
 
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Foto berhasil disimpan ke folder Download:\n$fileName'),
+              content: Text('Foto berhasil disimpan:\n$fileName'),
               backgroundColor: const Color(0xFF15803D),
               behavior: SnackBarBehavior.floating,
               duration: const Duration(seconds: 3),
@@ -1969,9 +1993,7 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      UpdateService.checkForUpdate(context);
-    });
+    
     _fetchTitle();
   }
 
@@ -2062,9 +2084,7 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      UpdateService.checkForUpdate(context);
-    });
+    
     _fetchTiktokData();
   }
 
@@ -2163,9 +2183,7 @@ class _TiktokFeedPreviewCardState extends State<TiktokFeedPreviewCard> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      UpdateService.checkForUpdate(context);
-    });
+    
     _fetchThumbnail();
   }
 
@@ -2259,9 +2277,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      UpdateService.checkForUpdate(context);
-    });
+    
     _initTiktokWebView();
   }
 
@@ -3206,3 +3222,4 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
     );
   }
 }
+

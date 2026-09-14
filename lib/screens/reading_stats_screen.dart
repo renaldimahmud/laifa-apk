@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/borrowing_service.dart';
 import '../services/auth_service.dart';
@@ -16,11 +16,15 @@ class _ReadingStatsScreenState extends State<ReadingStatsScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final npm = Provider.of<AuthService>(context, listen: false).currentNpm;
-      if (npm != null) {
-        Provider.of<BorrowingService>(context, listen: false).fetchReadingStats(npm);
-      }
+      _loadStats();
     });
+  }
+
+  Future<void> _loadStats() async {
+    final npm = Provider.of<AuthService>(context, listen: false).currentNpm;
+    if (npm != null) {
+      await Provider.of<BorrowingService>(context, listen: false).fetchReadingStats(npm);
+    }
   }
 
   @override
@@ -35,21 +39,26 @@ class _ReadingStatsScreenState extends State<ReadingStatsScreen> {
         foregroundColor: Colors.white,
       ),
       body: borrowingService.isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (myStat != null) _buildMyStatsCard(myStat),
-                  const SizedBox(height: 24),
-                  const Text(
-                    '🏆 Peringkat Pembaca (Top 10)',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 12),
-                  _buildLeaderboard(borrowingService.leaderboard),
-                ],
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF0D47A1)))
+          : RefreshIndicator(
+              color: const Color(0xFF0D47A1),
+              onRefresh: _loadStats,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (myStat != null) _buildMyStatsCard(myStat),
+                    const SizedBox(height: 24),
+                    const Text(
+                      '🏆 Peringkat Pembaca (Top 10)',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildLeaderboard(borrowingService.leaderboard),
+                  ],
+                ),
               ),
             ),
     );
@@ -137,6 +146,17 @@ class _ReadingStatsScreenState extends State<ReadingStatsScreen> {
   }
 
   Widget _buildLeaderboard(List<ReadingStat> leaderboard) {
+    if (leaderboard.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        alignment: Alignment.center,
+        child: const Text(
+          'Belum ada data peringkat.',
+          style: TextStyle(color: Colors.grey, fontSize: 13),
+        ),
+      );
+    }
+
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -145,8 +165,20 @@ class _ReadingStatsScreenState extends State<ReadingStatsScreen> {
         final stat = leaderboard[index];
         return ListTile(
           leading: CircleAvatar(
-            backgroundColor: index == 0 ? Colors.amber : index == 1 ? Colors.grey.shade300 : index == 2 ? Colors.orange.shade300 : Colors.blue.shade50,
-            child: Text('${index + 1}', style: TextStyle(fontWeight: FontWeight.bold, color: index < 3 ? Colors.black : Colors.blue)),
+            backgroundColor: index == 0
+                ? Colors.amber
+                : index == 1
+                    ? Colors.grey.shade300
+                    : index == 2
+                        ? Colors.orange.shade300
+                        : Colors.blue.shade50,
+            child: Text(
+              '${index + 1}',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: index < 3 ? Colors.black : Colors.blue,
+              ),
+            ),
           ),
           title: Text(stat.nama, style: const TextStyle(fontWeight: FontWeight.bold)),
           subtitle: Text('${stat.totalMinutes} menit • ${stat.totalVisits} kunjungan'),
@@ -156,7 +188,3 @@ class _ReadingStatsScreenState extends State<ReadingStatsScreen> {
     );
   }
 }
-
-
-
-

@@ -23,7 +23,6 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _isLoading = false;
 
-
   int _currentImageIndex = 0;
   Timer? _wallpaperTimer;
 
@@ -106,323 +105,326 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-
-    return Scaffold(
-      body: Stack(
-        children: [
-          // 1. Wallpaper Animasi Kampus
-          Positioned.fill(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 1200),
-              child: Image.asset(
-                _wallpapers[_currentImageIndex],
-                key: ValueKey<int>(_currentImageIndex),
-                fit: BoxFit.cover,
-                width: double.infinity,
-                height: double.infinity,
-                errorBuilder: (context, error, stackTrace) => Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFF0F2027), Color(0xFF203A43), Color(0xFF2C5364)],
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        body: Stack(
+          children: [
+            // 1. Wallpaper Animasi Kampus
+            Positioned.fill(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 1200),
+                child: Image.asset(
+                  _wallpapers[_currentImageIndex],
+                  key: ValueKey<int>(_currentImageIndex),
+                  cacheWidth: 1080,
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  height: double.infinity,
+                  errorBuilder: (context, error, stackTrace) => Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF0F2027), Color(0xFF203A43), Color(0xFF2C5364)],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
 
-          // 2. Dark Overlay
-          Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.35),
-                    Colors.black.withValues(alpha: 0.55),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // 3. Tombol Bantuan Kanan Atas
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topRight,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 8, right: 14),
-                child: IconButton(
-                  icon: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white70, width: 1.8),
-                    ),
-                    child: const Icon(Icons.question_mark_rounded, color: Colors.white, size: 18),
+            // 2. Dark Overlay
+            Positioned.fill(
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.35),
+                      Colors.black.withValues(alpha: 0.55),
+                    ],
                   ),
-                  tooltip: 'Hubungi Pak Perpus',
-                  onPressed: _openContactDialog,
                 ),
               ),
             ),
-          ),
 
-          // 4. Kartu Glassmorphism Dark Card
-          SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      constraints: const BoxConstraints(maxWidth: 390),
-                      padding: const EdgeInsets.fromLTRB(22, 28, 22, 24),
+            // 3. Tombol Bantuan Kanan Atas
+            SafeArea(
+              child: Align(
+                alignment: Alignment.topRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8, right: 14),
+                  child: IconButton(
+                    icon: Container(
+                      padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1E293B).withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(28),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.22),
-                          width: 1.2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.4),
-                            blurRadius: 30,
-                            offset: const Offset(0, 10),
-                          ),
-                        ],
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white70, width: 1.8),
                       ),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Logo dengan Glow Biru
-                            Center(
-                              child: Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFF38BDF8).withValues(alpha: 0.75),
-                                      blurRadius: 28,
-                                      spreadRadius: 6,
-                                    ),
-                                  ],
-                                ),
-                                child: CircleAvatar(
-                                  radius: 36,
-                                  backgroundColor: Colors.white,
-                                  child: ClipOval(
-                                    child: Image.asset(
-                                      'assets/images/depan.png',
-                                      height: 52,
-                                      width: 52,
-                                      fit: BoxFit.contain,
-                                      errorBuilder: (_, __, ___) => const Icon(
-                                        Icons.school_rounded,
-                                        size: 40,
-                                        color: Color(0xFF0D47A1),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 18),
-
-                            const Text(
-                              'Selamat Datang',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 23,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              'Sistem Informasi Perpustakaan STIELM',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.75),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                            const SizedBox(height: 20),
-
-                            // Jam Digital & Tanggal (Terisolasi)
-                            const LiveDigitalClock(),
-                            const SizedBox(height: 20),
-
-                            // Input NPM
-                            TextFormField(
-                              controller: _npmController,
-                              keyboardType: TextInputType.text,
-                              style: const TextStyle(fontSize: 13.5, color: Colors.black87, fontWeight: FontWeight.w600),
-                              decoration: InputDecoration(
-                                hintText: 'NPM / Username',
-                                hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
-                                prefixIcon: Icon(Icons.person_rounded, color: Colors.blueGrey.shade600, size: 20),
-                                filled: true,
-                                fillColor: Colors.white,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                  borderSide: BorderSide.none,
-                                ),
-                              ),
-                              validator: (value) =>
-                                  (value == null || value.trim().isEmpty) ? 'NPM wajib diisi' : null,
-                            ),
-                            const SizedBox(height: 12),
-
-                            // Input Password
-                            TextFormField(
-                              controller: _passwordController,
-                              obscureText: _obscurePassword,
-                              style: const TextStyle(fontSize: 13.5, color: Colors.black87, fontWeight: FontWeight.w600),
-                              decoration: InputDecoration(
-                                hintText: 'Password',
-                                hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
-                                prefixIcon: Icon(Icons.lock_rounded, color: Colors.blueGrey.shade600, size: 20),
-                                suffixIcon: IconButton(
-                                  icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_off_outlined
-                                        : Icons.visibility_outlined,
-                                    color: Colors.grey.shade600,
-                                    size: 20,
-                                  ),
-                                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                                ),
-                                filled: true,
-                                fillColor: Colors.white,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                  borderSide: BorderSide.none,
-                                ),
-                              ),
-                              validator: (value) =>
-                                  (value == null || value.trim().isEmpty) ? 'Password wajib diisi' : null,
-                            ),
-                            const SizedBox(height: 18),
-
-                            // Tombol Masuk
-                            SizedBox(
-                              width: double.infinity,
-                              height: 48,
-                              child: ElevatedButton(
-                                onPressed: _isLoading ? null : _handleLogin,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.white,
-                                  foregroundColor: Colors.black87,
-                                  elevation: 2,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                ),
-                                child: _isLoading
-                                    ? const SizedBox(
-                                        height: 22,
-                                        width: 22,
-                                        child: CircularProgressIndicator(
-                                          color: Colors.black87,
-                                          strokeWidth: 2.2,
-                                        ),
-                                      )
-                                    : const Text(
-                                        'Masuk',
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.3,
-                                        ),
-                                      ),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-
-                            // Tombol Hubungi Pak Perpus
-                            InkWell(
-                              onTap: _openContactDialog,
-                              borderRadius: BorderRadius.circular(12),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.support_agent_rounded, size: 16, color: const Color(0xFF38BDF8).withValues(alpha: 0.9)),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Bantuan & Hubungi Pak Perpus',
-                                      style: TextStyle(
-                                        color: const Color(0xFF38BDF8).withValues(alpha: 0.9),
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      child: const Icon(Icons.question_mark_rounded, color: Colors.white, size: 18),
                     ),
-
-                    const SizedBox(height: 20),
-
-                    TextButton(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (context) => const RegisterScreen()),
-                        );
-                      },
-                      child: RichText(
-                        text: const TextSpan(
-                          text: 'Belum punya akun? ',
-                          style: TextStyle(color: Colors.white70, fontSize: 12.5),
-                          children: [
-                            TextSpan(
-                              text: 'Daftar Disini',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                decoration: TextDecoration.underline,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 10),
-                    Text(
-                      '© 2026 UPT Perpustakaan STIELM',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.45),
-                        fontSize: 10.5,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                  ],
+                    tooltip: 'Hubungi Pak Perpus',
+                    onPressed: _openContactDialog,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+
+            // 4. Kartu Glassmorphism Dark Card
+            SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        constraints: const BoxConstraints(maxWidth: 390),
+                        padding: const EdgeInsets.fromLTRB(22, 28, 22, 24),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B).withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            width: 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.4),
+                              blurRadius: 30,
+                              offset: const Offset(0, 10),
+                            ),
+                          ],
+                        ),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Logo dengan Glow Biru
+                              Center(
+                                child: Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: const Color(0xFF38BDF8).withValues(alpha: 0.75),
+                                        blurRadius: 28,
+                                        spreadRadius: 6,
+                                      ),
+                                    ],
+                                  ),
+                                  child: CircleAvatar(
+                                    radius: 36,
+                                    backgroundColor: Colors.white,
+                                    child: ClipOval(
+                                      child: Image.asset(
+                                        'assets/images/depan.png',
+                                        height: 52,
+                                        width: 52,
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) => const Icon(
+                                          Icons.school_rounded,
+                                          size: 40,
+                                          color: Color(0xFF0D47A1),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+
+                              const Text(
+                                'Selamat Datang',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                'Sistem Informasi Perpustakaan STIELM',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.75),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+
+                              // Jam Digital & Tanggal (Terisolasi)
+                              const LiveDigitalClock(),
+                              const SizedBox(height: 20),
+
+                              // Input NPM
+                              TextFormField(
+                                controller: _npmController,
+                                keyboardType: TextInputType.text,
+                                style: const TextStyle(fontSize: 13.5, color: Colors.black87, fontWeight: FontWeight.w600),
+                                decoration: InputDecoration(
+                                  hintText: 'NPM / Username',
+                                  hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
+                                  prefixIcon: Icon(Icons.person_rounded, color: Colors.blueGrey.shade600, size: 20),
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                                validator: (value) =>
+                                    (value == null || value.trim().isEmpty) ? 'NPM wajib diisi' : null,
+                              ),
+                              const SizedBox(height: 12),
+
+                              // Input Password
+                              TextFormField(
+                                controller: _passwordController,
+                                obscureText: _obscurePassword,
+                                style: const TextStyle(fontSize: 13.5, color: Colors.black87, fontWeight: FontWeight.w600),
+                                decoration: InputDecoration(
+                                  hintText: 'Password',
+                                  hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
+                                  prefixIcon: Icon(Icons.lock_rounded, color: Colors.blueGrey.shade600, size: 20),
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      _obscurePassword
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                      color: Colors.grey.shade600,
+                                      size: 20,
+                                    ),
+                                    onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                                  ),
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                                validator: (value) =>
+                                    (value == null || value.trim().isEmpty) ? 'Password wajib diisi' : null,
+                              ),
+                              const SizedBox(height: 18),
+
+                              // Tombol Masuk
+                              SizedBox(
+                                width: double.infinity,
+                                height: 48,
+                                child: ElevatedButton(
+                                  onPressed: _isLoading ? null : _handleLogin,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.white,
+                                    foregroundColor: Colors.black87,
+                                    elevation: 2,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  child: _isLoading
+                                      ? const SizedBox(
+                                          height: 22,
+                                          width: 22,
+                                          child: CircularProgressIndicator(
+                                            color: Colors.black87,
+                                            strokeWidth: 2.2,
+                                          ),
+                                        )
+                                      : const Text(
+                                          'Masuk',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.3,
+                                          ),
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+
+                              // Tombol Hubungi Pak Perpus
+                              InkWell(
+                                onTap: _openContactDialog,
+                                borderRadius: BorderRadius.circular(12),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.support_agent_rounded, size: 16, color: const Color(0xFF38BDF8).withValues(alpha: 0.9)),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Bantuan & Hubungi Pak Perpus',
+                                        style: TextStyle(
+                                          color: const Color(0xFF38BDF8).withValues(alpha: 0.9),
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 20),
+
+                      TextButton(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (context) => const RegisterScreen()),
+                          );
+                        },
+                        child: RichText(
+                          text: const TextSpan(
+                            text: 'Belum punya akun? ',
+                            style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                            children: [
+                              TextSpan(
+                                text: 'Daftar Disini',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 10),
+                      Text(
+                        '© 2026 UPT Perpustakaan STIELM',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.45),
+                          fontSize: 10.5,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

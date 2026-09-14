@@ -8,9 +8,8 @@ import 'book_detail_screen.dart';
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
 
-  // Tautan Google Drive untuk file APK rilis STIELM Perpus
-  // Ganti file ID / link dengan file APK yang Anda unggah di Google Drive
-  static const String apkDownloadUrl = 'https://drive.google.com/drive/folders/1aPUr_0KCkDgaOJ-KkUNVyHe0WFw_I0kh?usp=sharing';
+  // Tautan rilis resmi GitHub Releases
+  static const String githubReleasesUrl = 'https://github.com/RenaldiMahmud/perpus_stielm/releases';
 
   String _normalizeCoverUrl(String? url) {
     if (url == null) return '';
@@ -32,8 +31,8 @@ class NotificationsScreen extends StatelessWidget {
     return trimmed;
   }
 
-  Future<void> _launchApkDownload(BuildContext context) async {
-    final uri = Uri.parse(apkDownloadUrl);
+  Future<void> _launchGitHubReleases(BuildContext context) async {
+    final uri = Uri.parse(githubReleasesUrl);
     try {
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -43,10 +42,9 @@ class NotificationsScreen extends StatelessWidget {
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Tautan unduhan APK belum dapat diakses.'),
+          const SnackBar(
+            content: Text('Tautan GitHub Releases belum dapat dibuka.'),
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
         );
       }
@@ -56,7 +54,6 @@ class NotificationsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bookService = Provider.of<BookService>(context);
-    // Mengambil koleksi terbaru (misal 5 buku terakhir)
     final newArrivals = bookService.books.reversed.take(5).toList();
 
     return Scaffold(
@@ -73,16 +70,11 @@ class NotificationsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         children: [
-          // ==========================================
-          // 1. KARTU PEMBARUAN APK DARI GOOGLE DRIVE
-          // ==========================================
-          _buildAppUpdateCard(context),
+          // Kartu Rilis Manual GitHub
+          _buildGitHubReleaseCard(context),
 
           const SizedBox(height: 24),
 
-          // ==========================================
-          // 2. SEKSI BUKU TERBARU (NEW ARRIVALS)
-          // ==========================================
           _buildSectionHeader('KOLEKSI BUKU TERBARU', Icons.auto_stories_rounded),
           const SizedBox(height: 10),
 
@@ -117,10 +109,7 @@ class NotificationsScreen extends StatelessWidget {
 
           const SizedBox(height: 28),
 
-          // ==========================================
-          // 3. SEKSI WARTA & PEMBERITAHUAN RESMI
-          // ==========================================
-          _buildSectionHeader('PEMBERITAHUAN LAINNYA', Icons.notifications_active_rounded),
+          _buildSectionHeader('PEMBERITAHUAN RESMI', Icons.notifications_active_rounded),
           const SizedBox(height: 10),
 
           _buildNotificationTile(
@@ -128,7 +117,7 @@ class NotificationsScreen extends StatelessWidget {
             iconColor: const Color(0xFF0D47A1),
             iconBg: const Color(0xFFE0F2FE),
             title: 'Presensi Digital Mahasiswa Aktif',
-            desc: 'Jangan lupa melakukan scan QR presensi pengunjung saat memasuki area ruang perpustakaan kampus.',
+            desc: 'Scan QR presensi pengunjung secara mandiri saat berkunjung ke ruang perpustakaan kampus.',
             time: 'Informasi Resmi',
           ),
           const SizedBox(height: 10),
@@ -137,7 +126,7 @@ class NotificationsScreen extends StatelessWidget {
             iconColor: const Color(0xFF16A34A),
             iconBg: const Color(0xFFDCFCE7),
             title: 'Fitur STIELM Translator',
-            desc: 'Gunakan fitur terjemahan instan di dalam dokumen bacaan untuk menerjemahkan istilah referensi asing secara cepat.',
+            desc: 'Fitur terjemahan instan langsung di pembaca e-book untuk menerjemahkan istilah referensi perkuliahan.',
             time: 'Fitur Unggulan',
           ),
           const SizedBox(height: 20),
@@ -146,19 +135,18 @@ class NotificationsScreen extends StatelessWidget {
     );
   }
 
-  // Kartu Rilis Aplikasi Google Drive
-  Widget _buildAppUpdateCard(BuildContext context) {
+  Widget _buildGitHubReleaseCard(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF0D47A1), Color(0xFF1E40AF)],
+          colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF0D47A1).withValues(alpha: 0.25),
+            color: Colors.black.withValues(alpha: 0.15),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -174,10 +162,10 @@ class NotificationsScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.15),
+                    color: Colors.white.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.system_update_rounded, color: Colors.white, size: 22),
+                  child: const Icon(Icons.code_rounded, color: Colors.white, size: 22),
                 ),
                 const SizedBox(width: 12),
                 const Expanded(
@@ -185,7 +173,7 @@ class NotificationsScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Pembaruan Aplikasi Tersedia',
+                        'Rilis Pembaruan Aplikasi',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 15,
@@ -193,7 +181,7 @@ class NotificationsScreen extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'Versi Terbaru via Google Drive',
+                        'Distribusi Resmi via GitHub Releases',
                         style: TextStyle(color: Colors.white70, fontSize: 11.5),
                       ),
                     ],
@@ -202,14 +190,14 @@ class NotificationsScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF38BDF8),
+                    color: const Color(0xFF22C55E),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Text(
-                    'APK Resmi',
+                    'Manual Update',
                     style: TextStyle(
-                      color: Color(0xFF0C4A6E),
-                      fontSize: 10.5,
+                      color: Colors.white,
+                      fontSize: 10,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -220,37 +208,28 @@ class NotificationsScreen extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.15),
+                color: Colors.white.withValues(alpha: 0.06),
                 borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
               ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Catatan Pembaruan:',
-                    style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    '• Antarmuka katalog & riwayat modern dengan pembaca thumbnail presisi\n• Fitur STIELM Translator instan langsung dari reader\n• Perbaikan stabilitas dan kecepatan akses e-book',
-                    style: TextStyle(color: Colors.white70, fontSize: 11, height: 1.35),
-                  ),
-                ],
+              child: const Text(
+                'Jika ada pembaruan fitur atau perbaikan sistem, file APK rilis versi terbaru akan dibagikan dan dapat diunduh langsung melalui repositori GitHub resmi STIELM.',
+                style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.4),
               ),
             ),
             const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: () => _launchApkDownload(context),
-                icon: const Icon(Icons.cloud_download_rounded, size: 18),
+                onPressed: () => _launchGitHubReleases(context),
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
                 label: const Text(
-                  'Unduh File APK Terbaru',
+                  'Lihat Rilis di GitHub',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.white,
-                  foregroundColor: const Color(0xFF0D47A1),
+                  foregroundColor: const Color(0xFF0F172A),
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(vertical: 11),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -263,7 +242,6 @@ class NotificationsScreen extends StatelessWidget {
     );
   }
 
-  // Kartu New Arrival Buku (Horizontal)
   Widget _buildNewArrivalCard(BuildContext context, dynamic book) {
     final directCover = _normalizeCoverUrl(book.coverUrl);
     final hasCover = directCover.isNotEmpty;
@@ -296,7 +274,6 @@ class NotificationsScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Miniatur Cover
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: Container(
@@ -304,12 +281,16 @@ class NotificationsScreen extends StatelessWidget {
                   width: double.infinity,
                   color: const Color(0xFFE2E8F0),
                   child: hasCover
-                      ? CachedNetworkImage(imageUrl: directCover, fit: BoxFit.cover, placeholder: (_, __) => _buildFallbackCover(book.title), errorWidget: (_, __, ___) => _buildFallbackCover(book.title))
+                      ? CachedNetworkImage(
+                          imageUrl: directCover,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => _buildFallbackCover(book.title),
+                          errorWidget: (_, __, ___) => _buildFallbackCover(book.title),
+                        )
                       : _buildFallbackCover(book.title),
                 ),
               ),
               const SizedBox(height: 8),
-              // Judul Buku
               Text(
                 book.title,
                 style: const TextStyle(
@@ -322,7 +303,6 @@ class NotificationsScreen extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
               const Spacer(),
-              // Penulis
               Text(
                 book.author.toString().trim().isNotEmpty ? book.author : 'Penulis',
                 style: TextStyle(
@@ -463,5 +443,3 @@ class NotificationsScreen extends StatelessWidget {
     );
   }
 }
-
-

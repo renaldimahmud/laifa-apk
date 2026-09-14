@@ -171,6 +171,36 @@ class _MyNotesScreenState extends State<MyNotesScreen> {
     );
   }
 
+  void _confirmDeleteNote(String noteId) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Hapus Catatan?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        content: const Text('Catatan yang dihapus tidak dapat dipulihkan kembali.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade600,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await NotesService.deleteNote(noteId);
+              _loadNotes();
+            },
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -338,12 +368,11 @@ class _MyNotesScreenState extends State<MyNotesScreen> {
                                             icon: const Icon(Icons.more_vert, size: 18, color: Colors.grey),
                                             padding: EdgeInsets.zero,
                                             constraints: const BoxConstraints(),
-                                            onSelected: (val) async {
+                                            onSelected: (val) {
                                               if (val == 'edit') {
                                                 _openNoteEditor(item);
                                               } else if (val == 'delete') {
-                                                await NotesService.deleteNote(item.id);
-                                                _loadNotes();
+                                                _confirmDeleteNote(item.id);
                                               }
                                             },
                                             itemBuilder: (context) => const [

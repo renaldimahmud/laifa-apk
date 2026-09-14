@@ -12,55 +12,65 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _scaleAnimation;
+class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMixin {
+  late AnimationController _enterController;
+  late AnimationController _heartbeatController;
   late Animation<double> _fadeAnimation;
+  late Animation<double> _heartbeatAnimation;
 
   @override
   void initState() {
     super.initState();
 
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 1500),
+    // 1. Animasi Masuk (Fade in aman 0.0 -> 1.0)
+    _enterController = AnimationController(
+      duration: const Duration(milliseconds: 1000),
       vsync: this,
     );
-
-    _scaleAnimation = Tween<double>(begin: 0.5, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.elasticOut),
-    );
-
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeIn),
+      CurvedAnimation(parent: _enterController, curve: Curves.easeIn),
     );
 
-    _controller.forward();
+    // 2. Animasi Denyut Heartbeat Logo (1.0 -> 1.08 -> 1.0)
+    _heartbeatController = AnimationController(
+      duration: const Duration(milliseconds: 1200),
+      vsync: this,
+    );
+    _heartbeatAnimation = Tween<double>(begin: 1.0, end: 1.08).animate(
+      CurvedAnimation(parent: _heartbeatController, curve: Curves.easeInOut),
+    );
 
-    Timer(const Duration(milliseconds: 2500), () {
+    _enterController.forward().then((_) {
       if (mounted) {
-        final auth = Provider.of<AuthService>(context, listen: false);
-        auth.checkSession().then((_) {
-          if (!mounted) return;
-          if (auth.isLoggedIn) {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (context) => const HomeScreen()),
-            );
-          } else {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (context) => const LoginScreen()),
-            );
-          }
-        });
+        _heartbeatController.repeat(reverse: true);
       }
+    });
+
+    // Navigasi Sesi Auth
+    Timer(const Duration(milliseconds: 2800), () {
+      if (!mounted) return;
+      final auth = Provider.of<AuthService>(context, listen: false);
+      auth.checkSession().then((_) {
+        if (!mounted) return;
+        if (auth.isLoggedIn) {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (context) => const HomeScreen()),
+          );
+        } else {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (context) => const LoginScreen()),
+          );
+        }
+      });
     });
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _enterController.dispose();
+    _heartbeatController.dispose();
     super.dispose();
   }
 
@@ -88,99 +98,69 @@ class _SplashScreenState extends State<SplashScreen>
             ),
           ),
           child: Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, child) {
-                    return Transform.scale(
-                      scale: _scaleAnimation.value,
-                      child: Opacity(
-                        opacity: _fadeAnimation.value,
-                        child: Container(
-                          width: 150,
-                          height: 150,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(32),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.3),
-                                blurRadius: 40,
-                                offset: const Offset(0, 15),
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(32),
-                            child: Image.asset(
-                              'assets/images/depan.png',
-                              fit: BoxFit.contain,
-                              errorBuilder: (context, error, stackTrace) {
-                                return const Icon(
-                                  Icons.school_rounded,
-                                  size: 80,
-                                  color: Color(0xFF0D47A1),
-                                );
-                              },
-                            ),
-                          ),
+            child: FadeTransition(
+              opacity: _fadeAnimation,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // Logo Tanpa Background Putih + Efek Heartbeat
+                  ScaleTransition(
+                    scale: _heartbeatAnimation,
+                    child: Image.asset(
+                      'assets/images/depan.png',
+                      width: 155,
+                      height: 155,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) {
+                        return const Icon(
+                          Icons.school_rounded,
+                          size: 90,
+                          color: Colors.amberAccent,
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  const Text(
+                    'Perpus STIELM',
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      letterSpacing: 1.5,
+                      shadows: [
+                        Shadow(
+                          color: Colors.black45,
+                          blurRadius: 10,
+                          offset: Offset(0, 2),
                         ),
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 30),
-                AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, child) {
-                    return Opacity(
-                      opacity: _fadeAnimation.value,
-                      child: const Column(
-                        children: [
-                          Text(
-                            'Perpus STIELM',
-                            style: TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                              letterSpacing: 1.5,
-                              shadows: [
-                                Shadow(
-                                  color: Colors.black26,
-                                  blurRadius: 10,
-                                  offset: Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                          ),
-                          SizedBox(height: 8),
-                          Text(
-                            'Sistem Peminjaman Buku Digital',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.white70,
-                              shadows: [
-                                Shadow(
-                                  color: Colors.black26,
-                                  blurRadius: 8,
-                                  offset: Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 60),
-                const CircularProgressIndicator(
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.amber),
-                  strokeWidth: 3,
-                ),
-              ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Digital Library & Learning Hub',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.white70,
+                      letterSpacing: 0.5,
+                      fontWeight: FontWeight.w500,
+                      shadows: [
+                        Shadow(
+                          color: Colors.black38,
+                          blurRadius: 8,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 54),
+                  const CircularProgressIndicator(
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.amber),
+                    strokeWidth: 3,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -188,6 +168,3 @@ class _SplashScreenState extends State<SplashScreen>
     );
   }
 }
-
-
-

@@ -1,3 +1,4 @@
+import 'theme/app_theme.dart';
 import 'services/notification_listener_service.dart';
 import 'services/local_notification_service.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -13,7 +14,6 @@ import 'services/admin_book_service.dart';
 import 'services/admin_member_service.dart';
 import 'services/announcement_service.dart';
 import 'theme/theme_provider.dart';
-import 'theme/app_theme.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/app_localizations.dart';
@@ -99,6 +99,7 @@ class _PerpusSTIELMAppState extends State<PerpusSTIELMApp> with WidgetsBindingOb
     );
   }
 }
+
 
 
 

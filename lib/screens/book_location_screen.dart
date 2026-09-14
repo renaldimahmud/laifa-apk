@@ -32,8 +32,9 @@ class _BookLocationScreenState extends State<BookLocationScreen> {
 
   Future<void> _fetchBooks() async {
     setState(() => _isLoading = true);
+    final client = http.Client();
     try {
-      var response = await http.post(
+      var response = await client.post(
         Uri.parse(apiUrl),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'action': 'get_physical_books'}),
@@ -41,30 +42,34 @@ class _BookLocationScreenState extends State<BookLocationScreen> {
 
       if (response.statusCode == 302 || response.statusCode == 301) {
         final loc = response.headers['location'];
-        if (loc != null) response = await http.get(Uri.parse(loc));
+        if (loc != null) {
+          response = await client.get(Uri.parse(loc));
+        }
       }
 
       if (response.statusCode == 200) {
         final res = jsonDecode(response.body);
         if (res['success'] == true && res['data'] != null) {
-          _books = res['data'];
-          _filtered = List.from(_books);
+          _books = res['data'] is List ? res['data'] : [];
+          _filter(_searchCtrl.text);
         }
       }
-    } catch (_) {}
+    } catch (_) {} finally {
+      client.close();
+    }
     if (mounted) setState(() => _isLoading = false);
   }
 
   void _filter(String query) {
     setState(() {
-      if (query.isEmpty) {
+      if (query.trim().isEmpty) {
         _filtered = List.from(_books);
       } else {
-        final q = query.toLowerCase();
+        final q = query.trim().toLowerCase();
         _filtered = _books.where((b) {
-          final t = (b['title'] ?? '').toString().toLowerCase();
-          final r = (b['rak'] ?? '').toString().toLowerCase();
-          final a = (b['author'] ?? '').toString().toLowerCase();
+          final t = (b['title'] ?? b['judul'] ?? '').toString().toLowerCase();
+          final r = (b['rak'] ?? b['lokasi'] ?? '').toString().toLowerCase();
+          final a = (b['author'] ?? b['penulis'] ?? '').toString().toLowerCase();
           return t.contains(q) || r.contains(q) || a.contains(q);
         }).toList();
       }
@@ -176,35 +181,45 @@ class _BookLocationScreenState extends State<BookLocationScreen> {
                 ? const Center(
                     child: CircularProgressIndicator(color: Color(0xFF0D47A1)),
                   )
-                : _filtered.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.search_off_rounded, size: 64, color: Colors.grey.shade400),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Buku atau rak tidak ditemukan',
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.grey.shade700),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Coba gunakan kata kunci atau kode rak lainnya',
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
-                            ),
-                          ],
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                        physics: const BouncingScrollPhysics(),
-                        itemCount: _filtered.length,
-                        separatorBuilder: (context, index) => const SizedBox(height: 12),
-                        itemBuilder: (context, index) {
-                          final b = _filtered[index];
-                          return _buildModernBookCard(b);
-                        },
-                      ),
+                : RefreshIndicator(
+                    color: const Color(0xFF0D47A1),
+                    onRefresh: _fetchBooks,
+                    child: _filtered.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: const [
+                              SizedBox(height: 100),
+                              Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.search_off_rounded, size: 64, color: Colors.grey),
+                                    SizedBox(height: 12),
+                                    Text(
+                                      'Buku atau rak tidak ditemukan',
+                                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.grey),
+                                    ),
+                                    SizedBox(height: 4),
+                                    Text(
+                                      'Coba gunakan kata kunci atau kode rak lainnya',
+                                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            itemCount: _filtered.length,
+                            separatorBuilder: (context, index) => const SizedBox(height: 12),
+                            itemBuilder: (context, index) {
+                              final b = _filtered[index];
+                              return _buildModernBookCard(b);
+                            },
+                          ),
+                  ),
           ),
         ],
       ),
@@ -212,10 +227,10 @@ class _BookLocationScreenState extends State<BookLocationScreen> {
   }
 
   Widget _buildModernBookCard(dynamic b) {
-    final title = (b['title'] ?? '-').toString();
-    final author = (b['author'] ?? 'Penulis Tidak Diketahui').toString();
-    final rak = (b['rak'] ?? '-').toString();
-    final stok = int.tryParse('${b['stok']}') ?? 0;
+    final title = (b['title'] ?? b['judul'] ?? '-').toString();
+    final author = (b['author'] ?? b['penulis'] ?? 'Penulis Tidak Diketahui').toString();
+    final rak = (b['rak'] ?? b['lokasi'] ?? '-').toString();
+    final stok = int.tryParse('${b['stok'] ?? b['stock'] ?? 0}') ?? 0;
     final isAvailable = stok > 0;
 
     return Container(

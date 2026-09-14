@@ -1,4 +1,3 @@
-
 class ReadingStat {
   final String npm;
   final String nama;
@@ -18,14 +17,14 @@ class ReadingStat {
 
   factory ReadingStat.fromJson(Map<String, dynamic> json) {
     return ReadingStat(
-      npm: json['npm'].toString(),
-      nama: json['nama'] ?? 'User',
-      totalMinutes: int.tryParse(json['total_minutes'].toString()) ?? 0,
-      totalVisits: int.tryParse(json['total_visits'].toString()) ?? 0,
+      npm: (json['npm'] ?? '').toString(),
+      nama: (json['nama'] ?? 'User').toString(),
+      totalMinutes: int.tryParse(json['total_minutes']?.toString() ?? '0') ?? 0,
+      totalVisits: int.tryParse(json['total_visits']?.toString() ?? '0') ?? 0,
       lastRead: json['last_read'] != null && json['last_read'].toString().isNotEmpty
-          ? DateTime.parse(json['last_read'])
+          ? DateTime.tryParse(json['last_read'].toString())
           : null,
-      rewardPoints: int.tryParse(json['reward_points'].toString()) ?? 0,
+      rewardPoints: int.tryParse(json['reward_points']?.toString() ?? '0') ?? 0,
     );
   }
 
@@ -46,11 +45,21 @@ class ReadingStat {
   }
 
   double get progress {
+    if (totalMinutes <= 0) return 0.0;
     if (totalMinutes >= 1000) return 1.0;
-    if (totalMinutes >= 500) return (totalMinutes - 500) / 500;
-    if (totalMinutes >= 300) return (totalMinutes - 300) / 200;
-    if (totalMinutes >= 100) return (totalMinutes - 100) / 200;
-    return totalMinutes / 100;
+    
+    double val;
+    if (totalMinutes >= 500) {
+      val = (totalMinutes - 500) / 500.0;
+    } else if (totalMinutes >= 300) {
+      val = (totalMinutes - 300) / 200.0;
+    } else if (totalMinutes >= 100) {
+      val = (totalMinutes - 100) / 200.0;
+    } else {
+      val = totalMinutes / 100.0;
+    }
+
+    return val.clamp(0.0, 1.0);
   }
 
   int get nextGoal {
@@ -61,8 +70,3 @@ class ReadingStat {
     return 100;
   }
 }
-
-
-
-
-

@@ -1,4 +1,5 @@
-﻿import 'login_screen.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'login_screen.dart';
 import 'my_notes_screen.dart';
 import 'notifications_screen.dart';
 import 'settings_screen.dart';
@@ -111,7 +112,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         title: const Text(
-          'Perpustakaan STIELM',
+          'Beranda STIELM',
           style: TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 17,
@@ -655,11 +656,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     width: double.infinity,
                     color: Colors.blue.shade50,
                     child: directCover.isNotEmpty
-                        ? Image.network(
-                            directCover,
+                        ? CachedNetworkImage(
+                            imageUrl: directCover,
                             width: double.infinity,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Center(
+                            placeholder: (_, __) => const Center(
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0D47A1)),
+                              ),
+                            ),
+                            errorWidget: (_, __, ___) => Center(
                               child: Icon(Icons.broken_image_rounded, size: 32, color: Colors.blue.shade200),
                             ),
                           )
@@ -1196,255 +1204,448 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showAboutDialog(BuildContext context) {
+          void _showAboutDialog(BuildContext context) {
     showDialog(
       context: context,
       builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        clipBehavior: Clip.antiAlias,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Stack(
-                children: [
-                  Container(
-                    height: 140,
-                    width: double.infinity,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [Color(0xFF0D47A1), Color(0xFF1B5E20)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
-                  ),
-                  Positioned.fill(
-                    child: Opacity(
-                      opacity: 0.18,
-                      child: Image.asset(
-                        'assets/images/halaman utama/a1.jpg',
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox(),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 18,
-                    left: 20,
-                    right: 20,
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                          ),
-                          child: ClipOval(
-                            child: Image.asset(
-                              'assets/images/depan.png',
-                              height: 50,
-                              width: 50,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => const Icon(Icons.school, size: 40, color: Color(0xFF0D47A1)),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'UPT PERPUSTAKAAN',
-                                style: TextStyle(color: Colors.amber, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.2),
-                              ),
-                              Text(
-                                'STIE Latifah Mubarokiyah',
-                                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-                              ),
-                              Text(
-                                'Suryalaya, Tasikmalaya',
-                                style: TextStyle(color: Colors.white70, fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF0C1412),
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: const Color(0xFF23352F), width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.6),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
               ),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            ],
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header Buku & Judul Emas
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    const Text(
-                      'Pusat Sumber Belajar & Referensi Ilmiah',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Sistem perpustakaan digital ini dirancang untuk mempermudah seluruh sivitas akademika STIE Latifah Mubarokiyah dalam menelusuri katalog buku, mengakses buku digital (e-book), mengelola peminjaman koleksi, serta memantau statistik literasi secara mandiri.',
-                      style: TextStyle(fontSize: 12, height: 1.5, color: Colors.grey.shade700),
-                    ),
-                    const Divider(height: 24),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CircleAvatar(
-                          radius: 16,
-                          backgroundColor: Colors.blue.shade50,
-                          child: const Icon(Icons.access_time_rounded, color: Color(0xFF0D47A1), size: 18),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Jam Operasional Layanan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                              SizedBox(height: 2),
-                              Text('Senin – Jumat: 08:00 – 16:00 WIB\nSabtu: 08:30 – 12:00 WIB', style: TextStyle(fontSize: 11, color: Colors.black54)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CircleAvatar(
-                          radius: 16,
-                          backgroundColor: Colors.green.shade50,
-                          child: const Icon(Icons.location_on_rounded, color: Color(0xFF2E7D32), size: 18),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Lokasi Gedung Perpustakaan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                              SizedBox(height: 2),
-                              Text('Kampus STIE Latifah Mubarokiyah, Komplek Pondok Pesantren Suryalaya, Pagerageung, Kab. Tasikmalaya, Jawa Barat', style: TextStyle(fontSize: 11, color: Colors.black54)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CircleAvatar(
-                          radius: 16,
-                          backgroundColor: Colors.amber.shade50,
-                          child: const Icon(Icons.verified_rounded, color: Colors.amber, size: 18),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Versi Aplikasi & Hak Cipta', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                              SizedBox(height: 2),
-                              Text('Perpus STIELM v1.0.0 • Hak Cipta © 2026 UPT Perpustakaan STIE Latifah Mubarokiyah', style: TextStyle(fontSize: 11, color: Colors.black54)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      width: 54,
+                      height: 54,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFFE5C378), width: 1.8),
+                        color: const Color(0xFF14221E),
                       ),
-                      child: Row(
+                      child: const Center(
+                        child: Icon(
+                          Icons.menu_book_rounded,
+                          color: Color(0xFFE5C378),
+                          size: 26,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0D47A1).withValues(alpha: 0.1),
-                              shape: BoxShape.circle,
+                          Text(
+                            'Pusat Sumber Belajar &',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.2,
                             ),
-                            child: const Icon(Icons.military_tech_rounded, color: Color(0xFF0D47A1), size: 22),
                           ),
-                          const SizedBox(width: 12),
-                          const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Mengetahui Pimpinan',
-                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
-                                ),
-                                SizedBox(height: 2),
-                                Text(
-                                  'Kepala UPT Perpustakaan STIELM',
-                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-                                ),
-                              ],
+                          Text(
+                            'Referensi Ilmiah',
+                            style: TextStyle(
+                              color: Color(0xFFE5C378),
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.3,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: () => Navigator.pop(context),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF0D47A1),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: const Text('Tutup Informasi', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // Garis Emas-Hijau Minimalis
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE5C378),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Container(
+                      width: 16,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2A5E4D),
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+
+                // Paragraf Deskripsi
+                const Text(
+                  'Sistem perpustakaan digital ini dirancang untuk mempermudah seluruh sivitas akademika STIE Latifah Mubarokiyah dalam menelusuri katalog buku, mengakses buku digital (e-book), mengelola peminjaman koleksi, serta memantau statistik literasi secara mandiri.',
+                  style: TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 12,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Kartu Jam Operasional
+                _buildDarkCard(
+                  icon: Icons.access_time_rounded,
+                  iconColor: const Color(0xFF1E293B),
+                  circleColor: const Color(0xFFE5C378),
+                  title: 'Jam Operasional Layanan',
+                  content: const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.calendar_today_rounded, size: 12, color: Color(0xFFE5C378)),
+                          SizedBox(width: 6),
+                          Text('Senin – Jumat: 08:00 – 16:00 WIB', style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 11.5)),
+                        ],
+                      ),
+                      SizedBox(height: 3),
+                      Padding(
+                        padding: EdgeInsets.only(left: 18),
+                        child: Text('Sabtu: 08:30 – 12:00 WIB', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5)),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // Kartu Lokasi
+                _buildDarkCard(
+                  icon: Icons.location_on_rounded,
+                  iconColor: Colors.white,
+                  circleColor: const Color(0xFF1F7A55),
+                  title: 'Lokasi Gedung Perpustakaan',
+                  content: const Text(
+                    'Kampus STIE Latifah Mubarokiyah,\nKomplek Pondok Pesantren Suryalaya,\nPagerageung, Kab. Tasikmalaya, Jawa Barat',
+                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5, height: 1.35),
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // Kartu Versi & Hak Cipta
+                _buildDarkCard(
+                  icon: Icons.verified_rounded,
+                  iconColor: const Color(0xFF14221E),
+                  circleColor: const Color(0xFFE5C378),
+                  title: 'Versi Aplikasi & Hak Cipta',
+                  content: const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Perpustakaan STIE Latifah Mubarokiyah v1.0.0',
+                        style: TextStyle(color: Color(0xFFE2E8F0), fontSize: 11.5, fontWeight: FontWeight.w600),
+                      ),
+                      SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(Icons.copyright_rounded, size: 12, color: Color(0xFFE5C378)),
+                          SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              'Hak Cipta © 2026 UPT Perpustakaan STIE Latifah Mubarokiyah',
+                              style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Kartu Pimpinan & Developer (Emerald Border Card)
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F1C18),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFF1F4A3B), width: 1.2),
+                  ),
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(0xFF196A4A).withValues(alpha: 0.8),
+                              border: Border.all(color: const Color(0xFF38B281), width: 1),
+                            ),
+                            child: const Center(
+                              child: Icon(Icons.people_alt_rounded, color: Colors.white, size: 20),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Disetujui oleh Pimpinan STIE LM:',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                _buildLeaderItem('Dr. R. Hozin Abdul Fatah, S.E., M.P.'),
+                                _buildLeaderItem('Dr. Adi Robith Setiana, S.E., M.M.'),
+                                _buildLeaderItem('Ahmad Hidayat Nurul Akbar, SP., M.Agr'),
+                                _buildLeaderItem('Dr. H. Agoes Hari Edy Wibowo, S.E., M.M.'),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Created by Renaldi Mahmud Capsule
+                      Row(
+                        children: [
+                          Expanded(child: Container(height: 1, color: const Color(0xFF234438))),
+                          Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF09120F),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: const Color(0xFF2B5746)),
+                            ),
+                            child: const Text(
+                              'Created by Renaldi Mahmud',
+                              style: TextStyle(
+                                color: Color(0xFFCBD5E1),
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ),
+                          Expanded(child: Container(height: 1, color: const Color(0xFF234438))),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Tombol Emas Tutup Informasi
+                Container(
+                  width: double.infinity,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFE5C378), Color(0xFFB88E3E)],
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                    ),
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFE5C378).withValues(alpha: 0.25),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(24),
+                      onTap: () => Navigator.pop(context),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.menu_book_rounded, color: Color(0xFF1E293B), size: 19),
+                            SizedBox(width: 8),
+                            Text(
+                              'Tutup Informasi',
+                              style: TextStyle(
+                                color: Color(0xFF1E293B),
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                            Spacer(),
+                            Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFF1E293B), size: 14),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  void _showLogoutDialog(BuildContext context, AuthService authService) {
+  static Widget _buildDarkCard({
+    required IconData icon,
+    required Color iconColor,
+    required Color circleColor,
+    required String title,
+    required Widget content,
+  }) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: const Color(0xFF121D1A),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF1C2E29), width: 1),
+      ),
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: circleColor,
+            ),
+            child: Center(
+              child: Icon(icon, color: iconColor, size: 20),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                content,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _buildLeaderItem(String name) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Container(
+            width: 5,
+            height: 5,
+            decoration: const BoxDecoration(
+              color: Color(0xFFE5C378),
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                name,
+                maxLines: 1,
+                style: const TextStyle(
+                  color: Color(0xFFCBD5E1),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showLogoutDialog(BuildContext context, [dynamic extra]) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Konfirmasi Keluar', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Konfirmasi Keluar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         content: const Text('Apakah Anda yakin ingin keluar dari akun ini?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Batal', style: TextStyle(color: Colors.grey)),
           ),
-          TextButton(
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade600,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
             onPressed: () async {
               Navigator.pop(ctx);
-              await authService.logout();
+              await Provider.of<AuthService>(context, listen: false).logout();
               if (context.mounted) {
-                Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (context) => const LoginScreen()),
                   (route) => false,
                 );
               }
             },
-            child: const Text('Keluar', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+            child: const Text('Keluar'),
           ),
         ],
       ),
     );
   }
 }
+
+
+
+
+

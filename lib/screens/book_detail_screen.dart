@@ -54,11 +54,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
 
     _webViewController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..enableZoom(true) // Pinch to zoom aktif
+      ..enableZoom(true)
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (String url) {
-            // Izinkan seleksi teks dan izinkan pinch-to-zoom di viewport
             _webViewController.runJavaScript('''
               (function() {
                 var meta = document.querySelector('meta[name="viewport"]');
@@ -127,86 +126,98 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   Widget build(BuildContext context) {
     final book = widget.book;
 
-    if (_isReading) {
-      final screenSize = MediaQuery.of(context).size;
-      return Scaffold(
-        appBar: AppBar(
-            title: Text('Baca: ${book.title}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-            backgroundColor: const Color(0xFF0D47A1),
-            foregroundColor: Colors.white,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: _toggleReading,
-              tooltip: 'Tutup Pembaca PDF',
-            ),
-            actions: [
-              _DeepSeekButton(
-                onTap: () => DeepSeekAssistantSheet.show(context),
-              ),
-              const SizedBox(width: 8),
-            ],
-          ),
-        body: Stack(
-          children: [
-            // 1. WEBVIEW DENGAN TEKNIK CROP OFFSET & PINCH ZOOM
-            Positioned.fill(
-              top: -56,
-              child: ClipRect(
-                child: WebViewWidget(controller: _webViewController),
-              ),
-            ),
+    return PopScope(
+      canPop: !_isReading,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (_isReading) {
+          _toggleReading();
+        }
+      },
+      child: _isReading
+          ? _buildReadingView(context, book)
+          : _buildStandardView(context, book),
+    );
+  }
 
-            // 2. Tombol Terjemahan Melayang (Draggable)
-            Positioned(
-              left: _bubbleX.clamp(10.0, screenSize.width - 70.0),
-              top: _bubbleY.clamp(20.0, screenSize.height - 180.0),
-              child: GestureDetector(
-                onPanUpdate: (details) {
-                  setState(() {
-                    _bubbleX += details.delta.dx;
-                    _bubbleY += details.delta.dy;
-                  });
-                },
-                child: Material(
-                  elevation: 8,
-                  shape: const CircleBorder(),
-                  color: const Color(0xFF0D47A1),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () {
-                      showModalBottomSheet(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (ctx) => const _QuickTranslatorModal(),
-                      );
-                    },
-                    child: Container(
-                      width: 54,
-                      height: 54,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.25),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(Icons.g_translate_rounded, color: Colors.white, size: 26),
+  Widget _buildReadingView(BuildContext context, dynamic book) {
+    final screenSize = MediaQuery.of(context).size;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Baca: ${book.title}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+        backgroundColor: const Color(0xFF0D47A1),
+        foregroundColor: Colors.white,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: _toggleReading,
+          tooltip: 'Tutup Pembaca PDF',
+        ),
+        actions: [
+          _DeepSeekButton(
+            onTap: () => DeepSeekAssistantSheet.show(context),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            top: -56,
+            child: ClipRect(
+              child: WebViewWidget(controller: _webViewController),
+            ),
+          ),
+          Positioned(
+            left: _bubbleX.clamp(10.0, screenSize.width - 70.0),
+            top: _bubbleY.clamp(20.0, screenSize.height - 180.0),
+            child: GestureDetector(
+              onPanUpdate: (details) {
+                setState(() {
+                  _bubbleX += details.delta.dx;
+                  _bubbleY += details.delta.dy;
+                });
+              },
+              child: Material(
+                elevation: 8,
+                shape: const CircleBorder(),
+                color: const Color(0xFF0D47A1),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (ctx) => const _QuickTranslatorModal(),
+                    );
+                  },
+                  child: Container(
+                    width: 54,
+                    height: 54,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.25),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
                     ),
+                    child: const Icon(Icons.g_translate_rounded, color: Colors.white, size: 26),
                   ),
                 ),
               ),
             ),
-          ],
-        ),
-      );
-    }
+          ),
+        ],
+      ),
+    );
+  }
 
+  Widget _buildStandardView(BuildContext context, dynamic book) {
     return Scaffold(
       appBar: AppBar(
         title: Text(book.title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -710,4 +721,3 @@ class _DeepSeekButtonState extends State<_DeepSeekButton> {
     );
   }
 }
-

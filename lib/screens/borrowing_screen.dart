@@ -16,11 +16,15 @@ class _BorrowingScreenState extends State<BorrowingScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final npm = Provider.of<AuthService>(context, listen: false).currentNpm;
-      if (npm != null) {
-        Provider.of<BorrowingService>(context, listen: false).fetchBorrowings(npm);
-      }
+      _loadBorrowings();
     });
+  }
+
+  Future<void> _loadBorrowings() async {
+    final npm = Provider.of<AuthService>(context, listen: false).currentNpm;
+    if (npm != null) {
+      await Provider.of<BorrowingService>(context, listen: false).fetchBorrowings(npm);
+    }
   }
 
   @override
@@ -35,15 +39,31 @@ class _BorrowingScreenState extends State<BorrowingScreen> {
       ),
       body: borrowingService.isLoading
           ? const Center(child: CircularProgressIndicator())
-          : borrowingService.borrowings.isEmpty
-              ? const Center(child: Text('Belum ada data peminjaman.'))
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: borrowingService.borrowings.length,
-                  itemBuilder: (context, index) {
-                    return _buildBorrowingCard(borrowingService.borrowings[index]);
-                  },
-                ),
+          : RefreshIndicator(
+              color: const Color(0xFF0D47A1),
+              onRefresh: _loadBorrowings,
+              child: borrowingService.borrowings.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: const [
+                        SizedBox(height: 120),
+                        Center(
+                          child: Text(
+                            'Belum ada data peminjaman.',
+                            style: TextStyle(fontSize: 14, color: Colors.grey),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(16),
+                      itemCount: borrowingService.borrowings.length,
+                      itemBuilder: (context, index) {
+                        return _buildBorrowingCard(borrowingService.borrowings[index]);
+                      },
+                    ),
+            ),
     );
   }
 
@@ -152,7 +172,7 @@ class _BorrowingScreenState extends State<BorrowingScreen> {
               ),
             if (borrowing.status == 'returned')
               Text(
-                'Dikembalikan pada: ${borrowing.returnDate.toString().split(' ')[0]}',
+                'Dikembalikan pada: ${borrowing.returnDate != null ? borrowing.returnDate.toString().split(' ')[0] : '-'}',
                 style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic),
               ),
           ],
