@@ -1,4 +1,4 @@
-import '../constants/api_constants.dart';
+﻿import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -147,12 +147,16 @@ class _BookLocationScreenState extends State<BookLocationScreen> {
                 if (!_isLoading && _books.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Menampilkan ${_filtered.length} dari ${_books.length} koleksi',
-                        style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w500),
+                      Expanded(
+                        child: Text(
+                          'Menampilkan ${_filtered.length} dari ${_books.length} koleksi',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w500),
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                         decoration: BoxDecoration(
