@@ -1904,24 +1904,35 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                     final hasReacted = userReaction != null;
                     final totalReactions = userReactions.length;
                     final reactionEmojis = userReactions.values.toSet().toList();
-                    final bool isReply = cText.trim().startsWith('@');
+                    final bool isReply = RegExp(r'^\s*@').hasMatch(cText);
 
-                    return Container(
-                      margin: EdgeInsets.only(left: isReply ? 34.0 : 0.0),
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        left: isReply ? 44.0 : 0.0,
+                        top: isReply ? 2.0 : 4.0,
+                      ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (isReply)
-                            const Padding(
-                              padding: EdgeInsets.only(top: 6, right: 6),
-                              child: Icon(Icons.subdirectory_arrow_right_rounded, size: 18, color: Color(0xFF94A3B8)),
+                            Container(
+                              margin: const EdgeInsets.only(top: 8, right: 8),
+                              child: const Icon(
+                                Icons.subdirectory_arrow_right_rounded,
+                                size: 20,
+                                color: Color(0xFF1769FF),
+                              ),
                             ),
                           CircleAvatar(
                             radius: isReply ? 13 : 16,
-                            backgroundColor: const Color(0xFF071A33),
+                            backgroundColor: isReply ? const Color(0xFF1E3A8A) : const Color(0xFF071A33),
                             child: Text(
                               cAuthor.isNotEmpty ? cAuthor[0].toUpperCase() : 'U',
-                              style: TextStyle(color: const Color(0xFFDFF8EF), fontSize: isReply ? 10.5 : 12, fontWeight: FontWeight.bold),
+                              style: TextStyle(
+                                color: const Color(0xFFDFF8EF),
+                                fontSize: isReply ? 10.5 : 12,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
