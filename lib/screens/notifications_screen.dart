@@ -1,3 +1,6 @@
+﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'feed_screen.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -109,6 +112,125 @@ class NotificationsScreen extends StatelessWidget {
 
           const SizedBox(height: 28),
 
+                    _buildSectionHeader('INTERAKSI & MENTION SAYA', Icons.alternate_email_rounded),
+          const SizedBox(height: 10),
+          FutureBuilder<SharedPreferences>(
+            future: SharedPreferences.getInstance(),
+            builder: (context, prefSnap) {
+              if (!prefSnap.hasData) return const SizedBox.shrink();
+              final myName = (prefSnap.data!.getString('user_name') ??
+                              prefSnap.data!.getString('nama') ??
+                              prefSnap.data!.getString('name') ?? '').trim().toLowerCase();
+
+              return StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('notifications')
+                    .where('type', whereIn: ['mention', 'comment'])
+                    .orderBy('created_at', descending: true)
+                    .limit(10)
+                    .snapshots(),
+                builder: (context, notifSnap) {
+                  if (!notifSnap.hasData || notifSnap.data!.docs.isEmpty) {
+                    return Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: const Center(
+                        child: Text(
+                          'Belum ada yang menandai Anda dalam diskusi.',
+                          style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
+                        ),
+                      ),
+                    );
+                  }
+
+                  final myId = prefSnap.data!.getString('user_id') ?? '';
+                  final myNotifs = notifSnap.data!.docs.where((doc) {
+                    final type = (doc['type'] ?? '').toString();
+                    if (type == 'comment') {
+                      final rId = (doc['recipient_id'] ?? '').toString();
+                      return myId.isNotEmpty && rId == myId;
+                    }
+                    final rName = (doc['recipient_name'] ?? '').toString().toLowerCase();
+                    return myName.isNotEmpty && rName.contains(myName);
+                  }).toList();
+
+                  if (myNotifs.isEmpty) {
+                    return Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: const Center(
+                        child: Text(
+                          'Belum ada interaksi mention untuk Anda.',
+                          style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
+                        ),
+                      ),
+                    );
+                  }
+
+                  return Column(
+                    children: myNotifs.map((doc) {
+                      final data = doc.data() as Map<String, dynamic>;
+                      final sender = (data['sender_name'] ?? 'Seseorang').toString();
+                      final comment = data['comment'] ?? '';
+                      final postId = data['post_id'] ?? '';
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0FDF4),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFFBBF7D0)),
+                        ),
+                        child: ListTile(
+                          onTap: () {
+                            if (postId.toString().isNotEmpty) {
+                              showModalBottomSheet(
+                                context: context,
+                                isScrollControlled: true,
+                                backgroundColor: Colors.transparent,
+                                builder: (_) => FullCommentSheet(
+                                  postId: postId,
+                                  currentUserId: prefSnap.data!.getString('user_id') ?? 'guest',
+                                  currentUserName: prefSnap.data!.getString('user_name') ?? 'Sivitas',
+                                  currentUserRole: prefSnap.data!.getString('user_role') ?? 'Mahasiswa',
+                                ),
+                              );
+                            }
+                          },
+                          leading: const CircleAvatar(
+                            backgroundColor: Color(0xFF19B88A),
+                            child: Icon(Icons.alternate_email_rounded, color: Colors.white, size: 20),
+                          ),
+                          title: Text(
+                            (data['type'] == 'comment')
+                                ? '$sender mengomentari postingan Anda'
+                                : '$sender menyebut Anda dalam komentar',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
+                          ),
+                          subtitle: Text(
+                            comment,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF19B88A)),
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              );
+            },
+          ),
+          const SizedBox(height: 24),
           _buildSectionHeader('PEMBERITAHUAN RESMI', Icons.notifications_active_rounded),
           const SizedBox(height: 10),
 

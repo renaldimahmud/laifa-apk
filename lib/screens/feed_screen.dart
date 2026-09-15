@@ -331,7 +331,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
+                      color: const Color(0xFFE2E8F0),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: const Color(0xFFE2E8F0)),
                     ),
@@ -528,7 +528,7 @@ class _FeedScreenState extends State<FeedScreen> {
     );
   }
 
-  void _openCommentsModal(String postId) {
+  void _openCommentsModal(String postId, [String postAuthorId = '']) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -594,7 +594,7 @@ class _FeedScreenState extends State<FeedScreen> {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+          border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.03),
@@ -844,7 +844,7 @@ class _FeedScreenState extends State<FeedScreen> {
                         onToggleLike: _toggleLike,
                         onApplyReaction: _applyPostReaction,
                         onDeletePost: _confirmDeletePost,
-                        onOpenComments: _openCommentsModal,
+                        onOpenComments: (pId, pAuthId) => _openCommentsModal(pId, pAuthId),
                         onOpenFullscreenImage: _openFullscreenImage,
                         onOpenYoutube: (pId, vId) => _openDedicatedVideoPage(data, pId, vId),
                         onOpenTiktok: (pId, tUrl) => _openTiktokPage(data, pId, tUrl),
@@ -894,7 +894,7 @@ class FeedPostCard extends StatefulWidget {
   final Future<void> Function(String, List<dynamic>) onToggleLike;
   final Future<void> Function(String, String) onApplyReaction;
   final void Function(String) onDeletePost;
-  final void Function(String) onOpenComments;
+  final void Function(String, String) onOpenComments;
   final void Function(String) onOpenFullscreenImage;
   final void Function(String, String) onOpenYoutube;
   final void Function(String, String) onOpenTiktok;
@@ -1296,12 +1296,12 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                     fit: BoxFit.cover,
                     placeholder: (context, url) => Container(
                       height: 220,
-                      color: const Color(0xFFF1F5F9),
+                      color: const Color(0xFFE2E8F0),
                       child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
                     ),
                     errorWidget: (context, url, error) => Container(
                       height: 140,
-                      color: const Color(0xFFF1F5F9),
+                      color: const Color(0xFFE2E8F0),
                       child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40)),
                     ),
                   ),
@@ -1410,7 +1410,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                 ),
                 const Spacer(),
                 InkWell(
-                  onTap: () => widget.onOpenComments(widget.postId),
+                  onTap: () => widget.onOpenComments(widget.postId, (widget.data['author_id'] ?? '').toString()),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                     child: Row(
@@ -1954,7 +1954,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFFF1F5F9),
+                                          color: const Color(0xFFE2E8F0),
                                           borderRadius: BorderRadius.circular(16),
                                         ),
                                         child: Column(
@@ -2070,7 +2070,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
+                      color: const Color(0xFFE2E8F0),
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: TextField(
@@ -2768,7 +2768,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                                 borderRadius: BorderRadius.circular(16),
                                                 child: Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                                                  decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(16)),
+                                                  decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(16)),
                                                   child: Column(
                                                     crossAxisAlignment: CrossAxisAlignment.start,
                                                     children: [
@@ -2862,7 +2862,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                         children: [
                           Expanded(
                             child: Container(
-                              decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(24)),
+                              decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(24)),
                               child: TextField(
                                 controller: _commentCtrl,
                                 focusNode: _commentFocusNode,
@@ -3245,7 +3245,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                                 borderRadius: BorderRadius.circular(16),
                                                 child: Container(
                                                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                                                  decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(16)),
+                                                  decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(16)),
                                                   child: Column(
                                                     crossAxisAlignment: CrossAxisAlignment.start,
                                                     children: [
@@ -3339,7 +3339,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                         children: [
                           Expanded(
                             child: Container(
-                              decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(24)),
+                              decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(24)),
                               child: TextField(
                                 controller: _commentCtrl,
                                 focusNode: _commentFocusNode,
@@ -3380,5 +3380,62 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
         ],
       ),
     );
+  }
+}
+
+class FeedNotificationHelper {
+  static Future<void> sendCommentNotification({
+    required String postId,
+    required String postAuthorId,
+    required String commentText,
+    required String senderName,
+    required String senderId,
+  }) async {
+    try {
+      // Abaikan jika pemilik postingan mengomentari kirimannya sendiri
+      if (postAuthorId.isEmpty || postAuthorId == senderId) return;
+
+      await FirebaseFirestore.instance.collection('notifications').add({
+        'type': 'comment',
+        'recipient_id': postAuthorId,
+        'sender_name': senderName,
+        'sender_id': senderId,
+        'post_id': postId,
+        'comment': commentText,
+        'is_read': false,
+        'created_at': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      debugPrint('Error sending comment notification: $e');
+    }
+  }
+
+  static Future<void> sendMentionIfNeeded({
+    required String postId,
+    required String commentText,
+    required String senderName,
+    required String senderId,
+  }) async {
+    try {
+      final regExp = RegExp(r'@([A-Za-z0-9_.,\s]+?)(?=\s[a-z0-9]|$|\n)');
+      final match = regExp.firstMatch(commentText);
+      if (match != null) {
+        final taggedName = match.group(1)?.trim();
+        if (taggedName != null && taggedName.isNotEmpty) {
+          await FirebaseFirestore.instance.collection('notifications').add({
+            'type': 'mention',
+            'recipient_name': taggedName,
+            'sender_name': senderName,
+            'sender_id': senderId,
+            'post_id': postId,
+            'comment': commentText,
+            'is_read': false,
+            'created_at': FieldValue.serverTimestamp(),
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error sending mention notification: $e');
+    }
   }
 }
