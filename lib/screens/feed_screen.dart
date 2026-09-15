@@ -58,6 +58,33 @@ class _FeedScreenState extends State<FeedScreen> {
     super.dispose();
   }
 
+  static String _extractFirstName(String fullName) {
+    if (fullName.trim().isEmpty) return 'Sivitas';
+
+    // 1. Hapus gelar belakang setelah koma (misal: "Renaldi Mahmud, S.M., M.M." -> "Renaldi Mahmud")
+    String clean = fullName.split(',').first.trim();
+
+    // 2. Daftar gelar/sapaan depan yang perlu dilewati
+    final prefixTitles = <String>{
+      'dr', 'dra', 'drs', 'drg', 'drh', 'prof', 'ir', 'h', 'hj',
+      'kh', 'k.h', 'k.h.', 'ustadz', 'ustadzah', 'ust', 'kyai', 'raden',
+      'tb', 'r', 'rd', 'mr', 'mrs', 'ms'
+    };
+
+    // 3. Pisahkan per kata dan bersihkan tanda baca titik/koma
+    final parts = clean.split(RegExp(r'\s+'));
+    for (final part in parts) {
+      final token = part.replaceAll(RegExp(r'[^a-zA-Z]'), '').toLowerCase();
+      // Jika bukan merupakan salah satu gelar depan, ini adalah nama pertama sebenarnya
+      if (token.isNotEmpty && !prefixTitles.contains(token)) {
+        // Kembalikan nama dengan huruf pertama kapital
+        return part.replaceAll(RegExp(r'[^a-zA-Z]'), '');
+      }
+    }
+
+    return parts.isNotEmpty ? parts.first : 'Sivitas';
+  }
+
   String _getGreeting() {
     final hour = DateTime.now().hour;
     if (hour >= 4 && hour < 11) return '☀️ Selamat pagi';
@@ -627,7 +654,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final firstName = widget.currentUserName.split(' ').first;
+    final firstName = _extractFirstName(widget.currentUserName);
 
     return Scaffold(
       backgroundColor: const Color(0xFF071A33),
