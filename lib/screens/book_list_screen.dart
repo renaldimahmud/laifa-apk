@@ -5,8 +5,21 @@ import '../services/book_service.dart';
 import '../models/book.dart';
 import 'book_detail_screen.dart';
 
-class BookListScreen extends StatelessWidget {
+class BookListScreen extends StatefulWidget {
   const BookListScreen({super.key});
+
+  @override
+  State<BookListScreen> createState() => _BookListScreenState();
+}
+
+class _BookListScreenState extends State<BookListScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<BookService>(context, listen: false).fetchBooks(forceRefresh: false);
+    });
+  }
 
   String _normalizeCoverUrl(String? url) {
     if (url == null) return '';
@@ -35,17 +48,26 @@ class BookListScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text('Daftar Buku', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Buku Kita', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: const Color(0xFF0D47A1),
         foregroundColor: Colors.white,
         elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Segarkan',
+            onPressed: () {
+              Provider.of<BookService>(context, listen: false).fetchBooks(forceRefresh: true);
+            },
+          ),
+        ],
       ),
-      body: bookService.isLoading
+      body: bookService.isLoading && bookService.books.isEmpty
           ? const Center(child: CircularProgressIndicator(color: Color(0xFF0D47A1)))
           : RefreshIndicator(
               color: const Color(0xFF0D47A1),
               onRefresh: () async {
-                await Provider.of<BookService>(context, listen: false).fetchBooks();
+                await Provider.of<BookService>(context, listen: false).fetchBooks(forceRefresh: true);
               },
               child: bookService.books.isEmpty
                   ? ListView(

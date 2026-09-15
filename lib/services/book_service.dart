@@ -1,7 +1,7 @@
-import '../constants/api_constants.dart';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'dart:convert';
+import '../constants/api_constants.dart';
 import '../models/book.dart';
 
 class BookService extends ChangeNotifier {
@@ -13,56 +13,70 @@ class BookService extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
-  static const String apiUrl =
-      ApiConstants.gasMainUrl;
+  static const String apiUrl = ApiConstants.gasMainUrl;
 
   // ========== FETCH BUKU ==========
-  Future<void> fetchBooks() async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+  Future<void> fetchBooks({bool forceRefresh = false}) async {
+    // 1. Jika data buku sudah tersimpan di memori dan bukan paksa refresh, langsung gunakan cache
+    if (_books.isNotEmpty && !forceRefresh) {
+      return;
+    }
 
+    // Hanya tampilkan status loading jika memori masih kosong atau sedang ditarik manual
+    if (_books.isEmpty || forceRefresh) {
+      _isLoading = true;
+      _errorMessage = null;
+      notifyListeners();
+    }
+
+    final client = http.Client();
     try {
-      var response = await http.get(Uri.parse(apiUrl));
+      var response = await client.post(
+        Uri.parse(apiUrl),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'action': 'get_all_books'}),
+      ).timeout(const Duration(seconds: 20));
 
-      // 🔥 FOLLOW REDIRECT MANUAL UNTUK 302/301
+      // Ikuti redirect 302/301 dari Google Apps Script
       if (response.statusCode == 302 || response.statusCode == 301) {
         final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location));
+        if (location != null && location.isNotEmpty) {
+          response = await client.get(Uri.parse(location)).timeout(const Duration(seconds: 20));
         }
       }
 
-              debugPrint('📦 Raw response fetchBooks: ${response.body}');
-        if (response.statusCode == 200) {
-          final dynamic decoded = jsonDecode(response.body);
-          List<dynamic> rawList = [];
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        List<dynamic> rawList = [];
 
-          if (decoded is List) {
-            rawList = decoded;
-          } else if (decoded is Map<String, dynamic>) {
-            if (decoded['data'] is List) {
-              rawList = decoded['data'];
-            } else if (decoded['books'] is List) {
-              rawList = decoded['books'];
-            }
-          }
+        if (data is Map<String, dynamic> && data['data'] != null && data['data'] is List) {
+          rawList = data['data'];
+        } else if (data is List) {
+          rawList = data;
+        } else if (data is Map && data['books'] is List) {
+          rawList = data['books'];
+        }
 
-          _books = rawList.map((json) => Book.fromJson(json as Map<String, dynamic>)).toList();
-          debugPrint('✅ Berhasil memuat ${_books.length} buku!');
+        _books = rawList
+            .map((item) => Book.fromJson(Map<String, dynamic>.from(item as Map)))
+            .where((b) => b.title.trim().isNotEmpty)
+            .toList();
+
+        debugPrint('✅ [BookService] Berhasil memuat ${_books.length} buku!');
         _errorMessage = null;
       } else {
         _errorMessage = 'Gagal memuat data: ${response.statusCode}';
-        _books = [];
       }
     } catch (e) {
-      _errorMessage = 'Error: $e';
-      _books = [];
-      debugPrint('Error fetching books: $e');
+      debugPrint('❌ [BookService] Error fetching books: $e');
+      if (_books.isEmpty) {
+        _errorMessage = 'Koneksi bermasalah: $e';
+      }
+    } finally {
+      client.close();
+      _isLoading = false;
+      notifyListeners();
     }
-
-    _isLoading = false;
-    notifyListeners();
   }
 
   // ========== GET BUKU BY ID ==========
@@ -84,6 +98,3 @@ class BookService extends ChangeNotifier {
     ).toList();
   }
 }
-
-
-
