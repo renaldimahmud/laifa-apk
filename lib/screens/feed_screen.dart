@@ -3412,6 +3412,7 @@ class FeedNotificationHelper {
 
   static Future<void> sendMentionIfNeeded({
     required String postId,
+    String postAuthorName = '',
     required String commentText,
     required String senderName,
     required String senderId,
@@ -3422,6 +3423,16 @@ class FeedNotificationHelper {
       if (match != null) {
         final taggedName = match.group(1)?.trim();
         if (taggedName != null && taggedName.isNotEmpty) {
+          final cleanTag = taggedName.toLowerCase();
+          final cleanSender = senderName.trim().toLowerCase();
+          final cleanAuthor = postAuthorName.trim().toLowerCase();
+
+          // Syarat 1: Jangan kirim notifikasi jika men-tag diri sendiri
+          if (cleanTag == cleanSender) return;
+
+          // Syarat 2: Lewati jika yang di-tag adalah pemilik postingan (sudah dapat notif komentar)
+          if (cleanAuthor.isNotEmpty && cleanTag == cleanAuthor) return;
+
           await FirebaseFirestore.instance.collection('notifications').add({
             'type': 'mention',
             'recipient_name': taggedName,
