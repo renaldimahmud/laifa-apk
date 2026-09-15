@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+﻿import 'package:cached_network_image/cached_network_image.dart';
 import 'login_screen.dart';
 import 'my_notes_screen.dart';
 import 'notifications_screen.dart';
@@ -9,6 +9,7 @@ import 'journal_screen.dart';
 import 'book_location_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../services/notification_listener_service.dart';
 import '../services/book_service.dart';
 import '../services/auth_service.dart';
 import '../services/settings_service.dart';
@@ -45,6 +46,11 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Provider.of<BookService>(context, listen: false).fetchBooks();
       Provider.of<AnnouncementService>(context, listen: false).fetchAnnouncements();
+      final auth = Provider.of<AuthService>(context, listen: false);
+      NotificationListenerService.startListening(
+        explicitUserId: auth.currentNpm,
+        explicitUserName: auth.currentNama,
+      );
     });
 
     _searchFocusNode.addListener(() {
@@ -83,6 +89,11 @@ class _HomeScreenState extends State<HomeScreen> {
   void _refreshAll(BookService bookService) {
     bookService.fetchBooks();
     Provider.of<AnnouncementService>(context, listen: false).fetchAnnouncements();
+      final auth = Provider.of<AuthService>(context, listen: false);
+      NotificationListenerService.startListening(
+        explicitUserId: auth.currentNpm,
+        explicitUserName: auth.currentNama,
+      );
   }
 
   @override

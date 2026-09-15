@@ -528,13 +528,15 @@ class _FeedScreenState extends State<FeedScreen> {
     );
   }
 
-  void _openCommentsModal(String postId, [String postAuthorId = '']) {
+  void _openCommentsModal(String postId, [String postAuthorId = '', String postAuthorName = '']) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => FullCommentSheet(
         postId: postId,
+        postAuthorId: postAuthorId,
+        postAuthorName: postAuthorName,
         currentUserId: widget.currentUserId,
         currentUserName: widget.currentUserName,
         currentUserRole: widget.currentUserRole,
@@ -643,7 +645,6 @@ class _FeedScreenState extends State<FeedScreen> {
           key: const PageStorageKey<String>('campus_feed_permanent_scroll_key'),
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: [
-            // COMPOSER CARD
             SliverToBoxAdapter(
               child: Container(
                 margin: const EdgeInsets.fromLTRB(16, 14, 16, 12),
@@ -718,8 +719,6 @@ class _FeedScreenState extends State<FeedScreen> {
                 ),
               ),
             ),
-
-            // HEADER KATEGORI ("UNTUK KAMU") & HORIZONTAL PILL TABS
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
@@ -775,8 +774,6 @@ class _FeedScreenState extends State<FeedScreen> {
                 ),
               ),
             ),
-
-            // DAFTAR POSTINGAN (AURORA FEED)
             StreamBuilder<QuerySnapshot>(
               stream: _feedStream,
               builder: (context, snapshot) {
@@ -844,7 +841,7 @@ class _FeedScreenState extends State<FeedScreen> {
                         onToggleLike: _toggleLike,
                         onApplyReaction: _applyPostReaction,
                         onDeletePost: _confirmDeletePost,
-                        onOpenComments: (pId, pAuthId) => _openCommentsModal(pId, pAuthId),
+                        onOpenComments: (pId, pAuthId, pAuthName) => _openCommentsModal(pId, pAuthId, pAuthName),
                         onOpenFullscreenImage: _openFullscreenImage,
                         onOpenYoutube: (pId, vId) => _openDedicatedVideoPage(data, pId, vId),
                         onOpenTiktok: (pId, tUrl) => _openTiktokPage(data, pId, tUrl),
@@ -863,8 +860,6 @@ class _FeedScreenState extends State<FeedScreen> {
                 );
               },
             ),
-
-            // Jeda bawah lega agar postingan terakhir tidak menimpa navigasi HP
             SliverToBoxAdapter(
               child: SizedBox(height: MediaQuery.of(context).padding.bottom + 80),
             ),
@@ -894,7 +889,7 @@ class FeedPostCard extends StatefulWidget {
   final Future<void> Function(String, List<dynamic>) onToggleLike;
   final Future<void> Function(String, String) onApplyReaction;
   final void Function(String) onDeletePost;
-  final void Function(String, String) onOpenComments;
+  final void Function(String, String, String) onOpenComments;
   final void Function(String) onOpenFullscreenImage;
   final void Function(String, String) onOpenYoutube;
   final void Function(String, String) onOpenTiktok;
@@ -1137,6 +1132,27 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
       'created_at': FieldValue.serverTimestamp(),
     });
     await postRef.update({'comments_count': FieldValue.increment(1)});
+
+    final postAuthorId = (widget.data['author_id'] ?? '').toString();
+    final postAuthorName = (widget.data['author_name'] ?? '').toString();
+
+    // Kirim notifikasi komentar ke pemilik postingan
+    await FeedNotificationHelper.sendCommentNotification(
+      postId: widget.postId,
+      postAuthorId: postAuthorId,
+      commentText: text,
+      senderName: widget.currentUserName,
+      senderId: widget.currentUserId,
+    );
+
+    // Kirim notifikasi tag jika ada mention pengguna lain
+    await FeedNotificationHelper.sendMentionIfNeeded(
+      postId: widget.postId,
+      postAuthorName: postAuthorName,
+      commentText: text,
+      senderName: widget.currentUserName,
+      senderId: widget.currentUserId,
+    );
   }
 
   @override
@@ -1182,7 +1198,6 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Author Header
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
             child: Row(
@@ -1264,8 +1279,6 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
               ],
             ),
           ),
-
-          // Content Text
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: ytId != null
@@ -1281,7 +1294,6 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                         ),
                       ),
           ),
-
           if (imageUrl != null && imageUrl.isNotEmpty) ...[
             const SizedBox(height: 12),
             Padding(
@@ -1309,7 +1321,6 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
               ),
             ),
           ],
-
           if (ytId != null) ...[
             const SizedBox(height: 12),
             Padding(
@@ -1346,7 +1357,6 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
               ),
             ),
           ],
-
           if (tiktokUrl != null && ytId == null) ...[
             const SizedBox(height: 12),
             Padding(
@@ -1357,10 +1367,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
               ),
             ),
           ],
-
           const SizedBox(height: 14),
-
-          // Action Row (Like, Comment, Share, Save)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
@@ -1410,7 +1417,11 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                 ),
                 const Spacer(),
                 InkWell(
-                  onTap: () => widget.onOpenComments(widget.postId, (widget.data['author_id'] ?? '').toString()),
+                  onTap: () => widget.onOpenComments(
+                    widget.postId,
+                    (widget.data['author_id'] ?? '').toString(),
+                    (widget.data['author_name'] ?? '').toString(),
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                     child: Row(
@@ -1451,11 +1462,8 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
               ],
             ),
           ),
-
           const SizedBox(height: 10),
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
-
-          // Inline Comment Bar
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
             child: Container(
@@ -1646,6 +1654,8 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
 
 class FullCommentSheet extends StatefulWidget {
   final String postId;
+  final String postAuthorId;
+  final String postAuthorName;
   final String currentUserId;
   final String currentUserName;
   final String currentUserRole;
@@ -1653,6 +1663,8 @@ class FullCommentSheet extends StatefulWidget {
   const FullCommentSheet({
     super.key,
     required this.postId,
+    this.postAuthorId = '',
+    this.postAuthorName = '',
     required this.currentUserId,
     required this.currentUserName,
     required this.currentUserRole,
@@ -2091,6 +2103,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   onPressed: () async {
                     final text = _commentCtrl.text.trim();
                     if (text.isEmpty) return;
+                    final repliedTarget = _replyingToAuthor;
                     _commentCtrl.clear();
                     setState(() => _replyingToAuthor = null);
 
@@ -2105,6 +2118,36 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                       'created_at': FieldValue.serverTimestamp(),
                     });
                     await postRef.update({'comments_count': FieldValue.increment(1)});
+
+                    // Resolusi author postingan jika belum diteruskan
+                    String targetAuthorId = widget.postAuthorId;
+                    String targetAuthorName = widget.postAuthorName;
+                    if (targetAuthorId.isEmpty) {
+                      final pSnap = await postRef.get();
+                      if (pSnap.exists) {
+                        targetAuthorId = (pSnap.data()?['author_id'] ?? '').toString();
+                        targetAuthorName = (pSnap.data()?['author_name'] ?? '').toString();
+                      }
+                    }
+
+                    // Kirim notifikasi komentar ke pemilik postingan
+                    await FeedNotificationHelper.sendCommentNotification(
+                      postId: widget.postId,
+                      postAuthorId: targetAuthorId,
+                      commentText: text,
+                      senderName: widget.currentUserName,
+                      senderId: widget.currentUserId,
+                    );
+
+                    // Kirim notifikasi tag/mention
+                    await FeedNotificationHelper.sendMentionIfNeeded(
+                      postId: widget.postId,
+                      postAuthorName: targetAuthorName,
+                      taggedAuthorName: repliedTarget,
+                      commentText: text,
+                      senderName: widget.currentUserName,
+                      senderId: widget.currentUserId,
+                    );
                   },
                 ),
               ],
@@ -2640,6 +2683,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
   @override
   Widget build(BuildContext context) {
     final author = (widget.postData['author_name'] ?? 'Anonim').toString();
+    final authorId = (widget.postData['author_id'] ?? '').toString();
     final content = (widget.postData['content'] ?? '').toString();
 
     return Scaffold(
@@ -2876,6 +2920,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                             onPressed: () async {
                               final text = _commentCtrl.text.trim();
                               if (text.isEmpty) return;
+                              final replyAuthor = _replyingToAuthor;
                               _commentCtrl.clear();
                               setState(() => _replyingToAuthor = null);
 
@@ -2890,6 +2935,25 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                 'created_at': FieldValue.serverTimestamp(),
                               });
                               await postRef.update({'comments_count': FieldValue.increment(1)});
+
+                              // Notifikasi komentar ke pemilik postingan
+                              await FeedNotificationHelper.sendCommentNotification(
+                                postId: widget.postId,
+                                postAuthorId: authorId,
+                                commentText: text,
+                                senderName: widget.currentUserName,
+                                senderId: widget.currentUserId,
+                              );
+
+                              // Notifikasi tag jika ada
+                              await FeedNotificationHelper.sendMentionIfNeeded(
+                                postId: widget.postId,
+                                postAuthorName: author,
+                                taggedAuthorName: replyAuthor,
+                                commentText: text,
+                                senderName: widget.currentUserName,
+                                senderId: widget.currentUserId,
+                              );
                             },
                           ),
                         ],
@@ -3124,6 +3188,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
   @override
   Widget build(BuildContext context) {
     final author = (widget.postData['author_name'] ?? 'Anonim').toString();
+    final authorId = (widget.postData['author_id'] ?? '').toString();
     final content = (widget.postData['content'] ?? '').toString();
 
     return Scaffold(
@@ -3343,7 +3408,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                               child: TextField(
                                 controller: _commentCtrl,
                                 focusNode: _commentFocusNode,
-                                decoration: const InputDecoration(hintText: 'Tulis komentar untuk video TikTok ini...', hintStyle: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)), border: InputBorder.none, contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
+                                decoration: const InputDecoration(hintText: 'Tulis komentar untuk video YouTube ini...', hintStyle: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)), border: InputBorder.none, contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
                               ),
                             ),
                           ),
@@ -3353,6 +3418,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                             onPressed: () async {
                               final text = _commentCtrl.text.trim();
                               if (text.isEmpty) return;
+                              final replyAuthor = _replyingToAuthor;
                               _commentCtrl.clear();
                               setState(() => _replyingToAuthor = null);
 
@@ -3367,6 +3433,25 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                 'created_at': FieldValue.serverTimestamp(),
                               });
                               await postRef.update({'comments_count': FieldValue.increment(1)});
+
+                              // Notifikasi komentar ke pemilik postingan
+                              await FeedNotificationHelper.sendCommentNotification(
+                                postId: widget.postId,
+                                postAuthorId: authorId,
+                                commentText: text,
+                                senderName: widget.currentUserName,
+                                senderId: widget.currentUserId,
+                              );
+
+                              // Notifikasi tag jika ada
+                              await FeedNotificationHelper.sendMentionIfNeeded(
+                                postId: widget.postId,
+                                postAuthorName: author,
+                                taggedAuthorName: replyAuthor,
+                                commentText: text,
+                                senderName: widget.currentUserName,
+                                senderId: widget.currentUserId,
+                              );
                             },
                           ),
                         ],
@@ -3392,14 +3477,17 @@ class FeedNotificationHelper {
     required String senderId,
   }) async {
     try {
+      final cleanAuthorId = postAuthorId.trim();
+      final cleanSenderId = senderId.trim();
+
       // Abaikan jika pemilik postingan mengomentari kirimannya sendiri
-      if (postAuthorId.isEmpty || postAuthorId == senderId) return;
+      if (cleanAuthorId.isEmpty || cleanAuthorId == cleanSenderId) return;
 
       await FirebaseFirestore.instance.collection('notifications').add({
         'type': 'comment',
-        'recipient_id': postAuthorId,
+        'recipient_id': cleanAuthorId,
         'sender_name': senderName,
-        'sender_id': senderId,
+        'sender_id': cleanSenderId,
         'post_id': postId,
         'comment': commentText,
         'is_read': false,
@@ -3413,37 +3501,52 @@ class FeedNotificationHelper {
   static Future<void> sendMentionIfNeeded({
     required String postId,
     String postAuthorName = '',
+    String? taggedAuthorName,
     required String commentText,
     required String senderName,
     required String senderId,
   }) async {
     try {
-      final regExp = RegExp(r'@([A-Za-z0-9_.,\s]+?)(?=\s[a-z0-9]|$|\n)');
-      final match = regExp.firstMatch(commentText);
-      if (match != null) {
-        final taggedName = match.group(1)?.trim();
-        if (taggedName != null && taggedName.isNotEmpty) {
-          final cleanTag = taggedName.toLowerCase();
-          final cleanSender = senderName.trim().toLowerCase();
-          final cleanAuthor = postAuthorName.trim().toLowerCase();
+      final List<String> targets = [];
 
-          // Syarat 1: Jangan kirim notifikasi jika men-tag diri sendiri
-          if (cleanTag == cleanSender) return;
+      // 1. Ambil target dari tombol balas langsung
+      if (taggedAuthorName != null && taggedAuthorName.trim().isNotEmpty) {
+        targets.add(taggedAuthorName.trim());
+      }
 
-          // Syarat 2: Lewati jika yang di-tag adalah pemilik postingan (sudah dapat notif komentar)
-          if (cleanAuthor.isNotEmpty && cleanTag == cleanAuthor) return;
-
-          await FirebaseFirestore.instance.collection('notifications').add({
-            'type': 'mention',
-            'recipient_name': taggedName,
-            'sender_name': senderName,
-            'sender_id': senderId,
-            'post_id': postId,
-            'comment': commentText,
-            'is_read': false,
-            'created_at': FieldValue.serverTimestamp(),
-          });
+      // 2. Deteksi format mention @Nama di teks komentar
+      final regExp = RegExp(r'@([A-Za-z0-9_.\s]+?)(?=[,\n!?]|\s{2,}|$|\s[a-z0-9])', caseSensitive: false);
+      for (final match in regExp.allMatches(commentText)) {
+        final tag = match.group(1)?.trim();
+        if (tag != null && tag.isNotEmpty && !targets.contains(tag)) {
+          targets.add(tag);
         }
+      }
+
+      final cleanSender = senderName.trim().toLowerCase();
+      final cleanAuthor = postAuthorName.trim().toLowerCase();
+
+      for (final target in targets) {
+        final cleanTarget = target.toLowerCase();
+
+        // Jangan kirim ke diri sendiri
+        if (cleanTarget == cleanSender) continue;
+
+        // Jangan kirim mention ganda ke pembuat postingan jika sudah dapat notifikasi komentar
+        if (cleanAuthor.isNotEmpty && (cleanTarget == cleanAuthor || cleanAuthor.contains(cleanTarget))) {
+          continue;
+        }
+
+        await FirebaseFirestore.instance.collection('notifications').add({
+          'type': 'mention',
+          'recipient_name': target,
+          'sender_name': senderName,
+          'sender_id': senderId,
+          'post_id': postId,
+          'comment': commentText,
+          'is_read': false,
+          'created_at': FieldValue.serverTimestamp(),
+        });
       }
     } catch (e) {
       debugPrint('Error sending mention notification: $e');
