@@ -89,11 +89,11 @@ class _HomeScreenState extends State<HomeScreen> {
   void _refreshAll(BookService bookService) {
     bookService.fetchBooks();
     Provider.of<AnnouncementService>(context, listen: false).fetchAnnouncements();
-      final auth = Provider.of<AuthService>(context, listen: false);
-      NotificationListenerService.startListening(
-        explicitUserId: auth.currentNpm,
-        explicitUserName: auth.currentNama,
-      );
+    final auth = Provider.of<AuthService>(context, listen: false);
+    NotificationListenerService.startListening(
+      explicitUserId: auth.currentNpm,
+      explicitUserName: auth.currentNama,
+    );
   }
 
   @override
@@ -103,6 +103,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final settingsService = Provider.of<SettingsService>(context);
     final announcementService = Provider.of<AnnouncementService>(context);
     final uiSettings = settingsService.appSettings;
+
+    // Judul AppBar dinamis sesuai halaman aktif
+    final String pageTitle = _selectedMenuIndex == 0 ? 'Beranda Linimasa' : 'Buku Kita';
 
     return Scaffold(
       appBar: AppBar(
@@ -122,9 +125,9 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         ),
-        title: const Text(
-          'Beranda STIELM',
-          style: TextStyle(
+        title: Text(
+          pageTitle,
+          style: const TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 17,
             letterSpacing: 0.4,
@@ -204,7 +207,7 @@ class _HomeScreenState extends State<HomeScreen> {
               currentUserId: authService.currentNpm ?? 'guest',
               currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
                   ? 'Admin Perpus'
-                  : 'Mahasiswa ()',
+                  : 'Mahasiswa',
             )
           : _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
     );
@@ -218,7 +221,16 @@ class _HomeScreenState extends State<HomeScreen> {
     AppSettings uiSettings,
   ) {
     Widget content = bookService.isLoading
-        ? const Center(child: CircularProgressIndicator())
+        ? const Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                CircularProgressIndicator(color: Colors.white),
+                SizedBox(height: 12),
+                Text('Memuat koleksi buku...', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              ],
+            ),
+          )
         : Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
             child: Column(
@@ -553,17 +565,54 @@ class _HomeScreenState extends State<HomeScreen> {
     if (filteredBooks.isEmpty) {
       return Center(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          margin: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(14),
+            color: Colors.white.withValues(alpha: 0.95),
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
-          child: const Row(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.search_off_rounded, color: Colors.grey, size: 20),
-              SizedBox(width: 8),
-              Text('Buku tidak ditemukan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.black54)),
+              const Icon(Icons.search_off_rounded, color: Color(0xFF0D47A1), size: 38),
+              const SizedBox(height: 8),
+              const Text(
+                'Buku Tidak Ditemukan',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A)),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                bookService.books.isEmpty
+                    ? 'Koleksi buku belum termuat dari server.'
+                    : 'Tidak ada buku yang cocok dengan filter atau kata kunci saat ini.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11.5, color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _searchController.clear();
+                    _selectedCategory = 'Semua';
+                  });
+                  bookService.fetchBooks();
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Muat Ulang Koleksi', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0D47A1),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
             ],
           ),
         ),
@@ -598,16 +647,23 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   List _getFilteredBooks(BookService bookService) {
-    final query = _searchController.text.toLowerCase();
+    final query = _searchController.text.trim().toLowerCase();
+    final cleanCategory = _selectedCategory.trim().toLowerCase();
 
     List books = bookService.books.where((book) {
-      final matchesQuery = query.isEmpty ||
-          book.title.toLowerCase().contains(query) ||
-          book.author.toLowerCase().contains(query) ||
-          book.category.toLowerCase().contains(query);
+      final title = book.title.toLowerCase();
+      final author = book.author.toLowerCase();
+      final category = book.category.trim().toLowerCase();
 
-      final matchesCategory = _selectedCategory == 'Semua' ||
-          book.category == _selectedCategory;
+      final matchesQuery = query.isEmpty ||
+          title.contains(query) ||
+          author.contains(query) ||
+          category.contains(query);
+
+      final matchesCategory = cleanCategory == 'semua' ||
+          category == cleanCategory ||
+          category.contains(cleanCategory) ||
+          cleanCategory.contains(category);
 
       return matchesQuery && matchesCategory;
     }).toList();
@@ -799,6 +855,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final authService = Provider.of<AuthService>(context);
     final String currentNama = authService.currentNama ?? 'Mahasiswa';
     final String currentNpm = authService.currentNpm ?? '-';
+    final bookService = Provider.of<BookService>(context, listen: false);
 
     return Drawer(
       child: Container(
@@ -994,7 +1051,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     isHighlight: _selectedMenuIndex == 1,
                     onTap: () {
                       Navigator.pop(context);
-                      setState(() => _selectedMenuIndex = 1);
+                      setState(() {
+                        _selectedMenuIndex = 1;
+                        _selectedCategory = 'Semua';
+                        _searchController.clear();
+                      });
+                      bookService.fetchBooks();
                     },
                   ),
                   _buildModernDrawerItem(
@@ -1109,7 +1171,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       Navigator.pop(context);
                       _showLogoutDialog(context, authService);
                     },
-                    
                   ),
                   const SizedBox(height: 24),
                 ],
@@ -1216,7 +1277,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-          void _showAboutDialog(BuildContext context) {
+  void _showAboutDialog(BuildContext context) {
     showDialog(
       context: context,
       builder: (context) => Dialog(
@@ -1242,7 +1303,6 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Header Buku & Judul Emas
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -1291,8 +1351,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-
-                // Garis Emas-Hijau Minimalis
                 Row(
                   children: [
                     Container(
@@ -1315,8 +1373,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-
-                // Paragraf Deskripsi
                 const Text(
                   'Sistem perpustakaan digital ini dirancang untuk mempermudah seluruh sivitas akademika STIE Latifah Mubarokiyah dalam menelusuri katalog buku, mengakses buku digital (e-book), mengelola peminjaman koleksi, serta memantau statistik literasi secara mandiri.',
                   style: TextStyle(
@@ -1326,8 +1382,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-
-                // Kartu Jam Operasional
                 _buildDarkCard(
                   icon: Icons.access_time_rounded,
                   iconColor: const Color(0xFF1E293B),
@@ -1352,8 +1406,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-
-                // Kartu Lokasi
                 _buildDarkCard(
                   icon: Icons.location_on_rounded,
                   iconColor: Colors.white,
@@ -1365,8 +1417,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-
-                // Kartu Versi & Hak Cipta
                 _buildDarkCard(
                   icon: Icons.verified_rounded,
                   iconColor: const Color(0xFF14221E),
@@ -1396,8 +1446,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-
-                // Kartu Pimpinan & Developer (Emerald Border Card)
                 Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
@@ -1447,8 +1495,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-
-                      // Created by Renaldi Mahmud Capsule
                       Row(
                         children: [
                           Expanded(child: Container(height: 1, color: const Color(0xFF234438))),
@@ -1477,8 +1523,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-
-                // Tombol Emas Tutup Informasi
                 Container(
                   width: double.infinity,
                   height: 46,
@@ -1656,8 +1700,3 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
-
-
-
-
-
