@@ -9,14 +9,13 @@ class LocalNotificationService {
   static const String prefKeyBookNotif = 'notif_buku_baru';
   static const String prefKeyFeedNotif = 'notif_postingan_baru';
 
-  static const String channelId = 'stielm_channel_high_priority';
+  static const String channelId = 'stielm_official_yellow_v1';
   static const String channelName = 'Pemberitahuan STIELM';
-  static const String channelDesc = 'Notifikasi instan untuk komentar, mention, dan buku';
+  static const String channelDesc = 'Notifikasi resmi linimasa, komentar, dan mention';
 
   static Future<void> initialize() async {
-    // Gunakan @mipmap/ic_launcher yang dijamin 100% ada di seluruh project Flutter
     const AndroidInitializationSettings androidSettings =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+        AndroidInitializationSettings('@drawable/ic_stat_stielm');
 
     const InitializationSettings initSettings =
         InitializationSettings(android: androidSettings);
@@ -45,10 +44,7 @@ class LocalNotificationService {
       );
 
       await androidImplementation.createNotificationChannel(highPriorityChannel);
-      
-      // Minta izin pop-up Android 13+ secara eksplisit
-      final granted = await androidImplementation.requestNotificationsPermission();
-      debugPrint('🔔 [IZIN NOTIFIKASI ANDROID] Disetujui: $granted');
+      await androidImplementation.requestNotificationsPermission();
     }
   }
 
@@ -67,26 +63,33 @@ class LocalNotificationService {
           : (prefs.getBool(prefKeyFeedNotif) ?? true);
 
       if (!isAllowed) {
-        debugPrint('⚠️ Notifikasi $type dimatikan di setelan aplikasi.');
+        debugPrint('⚠️ Notifikasi $type dinonaktifkan.');
         return;
       }
 
-      const AndroidNotificationDetails androidDetails =
+      final AndroidNotificationDetails androidDetails =
           AndroidNotificationDetails(
         channelId,
         channelName,
         channelDescription: channelDesc,
         importance: Importance.max,
         priority: Priority.high,
-        icon: '@mipmap/ic_launcher',
-        color: Color(0xFF1769FF),
+        icon: '@drawable/ic_stat_stielm',
+        largeIcon: const DrawableResourceAndroidBitmap('nopi'),
+        // Warna aksen kuning STIELM (menghasilkan lingkaran kuning berlogo hitam tebal)
+        color: const Color(0xFFFBC02D),
+        styleInformation: BigTextStyleInformation(
+          body,
+          contentTitle: title,
+          summaryText: 'Perpustakaan STIELM',
+        ),
         showWhen: true,
         enableVibration: true,
         playSound: true,
-        ticker: 'STIELM Notifikasi',
+        ticker: 'Pemberitahuan STIELM',
       );
 
-      const NotificationDetails platformDetails =
+      final NotificationDetails platformDetails =
           NotificationDetails(android: androidDetails);
 
       await _notificationsPlugin.show(
@@ -94,22 +97,11 @@ class LocalNotificationService {
         title: title,
         body: body,
         notificationDetails: platformDetails,
-        payload: payload,
       );
-      debugPrint('🎉 [BERHASIL] Notifikasi melayang berhasil ditampilkan ke layar HP!');
+      debugPrint('🎉 [BERHASIL] Notifikasi beraksen kuning dan logo tebal ditampilkan.');
     } catch (e, stack) {
-      debugPrint('❌ Gagal menampilkan notifikasi ke layar HP: $e');
+      debugPrint('❌ Gagal memunculkan notifikasi: $e');
       debugPrint('$stack');
     }
-  }
-
-  /// Pemicu tes instan untuk memastikan sistem notifikasi HP kamu aktif
-  static Future<void> triggerTestNotification() async {
-    await showFloatingNotification(
-      id: 9999,
-      title: '💬 Tes Notifikasi Masuk',
-      body: 'Jika pesan ini muncul, setelan notifikasi HP kamu sudah 100% normal.',
-      type: 'feed',
-    );
   }
 }
