@@ -46,8 +46,11 @@ class DosenScreen extends StatefulWidget {
   State<DosenScreen> createState() => _DosenScreenState();
 }
 
-class _DosenScreenState extends State<DosenScreen> {
+class _DosenScreenState extends State<DosenScreen> with AutomaticKeepAliveClientMixin {
   final String _gasUrl = ApiConstants.gasMainUrl;
+
+  // CACHE STATIS: Disimpan di RAM agar saat berpindah menu tidak reload dari nol
+  static List<DosenItem>? _cachedDosen;
 
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -57,9 +60,17 @@ class _DosenScreenState extends State<DosenScreen> {
   List<DosenItem> _daftarDosen = [];
 
   @override
+  bool get wantKeepAlive => true;
+
+  @override
   void initState() {
     super.initState();
-    _fetchDosen();
+    if (_cachedDosen != null && _cachedDosen!.isNotEmpty) {
+      _daftarDosen = List.from(_cachedDosen!);
+      _isLoading = false;
+    } else {
+      _fetchDosen();
+    }
   }
 
   @override
@@ -78,11 +89,13 @@ class _DosenScreenState extends State<DosenScreen> {
     return '';
   }
 
-  Future<void> _fetchDosen() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  Future<void> _fetchDosen({bool forceRefresh = false}) async {
+    if (_daftarDosen.isEmpty || forceRefresh) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
 
     final client = http.Client();
     try {
@@ -93,7 +106,7 @@ class _DosenScreenState extends State<DosenScreen> {
       request.followRedirects = true;
       request.maxRedirects = 5;
 
-      final streamedResponse = await client.send(request).timeout(const Duration(seconds: 15));
+      final streamedResponse = await client.send(request).timeout(const Duration(seconds: 25));
       final response = await http.Response.fromStream(streamedResponse);
 
       if (response.statusCode == 200) {
@@ -123,6 +136,8 @@ class _DosenScreenState extends State<DosenScreen> {
             );
           }).where((d) => d.nama.isNotEmpty).toList();
 
+          _cachedDosen = items;
+
           if (mounted) {
             setState(() {
               _daftarDosen = items;
@@ -136,10 +151,15 @@ class _DosenScreenState extends State<DosenScreen> {
 
       throw Exception('Status HTTP: ${response.statusCode}');
     } catch (e) {
+      if (_cachedDosen != null && _cachedDosen!.isNotEmpty && _daftarDosen.isEmpty) {
+        _daftarDosen = List.from(_cachedDosen!);
+      }
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = 'Koneksi: ${e.toString().replaceAll("Exception:", "").trim()}';
+          _errorMessage = _daftarDosen.isEmpty
+              ? 'Koneksi: ${e.toString().replaceAll("Exception:", "").trim()}'
+              : null;
         });
       }
     } finally {
@@ -149,6 +169,8 @@ class _DosenScreenState extends State<DosenScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+
     final filteredDosen = _daftarDosen.where((dosen) {
       final query = _searchQuery.toLowerCase();
       final matchesNama = dosen.nama.toLowerCase().contains(query);
@@ -171,12 +193,12 @@ class _DosenScreenState extends State<DosenScreen> {
           IconButton(
             icon: const Icon(Icons.sync_rounded),
             tooltip: 'Sinkronkan Data',
-            onPressed: _fetchDosen,
+            onPressed: () => _fetchDosen(forceRefresh: true),
           ),
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _fetchDosen,
+        onRefresh: () => _fetchDosen(forceRefresh: true),
         color: const Color(0xFF0D47A1),
         child: Column(
           children: [

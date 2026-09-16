@@ -1,4 +1,4 @@
-﻿import 'theme/app_theme.dart';
+import 'theme/app_theme.dart';
 import 'services/notification_listener_service.dart';
 import 'services/local_notification_service.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -18,7 +18,14 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/app_localizations.dart';
 
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(
+    url: 'https://vvgtijznwxmypqkawues.supabase.co',
+    publishableKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ2Z3Rpanpud3hteXBxa2F3dWVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODkwMTgzOTEsImV4cCI6MjEwNDU5NDM5MX0.hCRvPAF9tohUQpWHVnB7w5G0aF7ba7PcJluJl6z0mOM',
+  );
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('id_ID', null);
 

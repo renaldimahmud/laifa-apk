@@ -1,4 +1,6 @@
-﻿import 'package:cached_network_image/cached_network_image.dart';
+import 'chat_contacts_sheet.dart';
+import '../constants/api_constants.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'login_screen.dart';
 import 'my_notes_screen.dart';
 import 'notifications_screen.dart';
@@ -210,6 +212,25 @@ class _HomeScreenState extends State<HomeScreen> {
                   : 'Mahasiswa',
             )
           : _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
+        floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
+        floatingActionButton: FloatingActionButton(
+          heroTag: 'chat_civitas_fab',
+          backgroundColor: const Color(0xFF0D47A1),
+          tooltip: 'Obrolan Civitas',
+          child: const Icon(Icons.chat_bubble_outline, color: Colors.white),
+          onPressed: () {
+            showModalBottomSheet(
+              context: context,
+              isScrollControlled: true,
+              backgroundColor: Colors.transparent,
+              builder: (ctx) => ChatContactsSheet(
+                myNpm: authService.currentNpm ?? 'guest',
+                myName: authService.currentNama ?? 'Mahasiswa',
+                gasUrl: ApiConstants.gasMainUrl,
+              ),
+            );
+          },
+        ),
     );
   }
 

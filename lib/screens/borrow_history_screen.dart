@@ -12,28 +12,44 @@ class BorrowHistoryScreen extends StatefulWidget {
   State<BorrowHistoryScreen> createState() => _BorrowHistoryScreenState();
 }
 
-class _BorrowHistoryScreenState extends State<BorrowHistoryScreen> {
+class _BorrowHistoryScreenState extends State<BorrowHistoryScreen> with AutomaticKeepAliveClientMixin {
   static const String apiUrl = ApiConstants.gasMainUrl;
 
+  // CACHE STATIS BERDASARKAN NPM: Memastikan data tersimpan aman per akun
+  static final Map<String, List<dynamic>> _cachedHistoryByNpm = {};
+
   List<dynamic> _history = [];
-  bool _isLoading = true;
+  bool _isLoading = false;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _fetchHistory();
+      final npm = Provider.of<AuthService>(context, listen: false).currentNpm ?? '';
+      if (npm.isNotEmpty && _cachedHistoryByNpm.containsKey(npm) && _cachedHistoryByNpm[npm]!.isNotEmpty) {
+        setState(() {
+          _history = List.from(_cachedHistoryByNpm[npm]!);
+          _isLoading = false;
+        });
+      } else {
+        _fetchHistory();
+      }
     });
   }
 
-  Future<void> _fetchHistory() async {
+  Future<void> _fetchHistory({bool forceRefresh = false}) async {
     final npm = Provider.of<AuthService>(context, listen: false).currentNpm;
     if (npm == null || npm.isEmpty) {
       if (mounted) setState(() => _isLoading = false);
       return;
     }
 
-    setState(() => _isLoading = true);
+    if (_history.isEmpty || forceRefresh) {
+      setState(() => _isLoading = true);
+    }
 
     final client = http.Client();
     try {
@@ -44,26 +60,32 @@ class _BorrowHistoryScreenState extends State<BorrowHistoryScreen> {
           'action': 'get_user_history',
           'npm': npm,
         }),
-      ).timeout(const Duration(seconds: 15));
+      ).timeout(const Duration(seconds: 25));
 
       if (response.statusCode == 302 || response.statusCode == 301) {
         final loc = response.headers['location'];
         if (loc != null) {
-          response = await client.get(Uri.parse(loc));
+          response = await client.get(Uri.parse(loc)).timeout(const Duration(seconds: 20));
         }
       }
 
       if (response.statusCode == 200) {
         final res = jsonDecode(response.body);
         if (res['success'] == true && res['data'] != null) {
+          final fetchedData = res['data'] is List ? res['data'] : [];
+          _cachedHistoryByNpm[npm] = fetchedData;
+
           if (mounted) {
             setState(() {
-              _history = res['data'] is List ? res['data'] : [];
+              _history = fetchedData;
             });
           }
         }
       }
     } catch (_) {
+      if (_cachedHistoryByNpm.containsKey(npm) && _history.isEmpty) {
+        _history = List.from(_cachedHistoryByNpm[npm]!);
+      }
     } finally {
       client.close();
       if (mounted) setState(() => _isLoading = false);
@@ -72,6 +94,8 @@ class _BorrowHistoryScreenState extends State<BorrowHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -83,15 +107,15 @@ class _BorrowHistoryScreenState extends State<BorrowHistoryScreen> {
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Segarkan',
-            onPressed: _fetchHistory,
+            onPressed: () => _fetchHistory(forceRefresh: true),
           ),
         ],
       ),
-      body: _isLoading
+      body: _isLoading && _history.isEmpty
           ? const Center(child: CircularProgressIndicator(color: Color(0xFF0D47A1)))
           : RefreshIndicator(
               color: const Color(0xFF0D47A1),
-              onRefresh: _fetchHistory,
+              onRefresh: () => _fetchHistory(forceRefresh: true),
               child: _history.isEmpty
                   ? ListView(
                       physics: const AlwaysScrollableScrollPhysics(),

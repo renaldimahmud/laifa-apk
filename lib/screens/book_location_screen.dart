@@ -1,4 +1,4 @@
-﻿import '../constants/api_constants.dart';
+import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -10,18 +10,35 @@ class BookLocationScreen extends StatefulWidget {
   State<BookLocationScreen> createState() => _BookLocationScreenState();
 }
 
-class _BookLocationScreenState extends State<BookLocationScreen> {
+class _BookLocationScreenState extends State<BookLocationScreen>
+    with AutomaticKeepAliveClientMixin {
   static const String apiUrl = ApiConstants.gasMainUrl;
+
+  // CACHE STATIS: Data tetap tersimpan di memori meski user berpindah menu
+  static List<dynamic>? _cachedBooks;
 
   List<dynamic> _books = [];
   List<dynamic> _filtered = [];
-  bool _isLoading = true;
+  bool _isLoading = false;
   final TextEditingController _searchCtrl = TextEditingController();
+
+  // Memastikan state halaman tidak dihancurkan saat berpindah tab
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
     super.initState();
-    _fetchBooks();
+
+    // 1. Cek cache memori terlebih dahulu
+    if (_cachedBooks != null && _cachedBooks!.isNotEmpty) {
+      _books = List.from(_cachedBooks!);
+      _filtered = List.from(_cachedBooks!);
+      _isLoading = false;
+    } else {
+      // 2. Jika belum pernah diambil sama sekali, baru lakukan fetch ke GAS
+      _fetchBooks();
+    }
   }
 
   @override
@@ -30,34 +47,49 @@ class _BookLocationScreenState extends State<BookLocationScreen> {
     super.dispose();
   }
 
-  Future<void> _fetchBooks() async {
-    setState(() => _isLoading = true);
+  Future<void> _fetchBooks({bool forceRefresh = false}) async {
+    // Jika data sudah ada dan bukan dipaksa refresh, jangan tampilkan spinner layar penuh
+    if (_books.isEmpty || forceRefresh) {
+      setState(() => _isLoading = true);
+    }
+
     final client = http.Client();
     try {
       var response = await client.post(
         Uri.parse(apiUrl),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'action': 'get_physical_books'}),
-      ).timeout(const Duration(seconds: 15));
+      ).timeout(const Duration(seconds: 25)); // Perpanjang timeout untuk cold-start GAS
 
       if (response.statusCode == 302 || response.statusCode == 301) {
         final loc = response.headers['location'];
         if (loc != null) {
-          response = await client.get(Uri.parse(loc));
+          response = await client.get(Uri.parse(loc)).timeout(const Duration(seconds: 20));
         }
       }
 
       if (response.statusCode == 200) {
         final res = jsonDecode(response.body);
         if (res['success'] == true && res['data'] != null) {
-          _books = res['data'] is List ? res['data'] : [];
+          final fetchedData = res['data'] is List ? res['data'] : [];
+
+          // Simpan ke cache statis aplikasi
+          _cachedBooks = fetchedData;
+          _books = fetchedData;
           _filter(_searchCtrl.text);
         }
       }
-    } catch (_) {} finally {
+    } catch (e) {
+      debugPrint('Error fetch buku: $e');
+      // Jika fetch gagal tetapi cache lama masih ada, data lama tetap dipertahankan
+      if (_cachedBooks != null && _cachedBooks!.isNotEmpty && _books.isEmpty) {
+        _books = List.from(_cachedBooks!);
+        _filter(_searchCtrl.text);
+      }
+    } finally {
       client.close();
+      if (mounted) setState(() => _isLoading = false);
     }
-    if (mounted) setState(() => _isLoading = false);
   }
 
   void _filter(String query) {
@@ -78,6 +110,8 @@ class _BookLocationScreenState extends State<BookLocationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // Wajib dipanggil untuk AutomaticKeepAliveClientMixin
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -92,7 +126,7 @@ class _BookLocationScreenState extends State<BookLocationScreen> {
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Segarkan',
-            onPressed: _fetchBooks,
+            onPressed: () => _fetchBooks(forceRefresh: true),
           ),
         ],
       ),
@@ -181,13 +215,13 @@ class _BookLocationScreenState extends State<BookLocationScreen> {
             ),
           ),
           Expanded(
-            child: _isLoading
+            child: _isLoading && _books.isEmpty
                 ? const Center(
                     child: CircularProgressIndicator(color: Color(0xFF0D47A1)),
                   )
                 : RefreshIndicator(
                     color: const Color(0xFF0D47A1),
-                    onRefresh: _fetchBooks,
+                    onRefresh: () => _fetchBooks(forceRefresh: true),
                     child: _filtered.isEmpty
                         ? ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
