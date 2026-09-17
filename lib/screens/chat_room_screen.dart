@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -34,6 +35,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final ScrollController _scrollController = ScrollController();
   late final String _roomId;
   bool _isUploading = false;
+  bool _isGettingLocation = false;
+  bool _isLocationLocked = false; // Kunci tombol 5 detik
 
   @override
   void initState() {
@@ -68,7 +71,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _pickAndSendImage() async {
-    if (_isUploading) return;
+    if (_isUploading || _isGettingLocation || _isLocationLocked) return;
 
     final picker = ImagePicker();
     final picked = await picker.pickImage(
@@ -101,6 +104,79 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       }
     } finally {
       if (mounted) setState(() => _isUploading = false);
+    }
+  }
+
+  Future<void> _handleShareLocation() async {
+    // 1. Kunci seketika: abaikan jika tombol sedang terkunci
+    if (_isLocationLocked || _isGettingLocation || _isUploading) return;
+    _isLocationLocked = true;
+    setState(() => _isGettingLocation = true);
+
+    try {
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Layanan GPS nonaktif. Silakan aktifkan GPS terlebih dahulu.')),
+          );
+        }
+        return;
+      }
+
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Izin akses lokasi ditolak.')),
+            );
+          }
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Izin lokasi ditolak permanen. Aktifkan lewat Pengaturan Aplikasi.')),
+          );
+        }
+        return;
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+
+      await ChatService.sendLocationMessage(
+        roomId: _roomId,
+        senderNpm: widget.myNpm,
+        senderName: widget.myName,
+        receiverNpm: widget.targetNpm,
+        receiverName: widget.targetName,
+        latitude: position.latitude,
+        longitude: position.longitude,
+      );
+
+      _scrollToBottom();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal mengambil lokasi: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGettingLocation = false);
+      // Biarkan tombol terkunci selama 5 detik setelah proses selesai
+      Future.delayed(const Duration(seconds: 5), () {
+        _isLocationLocked = false;
+        if (mounted) setState(() {});
+      });
     }
   }
 
@@ -159,42 +235,46 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ),
       builder: (ctx) {
         final canModify = isMe && msg.canModify;
-        return SafeArea(
-          child: Wrap(
-            children: [
-              if (msg.content != null && msg.attachmentType != 'image')
-                ListTile(
-                  leading: const Icon(Icons.copy),
-                  title: const Text('Salin Teks'),
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: msg.content ?? ''));
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Pesan disalin'), duration: Duration(seconds: 1)),
-                    );
-                  },
-                ),
-              if (canModify && msg.attachmentType != 'image')
-                ListTile(
-                  leading: const Icon(Icons.edit, color: Colors.blue),
-                  title: const Text('Edit Pesan'),
-                  subtitle: const Text('Tersedia hingga 10 menit sejak dikirim'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _showEditDialog(msg);
-                  },
-                ),
-              if (canModify)
-                ListTile(
-                  leading: const Icon(Icons.delete_outline, color: Colors.red),
-                  title: const Text('Tarik Pesan (Unsend)', style: TextStyle(color: Colors.red)),
-                  subtitle: const Text('Hapus pesan untuk semua orang'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _confirmUnsend(msg);
-                  },
-                ),
-            ],
+        return Material(
+          color: Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+          child: SafeArea(
+            child: Wrap(
+              children: [
+                if (msg.content != null && msg.attachmentType != 'image')
+                  ListTile(
+                    leading: const Icon(Icons.copy),
+                    title: const Text('Salin Koordinat / Teks'),
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: msg.content ?? ''));
+                      Navigator.pop(ctx);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Teks disalin'), duration: Duration(seconds: 1)),
+                      );
+                    },
+                  ),
+                if (canModify && msg.attachmentType != 'image' && msg.attachmentType != 'location')
+                  ListTile(
+                    leading: const Icon(Icons.edit, color: Colors.blue),
+                    title: const Text('Edit Pesan'),
+                    subtitle: const Text('Tersedia hingga 10 menit sejak dikirim'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _showEditDialog(msg);
+                    },
+                  ),
+                if (canModify)
+                  ListTile(
+                    leading: const Icon(Icons.delete_outline, color: Colors.red),
+                    title: const Text('Tarik Lokasi / Pesan (Unsend)', style: TextStyle(color: Colors.red)),
+                    subtitle: const Text('Hapus pesan untuk semua orang'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _confirmUnsend(msg);
+                    },
+                  ),
+              ],
+            ),
           ),
         );
       },
@@ -286,7 +366,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ),
       body: Column(
         children: [
-          if (_isUploading) const LinearProgressIndicator(minHeight: 3),
+          if (_isUploading || _isGettingLocation)
+            LinearProgressIndicator(
+              minHeight: 3,
+              backgroundColor: Colors.grey.shade200,
+              color: _isGettingLocation ? Colors.redAccent : Colors.blue,
+            ),
           Expanded(
             child: StreamBuilder<List<ChatMessage>>(
               stream: ChatService.getMessagesStream(_roomId),
@@ -294,24 +379,41 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                final msgs = snapshot.data!;
+
+                final msgs = List<ChatMessage>.from(snapshot.data!)
+                  ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
                 WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
 
-                if (msgs.isEmpty) {
-                  return Center(
-                    child: Text('Mulai obrolan dengan ${widget.targetName}', style: const TextStyle(color: Colors.grey)),
-                  );
+                ChatMessage? pinnedLocation;
+                for (int i = msgs.length - 1; i >= 0; i--) {
+                  if (!msgs[i].isDeleted && msgs[i].attachmentType == 'location') {
+                    pinnedLocation = msgs[i];
+                    break;
+                  }
                 }
 
-                return ListView.builder(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  itemCount: msgs.length,
-                  itemBuilder: (context, i) {
-                    final msg = msgs[i];
-                    final isMe = msg.senderNpm == widget.myNpm;
-                    return _buildChatBubble(msg, isMe);
-                  },
+                return Column(
+                  children: [
+                    if (pinnedLocation != null)
+                      _buildPinnedLocationBanner(pinnedLocation),
+                    Expanded(
+                      child: msgs.isEmpty
+                          ? Center(
+                              child: Text('Mulai obrolan dengan ${widget.targetName}', style: const TextStyle(color: Colors.grey)),
+                            )
+                          : ListView.builder(
+                              controller: _scrollController,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              itemCount: msgs.length,
+                              itemBuilder: (context, i) {
+                                final msg = msgs[i];
+                                final isMe = msg.senderNpm == widget.myNpm;
+                                return _buildChatBubble(msg, isMe);
+                              },
+                            ),
+                    ),
+                  ],
                 );
               },
             ),
@@ -322,8 +424,135 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  Widget _buildPinnedLocationBanner(ChatMessage msg) {
+    final isMe = msg.senderNpm == widget.myNpm;
+    final senderLabel = isMe ? 'Anda' : msg.senderName;
+    final url = msg.attachmentUrl ?? '';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(15),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+        border: Border(
+          bottom: BorderSide(color: Colors.grey.shade200),
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () async {
+            if (url.isNotEmpty) {
+              final uri = Uri.parse(url);
+              if (await canLaunchUrl(uri)) {
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+              }
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFDE8E8),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.location_on_rounded, size: 18, color: Color(0xFFEA4335)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.push_pin, size: 11, color: Colors.black45),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Lokasi Tersemat ($senderLabel)',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF202124),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Ketuk untuk membuka rute di Google Maps',
+                        style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0D47A1),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.directions, size: 13, color: Colors.white),
+                      SizedBox(width: 4),
+                      Text(
+                        'Rute',
+                        style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildChatBubble(ChatMessage msg, bool isMe) {
     final isDeleted = msg.isDeleted;
+    final localTime = msg.createdAt.toLocal();
+    final timeStr = '${localTime.hour.toString().padLeft(2, '0')}:${localTime.minute.toString().padLeft(2, '0')}';
+
+    if (!isDeleted && msg.attachmentType == 'location') {
+      return Align(
+        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          child: GestureDetector(
+            onLongPress: () => _showMessageOptions(msg, isMe),
+            child: Column(
+              crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              children: [
+                _buildLocationCard(msg, isMe),
+                const SizedBox(height: 3),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    timeStr,
+                    style: const TextStyle(fontSize: 10, color: Colors.grey),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
@@ -331,7 +560,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         onLongPress: () => _showMessageOptions(msg, isMe),
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 4),
-          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
+          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: isDeleted
@@ -430,7 +659,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ),
                   ],
                   Text(
-                    '${msg.createdAt.hour.toString().padLeft(2, '0')}:${msg.createdAt.minute.toString().padLeft(2, '0')}',
+                    timeStr,
                     style: TextStyle(fontSize: 10, color: isMe ? Colors.white60 : Colors.black45),
                   ),
                 ],
@@ -442,7 +671,159 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  Widget _buildLocationCard(ChatMessage msg, bool isMe) {
+    final url = msg.attachmentUrl ?? '';
+    final coords = msg.content ?? '';
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        width: 250,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.grey.shade300, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withAlpha(18),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () async {
+              if (url.isNotEmpty) {
+                final uri = Uri.parse(url);
+                if (await canLaunchUrl(uri)) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                }
+              }
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: 110,
+                  width: double.infinity,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      const CustomPaint(
+                        size: Size(250, 110),
+                        painter: _MapTilePainter(),
+                      ),
+                      Positioned(
+                        bottom: 30,
+                        child: Container(
+                          width: 14,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: Colors.black.withAlpha(50),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                      const Positioned(
+                        bottom: 32,
+                        child: Icon(
+                          Icons.location_on_rounded,
+                          color: Color(0xFFEA4335),
+                          size: 38,
+                        ),
+                      ),
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withAlpha(235),
+                            borderRadius: BorderRadius.circular(6),
+                            boxShadow: [
+                              BoxShadow(color: Colors.black.withAlpha(25), blurRadius: 3),
+                            ],
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.map_outlined, size: 11, color: Color(0xFF1A73E8)),
+                              SizedBox(width: 4),
+                              Text(
+                                'Google Maps',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF3C4043),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Lokasi Terkini',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF202124),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        coords.isNotEmpty ? coords : 'Koordinat GPS',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade600,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: Colors.grey.shade200),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Petunjuk Arah',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF1A73E8),
+                        ),
+                      ),
+                      Icon(
+                        Icons.directions_outlined,
+                        size: 16,
+                        color: Color(0xFF1A73E8),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildInputBar() {
+    final isLocked = _isUploading || _isGettingLocation || _isLocationLocked;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       color: Theme.of(context).cardColor,
@@ -452,9 +833,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             IconButton(
               icon: Icon(
                 Icons.photo,
-                color: _isUploading ? Colors.grey : Colors.blue,
+                color: isLocked ? Colors.grey : Colors.blue,
               ),
-              onPressed: _isUploading ? null : _pickAndSendImage,
+              tooltip: 'Kirim Gambar',
+              onPressed: isLocked ? null : _pickAndSendImage,
+            ),
+            IconButton(
+              icon: Icon(
+                Icons.location_on,
+                color: isLocked ? Colors.grey : Colors.redAccent,
+              ),
+              tooltip: 'Bagikan Lokasi',
+              onPressed: isLocked ? null : _handleShareLocation,
             ),
             Expanded(
               child: TextField(
@@ -477,6 +867,55 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ),
     );
   }
+}
+
+class _MapTilePainter extends CustomPainter {
+  const _MapTilePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bgPaint = Paint()..color = const Color(0xFFE8ECE9);
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), bgPaint);
+
+    final parkPaint = Paint()..color = const Color(0xFFD7EBD8);
+    final parkPath = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width * 0.4, 0)
+      ..lineTo(size.width * 0.22, size.height * 0.5)
+      ..lineTo(0, size.height * 0.35)
+      ..close();
+    canvas.drawPath(parkPath, parkPaint);
+
+    final roadPaint = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 6
+      ..style = PaintingStyle.stroke;
+    canvas.drawLine(Offset(0, size.height * 0.75), Offset(size.width, size.height * 0.55), roadPaint);
+    canvas.drawLine(Offset(size.width * 0.25, 0), Offset(size.width * 0.45, size.height), roadPaint);
+    canvas.drawLine(Offset(size.width * 0.8, 0), Offset(size.width * 0.65, size.height), roadPaint);
+
+    final highwayBorder = Paint()
+      ..color = const Color(0xFFF0D6A3)
+      ..strokeWidth = 10
+      ..style = PaintingStyle.stroke;
+    final highway = Paint()
+      ..color = const Color(0xFFFDE293)
+      ..strokeWidth = 7
+      ..style = PaintingStyle.stroke;
+
+    final mainRoadPath = Path()
+      ..moveTo(0, size.height * 0.25)
+      ..cubicTo(
+        size.width * 0.35, size.height * 0.35,
+        size.width * 0.65, size.height * 0.8,
+        size.width, size.height * 0.85,
+      );
+    canvas.drawPath(mainRoadPath, highwayBorder);
+    canvas.drawPath(mainRoadPath, highway);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class FullScreenImageViewer extends StatefulWidget {

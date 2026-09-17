@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
-import '../constants/api_constants.dart';
 import '../services/call_service.dart';
 
 class VoiceCallScreen extends StatefulWidget {
@@ -26,11 +26,12 @@ class VoiceCallScreen extends StatefulWidget {
 }
 
 class _VoiceCallScreenState extends State<VoiceCallScreen> {
-  static const int _maxCallDurationSeconds = 300; // Batas maksimal 5 menit (300 detik)
+  static const int _maxCallDurationSeconds = 300; // Maksimal 5 menit
 
   RtcEngine? _engine;
+  AudioPlayer? _ringPlayer;
+  bool _isSpeakerOn = false; // Bawaan: earpiece telinga atas
   bool _isMuted = false;
-  bool _isSpeakerOn = true;
   String _statusText = 'Menghubungkan...';
 
   Timer? _durationTimer;
@@ -41,8 +42,59 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   void initState() {
     super.initState();
     _statusText = widget.isCaller ? 'Memanggil...' : 'Menghubungkan...';
+
+    if (widget.isCaller) {
+      _startDialingTone(_isSpeakerOn);
+    }
+
     _initAgora();
     _listenSessionChanges();
+  }
+
+  AudioContext _getAudioContext(bool speakerOn) {
+    return AudioContext(
+      android: AudioContextAndroid(
+        isSpeakerphoneOn: speakerOn,
+        stayAwake: true,
+        contentType: AndroidContentType.speech,
+        usageType: AndroidUsageType.voiceCommunication,
+        audioMode: AndroidAudioMode.inCommunication,
+        audioFocus: AndroidAudioFocus.gainTransient,
+      ),
+      iOS: AudioContextIOS(
+        category: AVAudioSessionCategory.playAndRecord,
+        options: {
+          AVAudioSessionOptions.allowBluetooth,
+          if (speakerOn) AVAudioSessionOptions.defaultToSpeaker,
+        },
+      ),
+    );
+  }
+
+  Future<void> _startDialingTone(bool speakerOn) async {
+    try {
+      final context = _getAudioContext(speakerOn);
+      await AudioPlayer.global.setAudioContext(context);
+
+      _ringPlayer = AudioPlayer();
+      await _ringPlayer?.setAudioContext(context);
+      await _ringPlayer?.setReleaseMode(ReleaseMode.loop);
+      await _ringPlayer?.play(AssetSource('audio/dialing_tone1.mp3'));
+    } catch (e) {
+      debugPrint('Error memutar nada sambung: $e');
+    }
+  }
+
+  Future<void> _stopDialingTone() async {
+    try {
+      if (_ringPlayer != null) {
+        await _ringPlayer?.stop();
+        await _ringPlayer?.dispose();
+        _ringPlayer = null;
+      }
+    } catch (e) {
+      debugPrint('Error menghentikan nada sambung: $e');
+    }
   }
 
   Future<void> _initAgora() async {
@@ -52,35 +104,35 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Izin mikrofon diperlukan untuk panggilan suara.')),
         );
-        Navigator.pop(context);
       }
+      _endCall();
       return;
     }
 
     try {
       _engine = createAgoraRtcEngine();
-      await _engine!.initialize(
-        const RtcEngineContext(
-          appId: ApiConstants.agoraAppId,
-          channelProfile: ChannelProfileType.channelProfileCommunication,
-        ),
-      );
+      await _engine!.initialize(const RtcEngineContext(
+        appId: 'a718d7b0033c46e09e535ec8cff76b05',
+        channelProfile: ChannelProfileType.channelProfileCommunication,
+      ));
 
       _engine!.registerEventHandler(
         RtcEngineEventHandler(
           onJoinChannelSuccess: (RtcConnection connection, int elapsed) {
-            debugPrint('Berhasil masuk channel: ${connection.channelId}');
-            if (mounted) {
+            debugPrint('Bergabung ke saluran Agora: ${connection.channelId}');
+            // Sinkronkan rute speaker saat bergabung
+            _engine?.setEnableSpeakerphone(_isSpeakerOn);
+
+            if (!widget.isCaller && mounted) {
               setState(() {
-                if (!widget.isCaller) {
-                  _statusText = 'Terhubung';
-                  _startDurationTimer();
-                }
+                _statusText = 'Terhubung';
+                _startDurationTimer();
               });
             }
           },
           onUserJoined: (RtcConnection connection, int remoteUid, int elapsed) {
             debugPrint('Lawan bicara terhubung: $remoteUid');
+            _stopDialingTone();
             if (mounted) {
               setState(() {
                 _statusText = 'Terhubung';
@@ -90,13 +142,19 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
           },
           onUserOffline: (RtcConnection connection, int remoteUid, UserOfflineReasonType reason) {
             debugPrint('Lawan bicara menutup panggilan.');
+            _stopDialingTone();
             _endCall();
           },
         ),
       );
 
       await _engine!.enableAudio();
-      await _engine!.setEnableSpeakerphone(_isSpeakerOn);
+      
+      try {
+        await _engine!.setDefaultAudioRouteToSpeakerphone(_isSpeakerOn);
+      } catch (e) {
+        debugPrint('Agora default audio route error: $e');
+      }
 
       await _engine!.joinChannel(
         token: '',
@@ -104,11 +162,11 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
         uid: 0,
         options: const ChannelMediaOptions(
           clientRoleType: ClientRoleType.clientRoleBroadcaster,
-          channelProfile: ChannelProfileType.channelProfileCommunication,
+          autoSubscribeAudio: true,
         ),
       );
     } catch (e) {
-      debugPrint('Error init Agora: $e');
+      debugPrint('Agora init error: $e');
     }
   }
 
@@ -117,66 +175,48 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
       if (session == null) return;
 
       if (session.status == 'rejected' || session.status == 'ended') {
+        _stopDialingTone();
         _cleanupAndPop();
       } else if (session.status == 'accepted' && widget.isCaller && _statusText != 'Terhubung') {
-        setState(() {
-          _statusText = 'Terhubung';
-          _startDurationTimer();
-        });
+        _stopDialingTone();
+        if (mounted) {
+          setState(() {
+            _statusText = 'Terhubung';
+            _startDurationTimer();
+          });
+        }
       }
     });
   }
 
   void _startDurationTimer() {
-    if (_durationTimer != null) return;
+    _durationTimer?.cancel();
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
-
-      setState(() => _callSeconds++);
-
-      // Peringatan sisa 30 detik
-      if (_callSeconds == 270) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: Colors.orange,
-            content: Text('Panggilan akan berakhir dalam 30 detik (batas 5 menit)'),
-            duration: Duration(seconds: 4),
-          ),
-        );
-      }
-
-      // Otomatis putus di menit ke-5 (300 detik)
-      if (_callSeconds >= _maxCallDurationSeconds) {
-        _durationTimer?.cancel();
-        _endCall(dueToTimeout: true);
-      }
+      setState(() {
+        _callSeconds++;
+        if (_callSeconds >= _maxCallDurationSeconds) {
+          _durationTimer?.cancel();
+          _endCall(dueToTimeout: true);
+        }
+      });
     });
   }
 
   String _formatDuration(int seconds) {
     final m = (seconds ~/ 60).toString().padLeft(2, '0');
     final s = (seconds % 60).toString().padLeft(2, '0');
-    return '$m:$s / 05:00';
-  }
-
-  void _toggleMute() {
-    setState(() => _isMuted = !_isMuted);
-    _engine?.muteLocalAudioStream(_isMuted);
-  }
-
-  void _toggleSpeaker() {
-    setState(() => _isSpeakerOn = !_isSpeakerOn);
-    _engine?.setEnableSpeakerphone(_isSpeakerOn);
+    return '$m:$s';
   }
 
   Future<void> _endCall({bool dueToTimeout = false}) async {
+    await _stopDialingTone();
     await CallService.updateStatus(widget.callId, 'ended');
     if (dueToTimeout && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          backgroundColor: Colors.redAccent,
-          content: Text('Batas waktu panggilan 5 menit telah berakhir.'),
-          duration: Duration(seconds: 3),
+          content: Text('Panggilan selesai (batas maksimal 5 menit tercapai)'),
+          backgroundColor: Colors.orange,
         ),
       );
     }
@@ -184,15 +224,52 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
   }
 
   void _cleanupAndPop() {
+    _stopDialingTone();
     _durationTimer?.cancel();
     _sessionSubscription?.cancel();
     _engine?.leaveChannel();
     _engine?.release();
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _toggleMute() async {
+    final next = !_isMuted;
+    await _engine?.muteLocalAudioStream(next);
+    setState(() => _isMuted = next);
+  }
+
+  Future<void> _toggleSpeaker() async {
+    final next = !_isSpeakerOn;
+
+    // 1. Ubah status state UI seketika
+    setState(() => _isSpeakerOn = next);
+
+    // 2. Jika nada sambung sedang berdering, restart pemutar dengan rute baru seketika
+    if (_ringPlayer != null) {
+      try {
+        await _ringPlayer?.stop();
+        final context = _getAudioContext(next);
+        await AudioPlayer.global.setAudioContext(context);
+        await _ringPlayer?.setAudioContext(context);
+        await _ringPlayer?.play(AssetSource('audio/dialing_tone1.mp3'));
+      } catch (e) {
+        debugPrint('Gagal alihkan nada dering: $e');
+      }
+    }
+
+    // 3. Sinkronkan ke Agora RTC
+    try {
+      await _engine?.setEnableSpeakerphone(next);
+    } catch (e) {
+      debugPrint('Agora speaker switch note: $e');
+    }
   }
 
   @override
   void dispose() {
+    _stopDialingTone();
     _durationTimer?.cancel();
     _sessionSubscription?.cancel();
     _engine?.leaveChannel();
@@ -206,96 +283,86 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
+      onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
           _endCall();
         }
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF0F172A),
+        backgroundColor: const Color(0xFF101D25),
         body: SafeArea(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 40),
-                child: Column(
-                  children: [
-                    const CircleAvatar(
-                      radius: 54,
-                      backgroundColor: Color(0xFF1E293B),
-                      child: Icon(Icons.person, size: 64, color: Colors.white70),
+              const SizedBox(height: 20),
+              Column(
+                children: [
+                  CircleAvatar(
+                    radius: 54,
+                    backgroundColor: const Color(0xFF0D47A1),
+                    child: Text(
+                      widget.targetName.isNotEmpty ? widget.targetName[0].toUpperCase() : '?',
+                      style: const TextStyle(fontSize: 44, color: Colors.white, fontWeight: FontWeight.bold),
                     ),
-                    const SizedBox(height: 20),
-                    Text(
-                      widget.targetName,
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    widget.targetName,
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'NPM: ${widget.targetNpm}',
+                    style: const TextStyle(fontSize: 13, color: Colors.white54),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    _statusText == 'Terhubung' ? _formatDuration(_callSeconds) : _statusText,
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: _statusText != 'Terhubung'
+                          ? Colors.orangeAccent
+                          : (isNearEnd ? Colors.redAccent : Colors.greenAccent),
+                      fontWeight: FontWeight.w600,
                     ),
+                  ),
+                  if (_statusText == 'Terhubung') ...[
                     const SizedBox(height: 6),
                     Text(
-                      'Pustakawan (NPM: ${widget.targetNpm})',
-                      style: const TextStyle(fontSize: 13, color: Colors.white54),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _statusText == 'Terhubung' ? _formatDuration(_callSeconds) : _statusText,
+                      isNearEnd ? 'Sisa waktu kurang dari 30 detik' : 'Maksimal 5 menit per sesi',
                       style: TextStyle(
-                        fontSize: 16,
-                        color: _statusText != 'Terhubung'
-                            ? Colors.orangeAccent
-                            : (isNearEnd ? Colors.redAccent : Colors.greenAccent),
-                        fontWeight: FontWeight.w600,
+                        fontSize: 11,
+                        color: isNearEnd ? Colors.redAccent : Colors.white38,
+                        fontStyle: FontStyle.italic,
                       ),
                     ),
-                    if (_statusText == 'Terhubung') ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        isNearEnd ? 'Sisa waktu kurang dari 30 detik' : 'Maksimal 5 menit per sesi',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: isNearEnd ? Colors.redAccent : Colors.white38,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      ),
-                    ],
                   ],
-                ),
+                ],
               ),
               Padding(
-                padding: const EdgeInsets.only(bottom: 48),
+                padding: const EdgeInsets.only(bottom: 40),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     IconButton(
                       iconSize: 32,
-                      style: IconButton.styleFrom(
-                        backgroundColor: _isMuted ? Colors.white : Colors.white24,
-                        padding: const EdgeInsets.all(16),
-                      ),
                       icon: Icon(
                         _isMuted ? Icons.mic_off : Icons.mic,
-                        color: _isMuted ? Colors.black : Colors.white,
+                        color: _isMuted ? Colors.redAccent : Colors.white,
                       ),
                       onPressed: _toggleMute,
                     ),
-                    IconButton(
-                      iconSize: 36,
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.redAccent,
-                        padding: const EdgeInsets.all(18),
-                      ),
-                      icon: const Icon(Icons.call_end, color: Colors.white),
+                    FloatingActionButton(
+                      backgroundColor: Colors.red,
+                      elevation: 4,
                       onPressed: () => _endCall(),
+                      child: const Icon(Icons.call_end, color: Colors.white, size: 30),
                     ),
                     IconButton(
                       iconSize: 32,
-                      style: IconButton.styleFrom(
-                        backgroundColor: _isSpeakerOn ? Colors.white : Colors.white24,
-                        padding: const EdgeInsets.all(16),
-                      ),
                       icon: Icon(
-                        _isSpeakerOn ? Icons.volume_up : Icons.volume_down,
-                        color: _isSpeakerOn ? Colors.black : Colors.white,
+                        _isSpeakerOn ? Icons.volume_up : Icons.volume_off,
+                        color: _isSpeakerOn ? Colors.greenAccent : Colors.white,
                       ),
                       onPressed: _toggleSpeaker,
                     ),

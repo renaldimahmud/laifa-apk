@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -207,5 +207,41 @@ class ChatService {
     } finally {
       client.close();
     }
+  }
+
+  static int _lastLocationSendEpoch = 0;
+
+  static Future<void> sendLocationMessage({
+    required String roomId,
+    required String senderNpm,
+    required String senderName,
+    required String receiverNpm,
+    required String receiverName,
+    required double latitude,
+    required double longitude,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    
+    // KUNCI MUTLAK: Tolak eksekusi kedua jika jedanya kurang dari 5 detik
+    if (now - _lastLocationSendEpoch < 5000) {
+      debugPrint('⛔ [ChatService] INSERT DIBATALKAN: Terjadi panggilan ganda dalam 5 detik');
+      return;
+    }
+    _lastLocationSendEpoch = now;
+
+    final mapsUrl = 'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude';
+    final localTimeIso = DateTime.now().toIso8601String();
+
+    await _client.from('direct_messages').insert({
+      'room_id': roomId,
+      'sender_npm': senderNpm,
+      'sender_name': senderName,
+      'receiver_npm': receiverNpm,
+      'receiver_name': receiverName,
+      'content': '$latitude,$longitude',
+      'attachment_type': 'location',
+      'attachment_url': mapsUrl,
+      'created_at': localTimeIso,
+    });
   }
 }

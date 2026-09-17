@@ -14,6 +14,21 @@ plugins {
 }
 
 android {
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+        jniLibs {
+            // Hapus modul video, AI denoiser video, dan ekstensi Agora yang tidak dipakai di voice call
+            excludes += "**/libagora_segmentation_extension.so"
+            excludes += "**/libagora_video_av1_decoder.so"
+            excludes += "**/libagora_content_inspect_extension.so"
+            excludes += "**/libagora_face_detection_extension.so"
+            excludes += "**/libagora_lip_sync_extension.so"
+            excludes += "**/libagora_video_quality_analyzer.so"
+            excludes += "**/libagora_screen_capture_extension.so"
+        }
+    }
     namespace = "com.example.perpus_stielm"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -40,10 +55,14 @@ android {
     }
 
     buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+                release {
             signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 }
@@ -60,6 +79,8 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
+
+
 
 
 

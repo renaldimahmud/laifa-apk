@@ -1,20 +1,24 @@
--keep class com.dexterous.flutterlocalnotifications.** { *; }
--dontwarn com.dexterous.flutterlocalnotifications.**
--keep class io.flutter.embedding.** { *; }
-
-# Flutter Play Store Deferred Components missing classes rules
+# Flutter Play Store Split / Deferred Components (abaikan peringatan class opsional)
 -dontwarn com.google.android.play.core.**
 -dontwarn io.flutter.embedding.engine.deferredcomponents.**
--keep class com.google.android.play.core.** { *; }
 
-# Keep Notification Services
--keep class com.dexterous.flutterlocalnotifications.** { *; }
--keep class io.flutter.plugins.firebase.** { *; }
--keep class * extends io.flutter.plugin.common.PluginRegistry$PluginRegistrantCallback { *; }
--keep class * extends android.app.Service { *; }
+# Agora RTC rules
+-keep class io.agora.** { *; }
+-dontwarn io.agora.**
 
-# Keep local notification receivers & scheduled alarms
--keep class com.dexterous.flutterlocalnotifications.** { *; }
--keep class com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver { *; }
--keep class com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver { *; }
--dontwarn com.dexterous.flutterlocalnotifications.**
+# Supabase & Flutter rules
+-keep class io.flutter.app.** { *; }
+-keep class io.flutter.plugin.** { *; }
+-keep class io.flutter.util.** { *; }
+-keep class io.flutter.view.** { *; }
+-keep class io.flutter.** { *; }
+-keep class io.flutter.plugins.** { *; }
+
+# Firebase & Google rules
+-keep class com.google.firebase.** { *; }
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
+
+# Mobile Scanner & Camera
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
