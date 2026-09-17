@@ -14,6 +14,8 @@ class ChatMessage {
   final String? content;
   final String? attachmentUrl;
   final String? attachmentType;
+  final bool isEdited;
+  final bool isDeleted;
   final DateTime createdAt;
 
   ChatMessage({
@@ -26,6 +28,8 @@ class ChatMessage {
     this.content,
     this.attachmentUrl,
     this.attachmentType,
+    this.isEdited = false,
+    this.isDeleted = false,
     required this.createdAt,
   });
 
@@ -40,8 +44,15 @@ class ChatMessage {
       content: map['content'],
       attachmentUrl: map['attachment_url'],
       attachmentType: map['attachment_type'],
+      isEdited: map['is_edited'] == true,
+      isDeleted: map['is_deleted'] == true,
       createdAt: DateTime.tryParse(map['created_at'] ?? '') ?? DateTime.now(),
     );
+  }
+
+  bool get canModify {
+    final diff = DateTime.now().difference(createdAt.toLocal());
+    return diff.inMinutes < 10;
   }
 }
 
@@ -112,7 +123,27 @@ class ChatService {
     });
   }
 
-  // Upload ke Google Drive via GAS, lalu catat URL Drive-nya ke Supabase
+  static Future<void> editMessage({
+    required String messageId,
+    required String newContent,
+  }) async {
+    await _client.from('direct_messages').update({
+      'content': newContent,
+      'is_edited': true,
+    }).eq('id', messageId);
+  }
+
+  static Future<void> unsendMessage({
+    required String messageId,
+  }) async {
+    await _client.from('direct_messages').update({
+      'content': 'Pesan ini telah ditarik',
+      'attachment_url': null,
+      'attachment_type': null,
+      'is_deleted': true,
+    }).eq('id', messageId);
+  }
+
   static Future<void> sendDriveFileMessage({
     required String gasUrl,
     required File file,
@@ -127,54 +158,54 @@ class ChatService {
     final bytes = await file.readAsBytes();
     final base64File = base64Encode(bytes);
 
-    var response = await http.post(
-      Uri.parse(gasUrl),
-      body: jsonEncode({
-        'action': 'upload_chat_attachment',
-        'file_data': base64File,
-        'file_name': fileName,
-        'mime_type': isImage ? 'image/jpeg' : 'application/octet-stream',
-        'sender_npm': senderNpm,
-        'room_id': roomId,
-      }),
-    );
+    // Gunakan request dengan followRedirects otomatis agar hanya 1 kali eksekusi
+    final client = http.Client();
+    try {
+      final request = http.Request('POST', Uri.parse(gasUrl))
+        ..followRedirects = true
+        ..maxRedirects = 5
+        ..body = jsonEncode({
+          'action': 'upload_chat_attachment',
+          'file_data': base64File,
+          'file_name': fileName,
+          'mime_type': isImage ? 'image/jpeg' : 'application/octet-stream',
+          'sender_npm': senderNpm,
+          'room_id': roomId,
+        });
 
-    // Antisipasi 302/301 HTTP Redirect dari GAS
-    if (response.statusCode == 302 || response.statusCode == 301) {
-      final location = response.headers['location'];
-      if (location != null) {
-        response = await http.get(Uri.parse(location));
+      final streamedResponse = await client.send(request);
+      final responseBody = await streamedResponse.stream.bytesToString();
+
+      final respJson = jsonDecode(responseBody);
+      if (respJson['success'] != true) {
+        throw Exception(respJson['message'] ?? 'Gagal upload file ke Google Drive');
       }
-    }
 
-    final respJson = jsonDecode(response.body);
-    if (respJson['success'] != true) {
-      throw Exception(respJson['message'] ?? 'Gagal upload file ke Google Drive');
-    }
+      String? fileUrl;
+      if (respJson['data'] is Map && respJson['data']['file_url'] != null) {
+        fileUrl = respJson['data']['file_url'];
+      } else if (respJson['file_url'] != null) {
+        fileUrl = respJson['file_url'];
+      }
 
-    // Ambil URL dari respJson['data']['file_url'] atau respJson['file_url']
-    String? fileUrl;
-    if (respJson['data'] is Map && respJson['data']['file_url'] != null) {
-      fileUrl = respJson['data']['file_url'];
-    } else if (respJson['file_url'] != null) {
-      fileUrl = respJson['file_url'];
-    }
+      if (fileUrl == null) {
+        throw Exception('Tautan file dari Google Drive tidak ditemukan.');
+      }
 
-    if (fileUrl == null) {
-      throw Exception('Tautan file dari Google Drive tidak ditemukan.');
+      // Simpan ke Supabase HANYA 1 KALI
+      await _client.from('direct_messages').insert({
+        'room_id': roomId,
+        'sender_npm': senderNpm,
+        'sender_name': senderName,
+        'receiver_npm': receiverNpm,
+        'receiver_name': receiverName,
+        'attachment_url': fileUrl,
+        'attachment_type': isImage ? 'image' : 'file',
+        'content': isImage ? 'Mengirim gambar' : fileName,
+        'created_at': DateTime.now().toIso8601String(),
+      });
+    } finally {
+      client.close();
     }
-
-    // Simpan riwayat chat ke Supabase
-    await _client.from('direct_messages').insert({
-      'room_id': roomId,
-      'sender_npm': senderNpm,
-      'sender_name': senderName,
-      'receiver_npm': receiverNpm,
-      'receiver_name': receiverName,
-      'attachment_url': fileUrl,
-      'attachment_type': isImage ? 'image' : 'file',
-      'content': isImage ? 'Mengirim gambar' : fileName,
-      'created_at': DateTime.now().toIso8601String(),
-    });
   }
 }

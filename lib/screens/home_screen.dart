@@ -1,3 +1,6 @@
+import 'dart:async';
+import '../services/call_service.dart';
+import 'voice_call_screen.dart';
 import 'chat_contacts_sheet.dart';
 import '../constants/api_constants.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -41,6 +44,8 @@ class _HomeScreenState extends State<HomeScreen> {
   String _selectedCategory = 'Semua';
   String _selectedSort = 'Judul (A-Z)';
   bool _showFilterPanel = false;
+  StreamSubscription<List<CallSession>>? _incomingCallSub;
+  bool _isCallDialogShowing = false;
 
   @override
   void initState() {
@@ -49,10 +54,11 @@ class _HomeScreenState extends State<HomeScreen> {
       Provider.of<BookService>(context, listen: false).fetchBooks();
       Provider.of<AnnouncementService>(context, listen: false).fetchAnnouncements();
       final auth = Provider.of<AuthService>(context, listen: false);
-      NotificationListenerService.startListening(
+            NotificationListenerService.startListening(
         explicitUserId: auth.currentNpm,
         explicitUserName: auth.currentNama,
       );
+      _listenIncomingCalls();
     });
 
     _searchFocusNode.addListener(() {
@@ -62,11 +68,118 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  @override
+    @override
   void dispose() {
+    _incomingCallSub?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
+  }
+
+    void _listenIncomingCalls() {
+    final auth = Provider.of<AuthService>(context, listen: false);
+    final myNpm = auth.currentNpm;
+    if (myNpm == null || myNpm.isEmpty || myNpm == 'guest') return;
+
+    _incomingCallSub?.cancel();
+    _incomingCallSub = CallService.streamIncomingCalls(myNpm).listen((sessions) {
+      if (sessions.isNotEmpty && !_isCallDialogShowing && mounted) {
+        final call = sessions.first;
+        _showIncomingCallDialog(call);
+      }
+    });
+  }
+
+  void _showIncomingCallDialog(CallSession call) {
+    _isCallDialogShowing = true;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          backgroundColor: const Color(0xFF1E293B),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.phone_in_talk, color: Colors.greenAccent),
+              SizedBox(width: 8),
+              Text('Panggilan Masuk', style: TextStyle(color: Colors.white, fontSize: 18)),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircleAvatar(
+                radius: 36,
+                backgroundColor: Color(0xFF0F172A),
+                child: Icon(Icons.person, size: 42, color: Colors.white70),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                call.callerName,
+                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'NPM: ${call.callerNpm}',
+                style: const TextStyle(color: Colors.white60, fontSize: 13),
+              ),
+            ],
+          ),
+          actionsAlignment: MainAxisAlignment.spaceEvenly,
+          actions: [
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: const Icon(Icons.call_end),
+              label: const Text('Tolak'),
+              onPressed: () async {
+                Navigator.pop(dialogCtx);
+                _isCallDialogShowing = false;
+                await CallService.updateStatus(call.id, 'rejected');
+              },
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              icon: const Icon(Icons.call),
+              label: const Text('Angkat'),
+              onPressed: () async {
+                Navigator.pop(dialogCtx);
+                _isCallDialogShowing = false;
+                await CallService.updateStatus(call.id, 'accepted');
+
+                if (mounted) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (ctx) => VoiceCallScreen(
+                        callId: call.id,
+                        channelId: call.channelId,
+                        targetName: call.callerName,
+                        targetNpm: call.callerNpm,
+                        isCaller: false,
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    ).then((_) => _isCallDialogShowing = false);
   }
 
   String _normalizeCoverUrl(String url) {
@@ -92,10 +205,11 @@ class _HomeScreenState extends State<HomeScreen> {
     bookService.fetchBooks();
     Provider.of<AnnouncementService>(context, listen: false).fetchAnnouncements();
     final auth = Provider.of<AuthService>(context, listen: false);
-    NotificationListenerService.startListening(
-      explicitUserId: auth.currentNpm,
-      explicitUserName: auth.currentNama,
-    );
+          NotificationListenerService.startListening(
+        explicitUserId: auth.currentNpm,
+        explicitUserName: auth.currentNama,
+      );
+      _listenIncomingCalls();
   }
 
   @override
@@ -1721,3 +1835,4 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
+

@@ -24,3 +24,15 @@ plugins {
 }
 
 include(":app")
+
+
+gradle.beforeProject {
+    if (project.name == "agora_rtc_engine") {
+        project.plugins.withId("com.android.library") {
+            val androidExt = project.extensions.findByName("android")
+            if (androidExt is com.android.build.gradle.BaseExtension) {
+                androidExt.compileSdkVersion(34)
+            }
+        }
+    }
+}
