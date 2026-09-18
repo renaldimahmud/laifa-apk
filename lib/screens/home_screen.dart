@@ -319,7 +319,7 @@ class _HomeScreenState extends State<HomeScreen> {
       drawer: _buildDrawer(context),
       body: _selectedMenuIndex == 0
           ? FeedScreen(
-                currentUserName: authService.currentNama ?? 'Mahasiswa',
+                currentUserName: _getCleanNameWithoutDegree(authService.currentNama),
                 currentUserId: authService.currentNpm ?? 'guest',
                 currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
                     ? 'Admin Perpus'
@@ -342,7 +342,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   backgroundColor: Colors.transparent,
                   builder: (ctx) => ChatContactsSheet(
                     myNpm: authService.currentNpm ?? 'guest',
-                    myName: authService.currentNama ?? 'Mahasiswa',
+                    myName: _getCleanNameWithoutDegree(authService.currentNama),
                     gasUrl: ApiConstants.gasMainUrl,
                   ),
                 );
@@ -350,6 +350,24 @@ class _HomeScreenState extends State<HomeScreen> {
             )
           : null,
     );
+  }
+  String _extractCoreName(String? fullName) {
+    if (fullName == null || fullName.trim().isEmpty) return 'Civitas';
+    String name = fullName.split(',').first.trim();
+    final titlePattern = RegExp(r'^(dr\.|drs\.|dra\.|prof\.|ir\.|h\.|hj\.|kh\.|ust\.|r\.)\s*', caseSensitive: false);
+    while (titlePattern.hasMatch(name)) {
+      name = name.replaceFirst(titlePattern, '').trim();
+    }
+    return name.isNotEmpty ? name : fullName.split(',').first.trim();
+  }
+
+  String _getFirstName(String? fullName) {
+    final core = _extractCoreName(fullName);
+    return core.split(' ').first.trim();
+  }
+
+  String _getCleanNameWithoutDegree(String? fullName) {
+    return _extractCoreName(fullName);
   }
 
   Widget _buildBodyWithSettings(
@@ -454,7 +472,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Row(
       children: [
         Text(
-          'Halo, ${authService.currentNama ?? 'Mahasiswa'}!',
+          'Halo, ${_getFirstName(authService.currentNama)}!',
           style: const TextStyle(
             fontSize: 19,
             color: Colors.white,
@@ -992,7 +1010,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildDrawer(BuildContext context) { return SafeArea(top: false, bottom: true, child: _buildRawDrawer(context)); } Widget _buildRawDrawer(BuildContext context) {
     final authService = Provider.of<AuthService>(context);
-    final String currentNama = authService.currentNama ?? 'Mahasiswa';
+    final String currentNama = _getCleanNameWithoutDegree(authService.currentNama);
     final String currentNpm = authService.currentNpm ?? '-';
     final bookService = Provider.of<BookService>(context, listen: false);
 
