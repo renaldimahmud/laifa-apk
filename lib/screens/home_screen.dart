@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import '../services/call_service.dart';
 import 'voice_call_screen.dart';
 import 'chat_contacts_sheet.dart';
@@ -319,32 +319,36 @@ class _HomeScreenState extends State<HomeScreen> {
       drawer: _buildDrawer(context),
       body: _selectedMenuIndex == 0
           ? FeedScreen(
-              currentUserName: authService.currentNama ?? 'Mahasiswa',
-              currentUserId: authService.currentNpm ?? 'guest',
-              currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
-                  ? 'Admin Perpus'
-                  : 'Mahasiswa',
-            )
+                currentUserName: authService.currentNama ?? 'Mahasiswa',
+                currentUserId: authService.currentNpm ?? 'guest',
+                currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
+                    ? 'Admin Perpus'
+                    : (authService.currentRole ?? 'Mahasiswa'),
+                currentUserProdi: authService.currentProdi ?? 'Umum',
+                currentUserAksesPosting: authService.currentAksesPosting ?? '',
+              )
           : _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
         floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
-        floatingActionButton: FloatingActionButton(
-          heroTag: 'chat_civitas_fab',
-          backgroundColor: const Color(0xFF0D47A1),
-          tooltip: 'Obrolan Civitas',
-          child: const Icon(Icons.chat_bubble_outline, color: Colors.white),
-          onPressed: () {
-            showModalBottomSheet(
-              context: context,
-              isScrollControlled: true,
-              backgroundColor: Colors.transparent,
-              builder: (ctx) => ChatContactsSheet(
-                myNpm: authService.currentNpm ?? 'guest',
-                myName: authService.currentNama ?? 'Mahasiswa',
-                gasUrl: ApiConstants.gasMainUrl,
-              ),
-            );
-          },
-        ),
+      floatingActionButton: _selectedMenuIndex == 0
+          ? FloatingActionButton(
+              heroTag: 'chat_civitas_fab',
+              backgroundColor: const Color(0xFF0D47A1),
+              tooltip: 'Obrolan Civitas',
+              child: const Icon(Icons.chat_bubble_outline, color: Colors.white),
+              onPressed: () {
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  backgroundColor: Colors.transparent,
+                  builder: (ctx) => ChatContactsSheet(
+                    myNpm: authService.currentNpm ?? 'guest',
+                    myName: authService.currentNama ?? 'Mahasiswa',
+                    gasUrl: ApiConstants.gasMainUrl,
+                  ),
+                );
+              },
+            )
+          : null,
     );
   }
 

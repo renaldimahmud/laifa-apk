@@ -11,16 +11,20 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 class FeedScreen extends StatefulWidget {
+  const FeedScreen({
+    super.key,
+    required this.currentUserName,
+    required this.currentUserRole,
+    required this.currentUserId,
+    this.currentUserProdi = 'Umum',
+    this.currentUserAksesPosting = '',
+  });
+
   final String currentUserName;
   final String currentUserRole;
   final String currentUserId;
-
-  const FeedScreen({
-    super.key,
-    this.currentUserName = 'Sivitas Akademika',
-    this.currentUserRole = 'Mahasiswa',
-    this.currentUserId = 'guest',
-  });
+  final String currentUserProdi;
+  final String currentUserAksesPosting;
 
   @override
   State<FeedScreen> createState() => _FeedScreenState();
@@ -31,17 +35,119 @@ class _FeedScreenState extends State<FeedScreen> {
   final ImagePicker _picker = ImagePicker();
   final String _gasUploadUrl = ApiConstants.gasUploadUrl;
 
-  late final Stream<QuerySnapshot> _feedStream;
+  Stream<QuerySnapshot>? _feedStream;
   final ScrollController _scrollController = ScrollController();
+  final List<String> _mainGroups = const [
+    'Umum',
+    'Manajemen (S1)',
+    'KP (D3)',
+    'Manajemen (S2)',
+  ];
+  String _selectedGroup = 'Umum';
   String _selectedCategory = 'Semua';
 
-  final List<String> _categories = [
-    'Semua',
-    'Akademik',
-    'Organisasi',
-    'Event',
-    'Kreatif',
-  ];
+  List<String> _getSubCategories(String group) {
+    final g = group.trim().toLowerCase();
+    if (g.contains('s1') || g.contains('manajemen (s1)')) {
+      return const ['Semua', 'Prodi', 'SDM', 'Keuangan', 'Pemasaran', 'Senat', 'BEM', 'HMPS', 'UKM'];
+    } else if (g.contains('d3') || g.contains('kp')) {
+      return const ['Semua', 'Prodi', 'Senat', 'BEM', 'HMPS KP', 'UKM'];
+    } else if (g.contains('s2')) {
+      return const ['Semua', 'Prodi', 'Akademik', 'Tesis', 'Publikasi'];
+    } else if (g == 'umum') {
+      return const ['Semua', 'Akademik', 'Organisasi', 'Event', 'Kreatif'];
+    }
+    return const ['Semua'];
+  }
+
+  List<String> _getPostCategories(String group) {
+    return _getSubCategories(group).where((c) => c != 'Semua').toList();
+  }
+
+  String get _effectiveInitialCategory {
+    final available = _getAllowedPostCategories(_selectedGroup);
+    // Jika tab aktif bukan 'Semua' dan ada di daftar yang diizinkan, pakai tab tersebut
+    if (_selectedCategory != 'Semua' && available.contains(_selectedCategory)) {
+      return _selectedCategory;
+    }
+    // Jika sedang di tab 'Semua', utamakan 'Prodi' jika berhak, atau opsi pertama yang ada
+    if (available.contains('Prodi')) {
+      return 'Prodi';
+    }
+    return available.isNotEmpty ? available.first : 'Umum';
+  }
+
+  bool get _canPostInCurrentGroup {
+    final role = _resolveRole(widget.currentUserRole, widget.currentUserId);
+    if (role == 'Admin' || role == 'Dosen' || role == 'Staf') {
+      return true;
+    }
+    if (_selectedGroup == 'Umum') {
+      return true;
+    }
+
+    final normUser = widget.currentUserProdi.toLowerCase();
+    final normGroup = _selectedGroup.toLowerCase();
+
+    if (normGroup.contains('s1') && normUser.contains('s1')) {
+      return true;
+    }
+    if ((normGroup.contains('d3') || normGroup.contains('kp')) &&
+        (normUser.contains('d3') || normUser.contains('kp'))) {
+      return true;
+    }
+    if (normGroup.contains('s2') && normUser.contains('s2')) {
+      return true;
+    }
+
+    return false;
+  }
+
+  List<String> _getAllowedPostCategories(String group) {
+    final allCats = _getPostCategories(group);
+    final role = _resolveRole(widget.currentUserRole, widget.currentUserId);
+    final isOfficial = role == 'Admin' || role == 'Dosen' || role == 'Staf';
+    final customAccess = widget.currentUserAksesPosting.toLowerCase();
+
+    return allCats.where((cat) {
+      final lowerCat = cat.toLowerCase();
+      if (lowerCat == 'prodi') {
+        if (isOfficial) {
+      return true;
+    }
+        if (customAccess.contains('prodi') || customAccess.contains('kaprodi') || customAccess.contains('sekprodi')) {
+      return true;
+    }
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  void _handleCreatePostTap({String initialCategory = 'Umum'}) {
+    if (!_canPostInCurrentGroup) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Akses terbatas: Anda hanya dapat membuat postingan di grup Umum atau prodi Anda ().',
+          ),
+          backgroundColor: Colors.red.shade700,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    _openCreatePostModal(initialCategory: initialCategory);
+  }
+
+  void _updateFeedStream() {
+    // Query murni tanpa klausa where komposit agar tidak terblokir index Firebase
+    _feedStream = _firestore
+        .collection('campus_feed')
+        .orderBy('created_at', descending: true)
+        .limit(60)
+        .snapshots();
+  }
 
   @override
   void initState() {
@@ -59,7 +165,9 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   static String _extractFirstName(String fullName) {
-    if (fullName.trim().isEmpty) return 'Sivitas';
+    if (fullName.trim().isEmpty) {
+      return 'Sivitas';
+    }
 
     // 1. Hapus gelar belakang setelah koma (misal: "Renaldi Mahmud, S.M., M.M." -> "Renaldi Mahmud")
     String clean = fullName.split(',').first.trim();
@@ -87,9 +195,15 @@ class _FeedScreenState extends State<FeedScreen> {
 
   String _getGreeting() {
     final hour = DateTime.now().hour;
-    if (hour >= 4 && hour < 11) return '☀️ Selamat pagi';
-    if (hour >= 11 && hour < 15) return '🌤️ Selamat siang';
-    if (hour >= 15 && hour < 18) return '🌅 Selamat sore';
+    if (hour >= 4 && hour < 11) {
+      return '☀️ Selamat pagi';
+    }
+    if (hour >= 11 && hour < 15) {
+      return '🌤️ Selamat siang';
+    }
+    if (hour >= 15 && hour < 18) {
+      return '🌅 Selamat sore';
+    }
     return '🌙 Selamat malam';
   }
 
@@ -113,19 +227,33 @@ class _FeedScreenState extends State<FeedScreen> {
 
   String _resolveRole(String role, String authorId) {
     final cleanId = authorId.trim().replaceAll(RegExp(r'\D'), '');
-    if (cleanId.length == 4) return 'Dosen';
-    if (cleanId.length == 5) return 'Staf';
-    if (cleanId.length == 7) return 'Mahasiswa';
+    if (cleanId.length == 4) {
+      return 'Dosen';
+    }
+    if (cleanId.length == 5) {
+      return 'Staf';
+    }
+    if (cleanId.length == 7) {
+      return 'Mahasiswa';
+    }
 
     final lower = role.toLowerCase();
-    if (lower.contains('dosen')) return 'Dosen';
-    if (lower.contains('staf') || lower.contains('staff')) return 'Staf';
-    if (lower.contains('admin')) return 'Admin';
+    if (lower.contains('dosen')) {
+      return 'Dosen';
+    }
+    if (lower.contains('staf') || lower.contains('staff')) {
+      return 'Staf';
+    }
+    if (lower.contains('admin')) {
+      return 'Admin';
+    }
     return 'Mahasiswa';
   }
 
   String _formatTimeAgo(dynamic createdAt) {
-    if (createdAt == null) return 'Baru saja';
+    if (createdAt == null) {
+      return 'Baru saja';
+    }
     DateTime postTime;
     if (createdAt is Timestamp) {
       postTime = createdAt.toDate();
@@ -136,10 +264,18 @@ class _FeedScreenState extends State<FeedScreen> {
     }
 
     final diff = DateTime.now().difference(postTime);
-    if (diff.inSeconds < 60) return 'Baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt lalu';
-    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
-    if (diff.inDays < 7) return '${diff.inDays} hr lalu';
+    if (diff.inSeconds < 60) {
+      return 'Baru saja';
+    }
+    if (diff.inMinutes < 60) {
+      return '${diff.inMinutes} mnt lalu';
+    }
+    if (diff.inHours < 24) {
+      return '${diff.inHours} jam lalu';
+    }
+    if (diff.inDays < 7) {
+      return '${diff.inDays} hr lalu';
+    }
     return '${postTime.day.toString().padLeft(2, '0')}/${postTime.month.toString().padLeft(2, '0')}/${postTime.year}';
   }
 
@@ -192,7 +328,15 @@ class _FeedScreenState extends State<FeedScreen> {
   void _openCreatePostModal({String initialCategory = 'Umum'}) {
     final contentController = TextEditingController();
     File? selectedImage;
-    String category = initialCategory == 'Semua' ? 'Umum' : initialCategory;
+    
+    final allowedCats = _getAllowedPostCategories(_selectedGroup);
+    String targetCat = initialCategory;
+    if (targetCat == 'Semua' || !allowedCats.contains(targetCat)) {
+      targetCat = allowedCats.contains('Prodi') 
+          ? 'Prodi' 
+          : (allowedCats.isNotEmpty ? allowedCats.first : 'Umum');
+    }
+    String category = targetCat;
     final effectiveRole = _resolveRole(widget.currentUserRole, widget.currentUserId);
 
     showModalBottomSheet(
@@ -288,15 +432,25 @@ class _FeedScreenState extends State<FeedScreen> {
                           ],
                         ),
                       ),
-                      DropdownButton<String>(
-                        value: ['Umum', 'Akademik', 'Organisasi', 'Event', 'Kreatif'].contains(category) ? category : 'Umum',
-                        underline: const SizedBox(),
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1769FF)),
-                        items: ['Umum', 'Akademik', 'Organisasi', 'Event', 'Kreatif']
-                            .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) setModalState(() => category = val);
+                      StatefulBuilder(
+                        builder: (context, setDropState) {
+                          final currentAllowed = _getAllowedPostCategories(_selectedGroup);
+                          final selectedVal = currentAllowed.contains(category)
+                              ? category
+                              : (currentAllowed.isNotEmpty ? currentAllowed.first : 'Umum');
+                          return DropdownButton<String>(
+                            value: selectedVal,
+                            underline: const SizedBox(),
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1769FF)),
+                            items: currentAllowed
+                                .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                                .toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setModalState(() => category = val);
+                              }
+                            },
+                          );
                         },
                       ),
                     ],
@@ -433,6 +587,7 @@ class _FeedScreenState extends State<FeedScreen> {
                               'author_name': widget.currentUserName,
                               'author_role': effectiveRole,
                               'author_id': widget.currentUserId,
+                              'group': _selectedGroup,
                               'category': category,
                               'content': text,
                               'image_url': imageUrl,
@@ -690,7 +845,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 child: Column(
                   children: [
                     InkWell(
-                      onTap: () => _openCreatePostModal(initialCategory: _selectedCategory),
+                      onTap: () => _openCreatePostModal(initialCategory: _effectiveInitialCategory),
                       borderRadius: BorderRadius.circular(16),
                       child: Row(
                         children: [
@@ -736,8 +891,8 @@ class _FeedScreenState extends State<FeedScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _buildPillActionButton(Icons.add_rounded, 'Post', () => _openCreatePostModal(initialCategory: _selectedCategory)),
-                        _buildPillActionButton(Icons.image_outlined, 'Foto', () => _openCreatePostModal(initialCategory: _selectedCategory)),
+                        _buildPillActionButton(Icons.add_rounded, 'Post', () => _openCreatePostModal(initialCategory: _effectiveInitialCategory)),
+                        _buildPillActionButton(Icons.image_outlined, 'Foto', () => _openCreatePostModal(initialCategory: _effectiveInitialCategory)),
                         _buildPillActionButton(Icons.event_note_rounded, 'Event', () => _openCreatePostModal(initialCategory: 'Event')),
                         _buildPillActionButton(Icons.description_outlined, 'Dokumen', () => _openCreatePostModal(initialCategory: 'Akademik')),
                       ],
@@ -762,20 +917,25 @@ class _FeedScreenState extends State<FeedScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
+                    // 1. Chip Baris Atas: Kelompok Utama / Prodi
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       physics: const BouncingScrollPhysics(),
                       child: Row(
-                        children: _categories.map((cat) {
-                          final isSelected = _selectedCategory == cat;
+                        children: _mainGroups.map((grp) {
+                          final isSelected = _selectedGroup == grp;
                           return Padding(
                             padding: const EdgeInsets.only(right: 8),
                             child: InkWell(
-                              onTap: () => setState(() => _selectedCategory = cat),
+                              onTap: () => setState(() {
+                                _selectedGroup = grp;
+                                _selectedCategory = 'Semua';
+                                _updateFeedStream();
+                              }),
                               borderRadius: BorderRadius.circular(20),
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 200),
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7.5),
                                 decoration: BoxDecoration(
                                   color: isSelected ? const Color(0xFF19B88A) : const Color(0xFF0F2C59),
                                   borderRadius: BorderRadius.circular(20),
@@ -784,11 +944,48 @@ class _FeedScreenState extends State<FeedScreen> {
                                   ),
                                 ),
                                 child: Text(
-                                  cat,
+                                  grp,
                                   style: TextStyle(
                                     color: isSelected ? Colors.white : const Color(0xFFCBD5E1),
                                     fontSize: 12,
                                     fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    // 2. Chip Baris Bawah: Sub-Kategori Dinamis Sesuai Prodi Aktif
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      child: Row(
+                        children: _getSubCategories(_selectedGroup).map((cat) {
+                          final isSelected = _selectedCategory == cat;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: InkWell(
+                              onTap: () => setState(() => _selectedCategory = cat),
+                              borderRadius: BorderRadius.circular(16),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: isSelected ? const Color(0xFF1769FF) : const Color(0x1AFFFFFF),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: isSelected ? const Color(0xFF1769FF) : Colors.white12,
+                                  ),
+                                ),
+                                child: Text(
+                                  cat,
+                                  style: TextStyle(
+                                    color: isSelected ? Colors.white : Colors.white70,
+                                    fontSize: 11,
+                                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                                   ),
                                 ),
                               ),
@@ -802,7 +999,7 @@ class _FeedScreenState extends State<FeedScreen> {
               ),
             ),
             StreamBuilder<QuerySnapshot>(
-              stream: _feedStream,
+              stream: _feedStream ?? const Stream.empty(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                   return const SliverFillRemaining(
@@ -811,11 +1008,53 @@ class _FeedScreenState extends State<FeedScreen> {
                 }
 
                 final rawDocs = snapshot.data?.docs ?? [];
+                const sharedUniversalCategories = ['Senat', 'BEM', 'UKM'];
+
                 final docs = rawDocs.where((doc) {
-                  if (_selectedCategory == 'Semua') return true;
                   final data = doc.data() as Map<String, dynamic>;
-                  final cat = (data['category'] ?? 'Umum').toString();
-                  return cat.toLowerCase() == _selectedCategory.toLowerCase();
+                  final postGroup = (data['group'] ?? data['target_group'] ?? data['prodi'] ?? 'Umum').toString().trim();
+                  final postCat = (data['category'] ?? 'Umum').toString().trim();
+
+                  String normalize(String grp) {
+                    final lower = grp.toLowerCase();
+                    if (lower.contains('s1')) {
+      return 's1';
+    }
+                    if (lower.contains('d3') || lower.contains('kp')) {
+      return 'd3';
+    }
+                    if (lower.contains('s2')) {
+      return 's2';
+    }
+                    return 'umum';
+                  }
+
+                  final normPost = normalize(postGroup);
+                  final normSelected = normalize(_selectedGroup);
+
+                  final isUniversal = sharedUniversalCategories.any(
+                    (u) => u.toLowerCase() == postCat.toLowerCase(),
+                  );
+
+                  // 1. Jika memilih sub-kategori spesifik (bukan 'Semua')
+                  if (_selectedCategory != 'Semua') {
+                    // Senat, BEM, UKM tampil bersamaan di Manajemen (S1) maupun KP (D3)
+                    if (isUniversal && _selectedCategory.toLowerCase() == postCat.toLowerCase()) {
+                      return true;
+                    }
+                    // Kategori privat (Prodi, SDM, Keuangan, HMPS, HMPS KP, dll) terisolasi per prodi
+                    return (normPost == normSelected) && (postCat.toLowerCase() == _selectedCategory.toLowerCase());
+                  }
+
+                  // 2. Jika memilih 'Semua':
+                  if (normPost == normSelected) {
+      return true;
+    }
+                  if ((normSelected == 's1' || normSelected == 'd3') && isUniversal) {
+                    return true;
+                  }
+
+                  return false;
                 }).toList();
 
                 if (docs.isEmpty) {
@@ -894,7 +1133,7 @@ class _FeedScreenState extends State<FeedScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => _openCreatePostModal(initialCategory: _selectedCategory),
+        onPressed: () => _handleCreatePostTap(initialCategory: _effectiveInitialCategory),
         backgroundColor: const Color(0xFF1769FF),
         foregroundColor: Colors.white,
         elevation: 6,
@@ -909,6 +1148,7 @@ class FeedPostCard extends StatefulWidget {
   final String postId;
   final Map<String, dynamic> data;
   final String currentUserId;
+  final String currentUserProdi;
   final String currentUserRole;
   final String currentUserName;
   final String Function(dynamic) formatTimeAgo;
@@ -926,6 +1166,7 @@ class FeedPostCard extends StatefulWidget {
     required this.postId,
     required this.data,
     required this.currentUserId,
+    this.currentUserProdi = 'Umum',
     required this.currentUserRole,
     required this.currentUserName,
     required this.formatTimeAgo,
@@ -1684,6 +1925,7 @@ class FullCommentSheet extends StatefulWidget {
   final String postAuthorId;
   final String postAuthorName;
   final String currentUserId;
+  final String currentUserProdi;
   final String currentUserName;
   final String currentUserRole;
 
@@ -1693,6 +1935,7 @@ class FullCommentSheet extends StatefulWidget {
     this.postAuthorId = '',
     this.postAuthorName = '',
     required this.currentUserId,
+    this.currentUserProdi = 'Umum',
     required this.currentUserName,
     required this.currentUserRole,
   });
@@ -1715,7 +1958,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
   }
 
   String _formatCommentTime(dynamic createdAt) {
-    if (createdAt == null) return 'Baru saja';
+    if (createdAt == null) {
+      return 'Baru saja';
+    }
     DateTime dt;
     if (createdAt is Timestamp) {
       dt = createdAt.toDate();
@@ -1725,9 +1970,15 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
       return 'Baru saja';
     }
     final diff = DateTime.now().difference(dt);
-    if (diff.inSeconds < 60) return 'Baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
-    if (diff.inHours < 24) return '${diff.inHours} jam';
+    if (diff.inSeconds < 60) {
+      return 'Baru saja';
+    }
+    if (diff.inMinutes < 60) {
+      return '${diff.inMinutes} mnt';
+    }
+    if (diff.inHours < 24) {
+      return '${diff.inHours} jam';
+    }
     return '${dt.day}/${dt.month}/${dt.year}';
   }
 
@@ -2460,6 +2711,7 @@ class DedicatedTiktokPage extends StatefulWidget {
   final String postId;
   final String tiktokUrl;
   final String currentUserId;
+  final String currentUserProdi;
   final String currentUserName;
   final String currentUserRole;
   final Function(String, List<dynamic>) onToggleLike;
@@ -2470,6 +2722,7 @@ class DedicatedTiktokPage extends StatefulWidget {
     required this.postId,
     required this.tiktokUrl,
     required this.currentUserId,
+    this.currentUserProdi = 'Umum',
     required this.currentUserName,
     required this.currentUserRole,
     required this.onToggleLike,
@@ -2550,7 +2803,9 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
   }
 
   String _formatCommentTime(dynamic createdAt) {
-    if (createdAt == null) return 'Baru saja';
+    if (createdAt == null) {
+      return 'Baru saja';
+    }
     DateTime dt;
     if (createdAt is Timestamp) {
       dt = createdAt.toDate();
@@ -2560,9 +2815,15 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
       return 'Baru saja';
     }
     final diff = DateTime.now().difference(dt);
-    if (diff.inSeconds < 60) return 'Baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
-    if (diff.inHours < 24) return '${diff.inHours} jam';
+    if (diff.inSeconds < 60) {
+      return 'Baru saja';
+    }
+    if (diff.inMinutes < 60) {
+      return '${diff.inMinutes} mnt';
+    }
+    if (diff.inHours < 24) {
+      return '${diff.inHours} jam';
+    }
     return '${dt.day}/${dt.month}/${dt.year}';
   }
 
@@ -3002,6 +3263,7 @@ class DedicatedVideoPage extends StatefulWidget {
   final String postId;
   final String videoId;
   final String currentUserId;
+  final String currentUserProdi;
   final String currentUserName;
   final String currentUserRole;
   final Function(String, List<dynamic>) onToggleLike;
@@ -3012,6 +3274,7 @@ class DedicatedVideoPage extends StatefulWidget {
     required this.postId,
     required this.videoId,
     required this.currentUserId,
+    this.currentUserProdi = 'Umum',
     required this.currentUserName,
     required this.currentUserRole,
     required this.onToggleLike,
@@ -3055,7 +3318,9 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
   }
 
   String _formatCommentTime(dynamic createdAt) {
-    if (createdAt == null) return 'Baru saja';
+    if (createdAt == null) {
+      return 'Baru saja';
+    }
     DateTime dt;
     if (createdAt is Timestamp) {
       dt = createdAt.toDate();
@@ -3065,9 +3330,15 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
       return 'Baru saja';
     }
     final diff = DateTime.now().difference(dt);
-    if (diff.inSeconds < 60) return 'Baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
-    if (diff.inHours < 24) return '${diff.inHours} jam';
+    if (diff.inSeconds < 60) {
+      return 'Baru saja';
+    }
+    if (diff.inMinutes < 60) {
+      return '${diff.inMinutes} mnt';
+    }
+    if (diff.inHours < 24) {
+      return '${diff.inHours} jam';
+    }
     return '${dt.day}/${dt.month}/${dt.year}';
   }
 
