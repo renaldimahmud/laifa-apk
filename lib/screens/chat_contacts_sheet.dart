@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../services/chat_service.dart';
 import 'chat_room_screen.dart';
 
@@ -108,7 +108,7 @@ class _ChatContactsSheetState extends State<ChatContactsSheet> {
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
-                hintText: 'Cari nama atau NPM...',
+                hintText: 'Cari nama atau User ID...',
                 prefixIcon: const Icon(Icons.search),
                 contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
                 border: OutlineInputBorder(
@@ -165,7 +165,7 @@ class _ChatContactsSheetState extends State<ChatContactsSheet> {
                               ),
                             ),
                             title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                            subtitle: Text('NPM: $npm • $role'),
+                            subtitle: Text('User ID: $npm • $role'),
                             trailing: const Icon(Icons.chevron_right, color: Colors.grey),
                             onTap: () {
                               Navigator.pop(context);

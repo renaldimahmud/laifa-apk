@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import '../services/settings_service.dart';
@@ -199,7 +199,7 @@ class SettingsScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                    'NPM: ${auth.currentNpm ?? '-'}',
+                    'User ID: ${auth.currentNpm ?? '-'}',
                     style: const TextStyle(
                       color: Color(0xFF64748B),
                       fontSize: 12,

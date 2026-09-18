@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/admin_service.dart';
 import '../../models/member.dart';
@@ -64,7 +64,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                       padding: const EdgeInsets.all(16),
                       child: TextField(
                         decoration: InputDecoration(
-                          hintText: 'Cari nama atau NPM...',
+                          hintText: 'Cari nama atau User ID...',
                           prefixIcon: const Icon(Icons.search),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
@@ -135,7 +135,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('NPM: ${member.npm}', style: const TextStyle(fontWeight: FontWeight.w500)),
+            Text('User ID: ${member.npm}', style: const TextStyle(fontWeight: FontWeight.w500)),
             Text('📚 ${member.totalBorrowings} buku dipinjam', style: const TextStyle(color: Colors.black54)),
           ],
         ),
@@ -262,7 +262,7 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                           member.nama,
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                         ),
-                        Text('NPM: ${member.npm}', style: const TextStyle(color: Colors.grey)),
+                        Text('User ID: ${member.npm}', style: const TextStyle(color: Colors.grey)),
                       ],
                     ),
                   ),

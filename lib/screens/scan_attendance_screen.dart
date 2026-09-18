@@ -1,4 +1,4 @@
-import '../constants/api_constants.dart';
+﻿import '../constants/api_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
@@ -40,7 +40,7 @@ class _ScanAttendanceScreenState extends State<ScanAttendanceScreen> {
     final nim = (authService.currentNpm ?? '').trim();
 
     if (nim.isEmpty) {
-      _showFeedback(success: false, message: 'NPM tidak ditemukan. Harap login terlebih dahulu.');
+      _showFeedback(success: false, message: 'User ID tidak ditemukan. Harap login terlebih dahulu.');
       if (mounted) setState(() => _isProcessing = false);
       return;
     }

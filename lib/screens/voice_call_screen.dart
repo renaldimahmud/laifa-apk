@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -312,7 +312,7 @@ class _VoiceCallScreenState extends State<VoiceCallScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'NPM: ${widget.targetNpm}',
+                    'User ID: ${widget.targetNpm}',
                     style: const TextStyle(fontSize: 13, color: Colors.white54),
                   ),
                   const SizedBox(height: 10),

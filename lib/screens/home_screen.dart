@@ -124,7 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                'NPM: ${call.callerNpm}',
+                'User ID: ${call.callerNpm}',
                 style: const TextStyle(color: Colors.white60, fontSize: 13),
               ),
             ],
@@ -1132,7 +1132,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           border: Border.all(color: Colors.white24),
                         ),
                         child: Text(
-                          'NPM: $currentNpm',
+                          'User ID: $currentNpm',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.95),
                             fontSize: 12,

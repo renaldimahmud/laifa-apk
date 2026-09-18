@@ -1,4 +1,4 @@
-import '../constants/api_constants.dart';
+﻿import '../constants/api_constants.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -117,7 +117,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         } else {
           setState(() {
             _isCheckingNpm = false;
-            _npmErrorMessage = result['message'] ?? 'NPM tidak ditemukan di database kampus.';
+            _npmErrorMessage = result['message'] ?? 'User ID tidak ditemukan di database kampus.';
             _verifiedNama = null;
           });
           return;
@@ -269,7 +269,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Masukkan NPM Anda. Sistem akan memverifikasi status Anda di database kampus secara otomatis.',
+                        'Masukkan User ID Anda. Sistem akan memverifikasi status Anda di database kampus secara otomatis.',
                         style: TextStyle(fontSize: 12.5, color: Color(0xFF0369A1), height: 1.4),
                       ),
                     ),
@@ -282,7 +282,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 keyboardType: TextInputType.text,
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 decoration: InputDecoration(
-                  labelText: 'Nomor Pokok Mahasiswa (NPM)',
+                  labelText: 'User ID',
                   hintText: 'Contoh: 2101001',
                   prefixIcon: const Icon(Icons.badge_outlined, color: Color(0xFF0D47A1)),
                   suffixIcon: _isCheckingNpm

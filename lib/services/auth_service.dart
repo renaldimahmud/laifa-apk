@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,6 +7,9 @@ import '../constants/api_constants.dart';
 class AuthService extends ChangeNotifier {
   String? _currentNpm;
   String? _currentNama;
+  String? _currentProdi;
+  String? _currentRole;
+  String? _currentAksesPosting;
   bool _isLoggedIn = false;
   bool _isLoading = false;
   String? _errorMessage;
@@ -14,6 +17,9 @@ class AuthService extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String? get currentNpm => _currentNpm;
   String? get currentNama => _currentNama;
+  String? get currentProdi => _currentProdi;
+  String? get currentRole => _currentRole;
+  String? get currentAksesPosting => _currentAksesPosting;
   bool get isLoggedIn => _isLoggedIn;
   bool get isLoading => _isLoading;
 
@@ -120,6 +126,14 @@ class AuthService extends ChangeNotifier {
           await prefs.setString('user_nama', _currentNama!);
           await prefs.setBool('is_logged_in', true);
 
+            debugPrint('================ [DEBUG LOGIN] ================');
+            debugPrint('User ID       : ');
+            debugPrint('Nama          : ');
+            debugPrint('Role          : ');
+            debugPrint('Prodi         : ');
+            debugPrint('Akses Posting : ');
+            debugPrint('===============================================');
+
           notifyListeners();
           return true;
         } else {
@@ -205,6 +219,9 @@ class AuthService extends ChangeNotifier {
     _isLoggedIn = false;
     _currentNpm = null;
     _currentNama = null;
+    _currentProdi = null;
+    _currentRole = null;
+    _currentAksesPosting = null;
     notifyListeners();
   }
 }

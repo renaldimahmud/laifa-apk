@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -353,7 +353,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.targetName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-            Text('NPM: ${widget.targetNpm}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+            Text('User ID: ${widget.targetNpm}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
           ],
         ),
         actions: [

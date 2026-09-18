@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -223,7 +223,7 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
                                           ),
                                         ),
                                         title: Text(m.nama.toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
-                                        subtitle: Text('NPM: ${m.npm}', style: const TextStyle(fontSize: 12)),
+                                        subtitle: Text('User ID: ${m.npm}', style: const TextStyle(fontSize: 12)),
                                         trailing: isSelected
                                             ? const Icon(Icons.check_circle, color: Color(0xFF0D47A1))
                                             : null,

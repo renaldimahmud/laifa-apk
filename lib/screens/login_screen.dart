@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -271,7 +271,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 keyboardType: TextInputType.text,
                                 style: const TextStyle(fontSize: 13.5, color: Colors.black87, fontWeight: FontWeight.w600),
                                 decoration: InputDecoration(
-                                  hintText: 'NPM / Username',
+                                  hintText: 'User ID',
                                   hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
                                   prefixIcon: Icon(Icons.person_rounded, color: Colors.blueGrey.shade600, size: 20),
                                   filled: true,
@@ -283,7 +283,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 ),
                                 validator: (value) =>
-                                    (value == null || value.trim().isEmpty) ? 'NPM wajib diisi' : null,
+                                    (value == null || value.trim().isEmpty) ? 'User ID wajib diisi' : null,
                               ),
                               const SizedBox(height: 12),
 
