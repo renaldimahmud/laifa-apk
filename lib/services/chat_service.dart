@@ -74,7 +74,7 @@ class ChatService {
         'npm': npm.trim(),
         'name': name.trim(),
         'role': role,
-        'last_seen': DateTime.now().toIso8601String(),
+        'last_seen': DateTime.now().toUtc().toIso8601String(),
       });
     } catch (e) {
       debugPrint('Sync user profile error: $e');
@@ -119,7 +119,7 @@ class ChatService {
       'receiver_npm': receiverNpm,
       'receiver_name': receiverName,
       'content': content,
-      'created_at': DateTime.now().toIso8601String(),
+      'created_at': DateTime.now().toUtc().toIso8601String(),
     });
   }
 
@@ -202,7 +202,7 @@ class ChatService {
         'attachment_url': fileUrl,
         'attachment_type': isImage ? 'image' : 'file',
         'content': isImage ? 'Mengirim gambar' : fileName,
-        'created_at': DateTime.now().toIso8601String(),
+        'created_at': DateTime.now().toUtc().toIso8601String(),
       });
     } finally {
       client.close();
@@ -230,7 +230,7 @@ class ChatService {
     _lastLocationSendEpoch = now;
 
     final mapsUrl = 'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude';
-    final localTimeIso = DateTime.now().toIso8601String();
+    final localTimeIso = DateTime.now().toUtc().toIso8601String();
 
     await _client.from('direct_messages').insert({
       'room_id': roomId,

@@ -6,9 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../services/call_service.dart';
 import '../services/chat_service.dart';
-import 'voice_call_screen.dart';
 
 class ChatRoomScreen extends StatefulWidget {
   final String myNpm;
@@ -180,39 +178,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  Future<void> _initiateVoiceCall() async {
-    final session = await CallService.startCall(
-      callerNpm: widget.myNpm,
-      callerName: widget.myName,
-      receiverNpm: widget.targetNpm,
-      receiverName: widget.targetName,
-    );
-
-    if (session == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gagal memulai panggilan suara.')),
-        );
-      }
-      return;
-    }
-
-    if (mounted) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (ctx) => VoiceCallScreen(
-            callId: session.id,
-            channelId: session.channelId,
-            targetName: widget.targetName,
-            targetNpm: widget.targetNpm,
-            isCaller: true,
-          ),
-        ),
-      );
-    }
-  }
-
   void _openFullScreenImage(String imageUrl, String senderName) {
     Navigator.push(
       context,
@@ -356,13 +321,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             Text('User ID: ${widget.targetNpm}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
           ],
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.phone, color: Colors.white),
-            tooltip: 'Panggilan Suara',
-            onPressed: _initiateVoiceCall,
-          ),
-        ],
       ),
       body: Column(
         children: [
