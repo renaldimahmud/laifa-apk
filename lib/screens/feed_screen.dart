@@ -273,7 +273,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
   String _resolveRole(String role, String authorId) {
     final cleanId = authorId.trim().replaceAll(RegExp(r'\D'), '');
-    if (cleanId.length == 4) return 'Dosen';
+    if (cleanId.length == 4 || cleanId.length >= 10) return 'Dosen';
     if (cleanId.length == 5) return 'Staf';
     if (cleanId.length == 7) return 'Mahasiswa';
 

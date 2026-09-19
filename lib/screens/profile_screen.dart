@@ -11,7 +11,7 @@ class ProfileScreen extends StatelessWidget {
 
   String _resolveRole(String npm) {
     final clean = npm.trim().replaceAll(RegExp(r'\D'), '');
-    if (clean.length == 4) return 'Dosen';
+    if (clean.length == 4 || clean.length >= 10) return 'Dosen';
     if (clean.length == 5) return 'Staf';
     if (clean.length == 7) return 'Mahasiswa';
     return 'Civitas Akademika';
