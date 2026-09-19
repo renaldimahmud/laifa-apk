@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'login_screen.dart';
 import 'my_notes_screen.dart';
 import 'notifications_screen.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'settings_screen.dart';
 import 'feed_screen.dart';
 import 'dosen_screen.dart';
@@ -99,6 +100,266 @@ class _HomeScreenState extends State<HomeScreen> {
       );
   }
 
+  void _showNotificationDrawer(BuildContext context, AuthService authService) {
+    final myId = (authService.currentNpm ?? '').trim();
+    final myName = _getCleanNameWithoutDegree(authService.currentNama);
+    final myRole = (authService.currentNpm ?? '').toLowerCase() == 'admin'
+        ? 'Admin Perpus'
+        : (authService.currentRole ?? 'Mahasiswa');
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => Container(
+        height: MediaQuery.of(context).size.height * 0.72,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          children: [
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(top: 12, bottom: 8),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 12, 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.notifications_active_rounded, color: Color(0xFF0D47A1), size: 22),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Pemberitahuan',
+                    style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                  ),
+                  const Spacer(),
+                  if (myId.isNotEmpty)
+                    TextButton(
+                      onPressed: () async {
+                        final unreadDocs = await FirebaseFirestore.instance
+                            .collection('notifications')
+                            .where('recipient_id', isEqualTo: myId)
+                            .where('is_read', isEqualTo: false)
+                            .get();
+                        for (final doc in unreadDocs.docs) {
+                          doc.reference.update({'is_read': true});
+                        }
+                      },
+                      child: const Text(
+                        'Tandai Dibaca',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
+                      ),
+                    ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: Colors.black54, size: 20),
+                    onPressed: () => Navigator.pop(sheetCtx),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+            Expanded(
+              child: myId.isEmpty
+                  ? const Center(
+                      child: Text('Silakan masuk untuk melihat notifikasi Anda.',
+                          style: TextStyle(color: Colors.grey, fontSize: 13)),
+                    )
+                  : StreamBuilder<QuerySnapshot>(
+                      stream: FirebaseFirestore.instance
+                          .collection('notifications')
+                          .where('recipient_id', isEqualTo: myId)
+                          .snapshots(),
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+                          return const Center(
+                            child: CircularProgressIndicator(color: Color(0xFF0D47A1), strokeWidth: 2),
+                          );
+                        }
+
+                        final docs = snapshot.data?.docs ?? [];
+                        if (docs.isEmpty) {
+                          return Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFF1F5F9),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.notifications_off_outlined, size: 38, color: Colors.grey),
+                                ),
+                                const SizedBox(height: 10),
+                                const Text(
+                                  'Belum ada notifikasi baru',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF334155)),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Komentar dan sebutan linimasa akan muncul di sini',
+                                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+
+                        final sortedDocs = List<QueryDocumentSnapshot>.from(docs)
+                          ..sort((a, b) {
+                            final aData = a.data() as Map<String, dynamic>;
+                            final bData = b.data() as Map<String, dynamic>;
+                            final aTime = aData['created_at'] as Timestamp?;
+                            final bTime = bData['created_at'] as Timestamp?;
+                            if (aTime == null && bTime == null) return 0;
+                            if (aTime == null) return 1;
+                            if (bTime == null) return -1;
+                            return bTime.compareTo(aTime);
+                          });
+
+                        return ListView.separated(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          itemCount: sortedDocs.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          itemBuilder: (context, idx) {
+                            final doc = sortedDocs[idx];
+                            final data = doc.data() as Map<String, dynamic>;
+                            final sender = (data['sender_name'] ?? 'Seseorang').toString();
+                            final comment = (data['comment'] ?? '').toString();
+                            final postId = (data['post_id'] ?? '').toString();
+                            final type = (data['type'] ?? 'comment').toString();
+                            final isRead = data['is_read'] == true;
+                            final createdAt = data['created_at'];
+
+                            String timeStr = 'Baru saja';
+                            if (createdAt is Timestamp) {
+                              final dt = createdAt.toDate();
+                              final diff = DateTime.now().difference(dt);
+                              if (diff.inSeconds < 60) {
+                                timeStr = 'Baru saja';
+                              } else if (diff.inMinutes < 60) {
+                                timeStr = '${diff.inMinutes} mnt lalu';
+                              } else if (diff.inHours < 24) {
+                                timeStr = '${diff.inHours} jam lalu';
+                              } else if (diff.inDays < 7) {
+                                timeStr = '${diff.inDays} hr lalu';
+                              } else {
+                                timeStr = '${dt.day}/${dt.month}/${dt.year}';
+                              }
+                            }
+
+                            final isComment = type == 'comment';
+
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: isRead ? Colors.white : const Color(0xFFF0FDF4),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isRead ? const Color(0xFFE2E8F0) : const Color(0xFF86EFAC),
+                                  width: isRead ? 1 : 1.2,
+                                ),
+                              ),
+                              child: ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                                leading: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 17,
+                                      backgroundColor: isComment ? const Color(0xFFEFF6FF) : const Color(0xFFECFDF5),
+                                      child: Icon(
+                                        isComment ? Icons.chat_bubble_outline_rounded : Icons.alternate_email_rounded,
+                                        color: isComment ? const Color(0xFF1D4ED8) : const Color(0xFF059669),
+                                        size: 16,
+                                      ),
+                                    ),
+                                    if (!isRead)
+                                      Positioned(
+                                        top: -2,
+                                        right: -2,
+                                        child: Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: Colors.redAccent,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(color: Colors.white, width: 1.5),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                title: Text(
+                                  isComment
+                                      ? '$sender mengomentari postingan Anda'
+                                      : '$sender menyebut Anda dalam komentar',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: isRead ? FontWeight.w600 : FontWeight.w800,
+                                    color: const Color(0xFF0F172A),
+                                  ),
+                                ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (comment.isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        comment,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      timeStr,
+                                      style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                                    ),
+                                  ],
+                                ),
+                                trailing: const Icon(Icons.chevron_right_rounded, size: 16, color: Colors.grey),
+                                onTap: () {
+                                  if (!isRead) {
+                                    doc.reference.update({'is_read': true}).catchError((_) {});
+                                  }
+                                  Navigator.pop(sheetCtx);
+                                  if (postId.isNotEmpty) {
+                                    showModalBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Colors.transparent,
+                                      builder: (_) => FullCommentSheet(
+                                        postId: postId,
+                                        currentUserId: myId,
+                                        currentUserName: myName,
+                                        currentUserRole: myRole,
+                                      ),
+                                    );
+                                  }
+                                },
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bookService = Provider.of<BookService>(context);
@@ -140,6 +401,32 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: Color(uiSettings.primaryColorValue),
         foregroundColor: Colors.white,
         actions: [
+          StreamBuilder<QuerySnapshot>(
+            stream: (authService.currentNpm != null && authService.currentNpm!.isNotEmpty)
+                ? FirebaseFirestore.instance
+                    .collection('notifications')
+                    .where('recipient_id', isEqualTo: authService.currentNpm)
+                    .snapshots()
+                : const Stream.empty(),
+            builder: (context, snapshot) {
+              final unreadCount = snapshot.hasData
+                  ? snapshot.data!.docs.where((d) {
+                      final data = d.data() as Map<String, dynamic>;
+                      return data['is_read'] != true;
+                    }).length
+                  : 0;
+
+              return IconButton(
+                icon: Badge(
+                  isLabelVisible: unreadCount > 0,
+                  label: Text('$unreadCount', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                  child: const Icon(Icons.notifications_outlined, size: 24),
+                ),
+                tooltip: 'Pemberitahuan',
+                onPressed: () => _showNotificationDrawer(context, authService),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.support_agent_rounded, size: 24),
             tooltip: 'Hubungi Pak Perpus',

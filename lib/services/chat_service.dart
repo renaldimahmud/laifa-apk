@@ -129,6 +129,7 @@ class ChatService {
         .stream(primaryKey: ['id'])
         .eq('room_id', roomId)
         .order('created_at', ascending: true)
+        .limit(60)
         .map((data) => data.map((item) => ChatMessage.fromMap(item)).toList());
   }
 

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
@@ -31,6 +32,8 @@ class FeedScreen extends StatefulWidget {
 }
 
 class _FeedScreenState extends State<FeedScreen> {
+  bool _isPublishingPost = false;
+  double _uploadProgress = 0.0;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final ImagePicker _picker = ImagePicker();
   final String _gasUploadUrl = ApiConstants.gasUploadUrl;
@@ -45,6 +48,38 @@ class _FeedScreenState extends State<FeedScreen> {
   ];
   String _selectedGroup = 'Umum';
   String _selectedCategory = 'Semua';
+
+  Widget _buildTopUploadingBanner() {
+    return SizedBox(
+      height: 3.0,
+      width: double.infinity,
+      child: TweenAnimationBuilder<double>(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+        tween: Tween<double>(begin: 0.0, end: _uploadProgress),
+        builder: (context, value, _) {
+          return Container(
+            decoration: const BoxDecoration(
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0xCC00FF88),
+                  blurRadius: 6,
+                  spreadRadius: 0.5,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            ),
+            child: LinearProgressIndicator(
+              value: value.clamp(0.0, 1.0),
+              backgroundColor: const Color(0x2200FF88),
+              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF00FF88)),
+              minHeight: 3.0,
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   List<String> _getSubCategories(String group) {
     final g = group.trim().toLowerCase();
@@ -66,11 +101,9 @@ class _FeedScreenState extends State<FeedScreen> {
 
   String get _effectiveInitialCategory {
     final available = _getAllowedPostCategories(_selectedGroup);
-    // Jika tab aktif bukan 'Semua' dan ada di daftar yang diizinkan, pakai tab tersebut
     if (_selectedCategory != 'Semua' && available.contains(_selectedCategory)) {
       return _selectedCategory;
     }
-    // Jika sedang di tab 'Semua', utamakan 'Prodi' jika berhak, atau opsi pertama yang ada
     if (available.contains('Prodi')) {
       return 'Prodi';
     }
@@ -138,12 +171,10 @@ class _FeedScreenState extends State<FeedScreen> {
     return allCats.where((cat) {
       final lowerCat = cat.toLowerCase();
       if (lowerCat == 'prodi') {
-        if (isOfficial) {
-      return true;
-    }
+        if (isOfficial) return true;
         if (customAccess.contains('prodi') || customAccess.contains('kaprodi') || customAccess.contains('sekprodi')) {
-      return true;
-    }
+          return true;
+        }
         return false;
       }
       return true;
@@ -155,7 +186,7 @@ class _FeedScreenState extends State<FeedScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text(
-            'Akses terbatas: Anda hanya dapat membuat postingan di grup Umum atau prodi Anda ().',
+            'Akses terbatas: Anda hanya dapat membuat postingan di grup Umum atau prodi Anda.',
           ),
           backgroundColor: Colors.red.shade700,
           behavior: SnackBarBehavior.floating,
@@ -167,21 +198,24 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   void _updateFeedStream() {
-    // Query murni tanpa klausa where komposit agar tidak terblokir index Firebase
-    _feedStream = _firestore
-        .collection('campus_feed')
+    Query query = _firestore.collection('campus_feed');
+
+    if (_selectedGroup == 'Umum') {
+      query = query.where('group', isEqualTo: 'Umum');
+    } else {
+      query = query.where('group', isEqualTo: _selectedGroup);
+    }
+
+    _feedStream = query
         .orderBy('created_at', descending: true)
-        .limit(60)
+        .limit(40)
         .snapshots();
   }
 
   @override
   void initState() {
     super.initState();
-    _feedStream = _firestore
-        .collection('campus_feed')
-        .orderBy('created_at', descending: true)
-        .snapshots();
+    _updateFeedStream();
   }
 
   @override
@@ -191,27 +225,19 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   static String _extractFirstName(String fullName) {
-    if (fullName.trim().isEmpty) {
-      return 'Sivitas';
-    }
-
-    // 1. Hapus gelar belakang setelah koma (misal: "Renaldi Mahmud, S.M., M.M." -> "Renaldi Mahmud")
+    if (fullName.trim().isEmpty) return 'Sivitas';
     String clean = fullName.split(',').first.trim();
 
-    // 2. Daftar gelar/sapaan depan yang perlu dilewati
     final prefixTitles = <String>{
       'dr', 'dra', 'drs', 'drg', 'drh', 'prof', 'ir', 'h', 'hj',
       'kh', 'k.h', 'k.h.', 'ustadz', 'ustadzah', 'ust', 'kyai', 'raden',
       'tb', 'r', 'rd', 'mr', 'mrs', 'ms'
     };
 
-    // 3. Pisahkan per kata dan bersihkan tanda baca titik/koma
     final parts = clean.split(RegExp(r'\s+'));
     for (final part in parts) {
       final token = part.replaceAll(RegExp(r'[^a-zA-Z]'), '').toLowerCase();
-      // Jika bukan merupakan salah satu gelar depan, ini adalah nama pertama sebenarnya
       if (token.isNotEmpty && !prefixTitles.contains(token)) {
-        // Kembalikan nama dengan huruf pertama kapital
         return part.replaceAll(RegExp(r'[^a-zA-Z]'), '');
       }
     }
@@ -221,15 +247,9 @@ class _FeedScreenState extends State<FeedScreen> {
 
   String _getGreeting() {
     final hour = DateTime.now().hour;
-    if (hour >= 4 && hour < 11) {
-      return '☀️ Selamat pagi';
-    }
-    if (hour >= 11 && hour < 15) {
-      return '🌤️ Selamat siang';
-    }
-    if (hour >= 15 && hour < 18) {
-      return '🌅 Selamat sore';
-    }
+    if (hour >= 4 && hour < 11) return '☀️ Selamat pagi';
+    if (hour >= 11 && hour < 15) return '🌤️ Selamat siang';
+    if (hour >= 15 && hour < 18) return '🌅 Selamat sore';
     return '🌙 Selamat malam';
   }
 
@@ -253,33 +273,19 @@ class _FeedScreenState extends State<FeedScreen> {
 
   String _resolveRole(String role, String authorId) {
     final cleanId = authorId.trim().replaceAll(RegExp(r'\D'), '');
-    if (cleanId.length == 4) {
-      return 'Dosen';
-    }
-    if (cleanId.length == 5) {
-      return 'Staf';
-    }
-    if (cleanId.length == 7) {
-      return 'Mahasiswa';
-    }
+    if (cleanId.length == 4) return 'Dosen';
+    if (cleanId.length == 5) return 'Staf';
+    if (cleanId.length == 7) return 'Mahasiswa';
 
     final lower = role.toLowerCase();
-    if (lower.contains('dosen')) {
-      return 'Dosen';
-    }
-    if (lower.contains('staf') || lower.contains('staff')) {
-      return 'Staf';
-    }
-    if (lower.contains('admin')) {
-      return 'Admin';
-    }
+    if (lower.contains('dosen')) return 'Dosen';
+    if (lower.contains('staf') || lower.contains('staff')) return 'Staf';
+    if (lower.contains('admin')) return 'Admin';
     return 'Mahasiswa';
   }
 
   String _formatTimeAgo(dynamic createdAt) {
-    if (createdAt == null) {
-      return 'Baru saja';
-    }
+    if (createdAt == null) return 'Baru saja';
     DateTime postTime;
     if (createdAt is Timestamp) {
       postTime = createdAt.toDate();
@@ -290,18 +296,10 @@ class _FeedScreenState extends State<FeedScreen> {
     }
 
     final diff = DateTime.now().difference(postTime);
-    if (diff.inSeconds < 60) {
-      return 'Baru saja';
-    }
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes} mnt lalu';
-    }
-    if (diff.inHours < 24) {
-      return '${diff.inHours} jam lalu';
-    }
-    if (diff.inDays < 7) {
-      return '${diff.inDays} hr lalu';
-    }
+    if (diff.inSeconds < 60) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt lalu';
+    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+    if (diff.inDays < 7) return '${diff.inDays} hr lalu';
     return '${postTime.day.toString().padLeft(2, '0')}/${postTime.month.toString().padLeft(2, '0')}/${postTime.year}';
   }
 
@@ -321,13 +319,19 @@ class _FeedScreenState extends State<FeedScreen> {
             'fileName': fileName,
           });
 
-        final response = await client.send(request);
+        final response = await client.send(request).timeout(
+          const Duration(seconds: 35),
+          onTimeout: () => throw Exception('Koneksi upload timeout (35 detik). Server sibuk, silakan coba lagi.'),
+        );
         String responseBody = '';
 
         if (response.statusCode == 302 || response.statusCode == 301) {
           final redirectUrl = response.headers['location'];
           if (redirectUrl != null) {
-            final redirectedRes = await client.get(Uri.parse(redirectUrl));
+            final redirectedRes = await client.get(Uri.parse(redirectUrl)).timeout(
+              const Duration(seconds: 25),
+              onTimeout: () => throw Exception('Koneksi redirect upload timeout.'),
+            );
             responseBody = redirectedRes.body;
           }
         } else {
@@ -354,12 +358,12 @@ class _FeedScreenState extends State<FeedScreen> {
   void _openCreatePostModal({String initialCategory = 'Umum'}) {
     final contentController = TextEditingController();
     List<File> selectedImages = [];
-    
+
     final allowedCats = _getAllowedPostCategories(_selectedGroup);
     String targetCat = initialCategory;
     if (targetCat == 'Semua' || !allowedCats.contains(targetCat)) {
-      targetCat = allowedCats.contains('Prodi') 
-          ? 'Prodi' 
+      targetCat = allowedCats.contains('Prodi')
+          ? 'Prodi'
           : (allowedCats.isNotEmpty ? allowedCats.first : 'Umum');
     }
     String category = targetCat;
@@ -372,43 +376,43 @@ class _FeedScreenState extends State<FeedScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) {
           Future<void> pickImage(ImageSource source) async {
-              try {
-                if (source == ImageSource.gallery) {
-                  final remaining = 5 - selectedImages.length;
-                  if (remaining <= 0) {
-                    ScaffoldMessenger.of(ctx).showSnackBar(
-                      const SnackBar(content: Text('Maksimal 5 foto per postingan')),
-                    );
-                    return;
-                  }
-                  final pickedList = await _picker.pickMultiImage(imageQuality: 70, maxWidth: 1080, maxHeight: 1080);
-                  if (pickedList.isNotEmpty) {
-                    setModalState(() {
-                      for (final p in pickedList.take(remaining)) {
-                        selectedImages.add(File(p.path));
-                      }
-                    });
-                    if (pickedList.length > remaining && ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(content: Text('Hanya $remaining foto yang ditambahkan (maksimal 5 foto)')),
-                      );
+            try {
+              if (source == ImageSource.gallery) {
+                final remaining = 5 - selectedImages.length;
+                if (remaining <= 0) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(content: Text('Maksimal 5 foto per postingan')),
+                  );
+                  return;
+                }
+                final pickedList = await _picker.pickMultiImage(imageQuality: 70, maxWidth: 1080, maxHeight: 1080);
+                if (pickedList.isNotEmpty) {
+                  setModalState(() {
+                    for (final p in pickedList.take(remaining)) {
+                      selectedImages.add(File(p.path));
                     }
-                  }
-                } else {
-                  if (selectedImages.length >= 5) {
+                  });
+                  if (pickedList.length > remaining && ctx.mounted) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
-                      const SnackBar(content: Text('Maksimal 5 foto per postingan')),
+                      SnackBar(content: Text('Hanya $remaining foto yang ditambahkan (maksimal 5 foto)')),
                     );
-                    return;
-                  }
-                  final picked = await _picker.pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1080, maxHeight: 1080);
-                  if (picked != null) {
-                    setModalState(() {
-                      selectedImages.add(File(picked.path));
-                    });
                   }
                 }
-              } catch (e) {
+              } else {
+                if (selectedImages.length >= 5) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(content: Text('Maksimal 5 foto per postingan')),
+                  );
+                  return;
+                }
+                final picked = await _picker.pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1080, maxHeight: 1080);
+                if (picked != null) {
+                  setModalState(() {
+                    selectedImages.add(File(picked.path));
+                  });
+                }
+              }
+            } catch (e) {
               if (ctx.mounted) {
                 ScaffoldMessenger.of(ctx).showSnackBar(
                   SnackBar(content: Text('Gagal memilih gambar: $e')),
@@ -674,38 +678,31 @@ class _FeedScreenState extends State<FeedScreen> {
                         final imgs = List<File>.from(selectedImages);
                         if (text.isEmpty && imgs.isEmpty) return;
 
-                        final messenger = ScaffoldMessenger.of(context);
-                        Navigator.pop(ctx);
+                                                  final messenger = ScaffoldMessenger.of(context);
+                          Navigator.pop(ctx);
 
-                        messenger.showSnackBar(
-                          SnackBar(
-                            content: Row(
-                              children: [
-                                const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                ),
-                                const SizedBox(width: 12),
-                                Text(imgs.isNotEmpty
-                                    ? 'Mengunggah ${imgs.length} foto ke linimasa...'
-                                    : 'Mengunggah postingan ke linimasa...'),
-                              ],
-                            ),
-                            duration: const Duration(seconds: 4),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-
-                        () async {
+                          setState(() {
+                            _isPublishingPost = true;
+                            _uploadProgress = 0.15;
+                          });() async {
                           try {
                             final List<String> uploadedUrls = [];
-                            for (final img in imgs) {
-                              final u = await _uploadImageToDrive(img);
-                              if (u != null && u.isNotEmpty) {
-                                uploadedUrls.add(u);
+                            if (imgs.isNotEmpty) {
+                                for (int i = 0; i < imgs.length; i++) {
+                                  final u = await _uploadImageToDrive(imgs[i]);
+                                  if (u != null && u.isNotEmpty) {
+                                    uploadedUrls.add(u);
+                                  }
+                                  if (mounted) {
+                                    setState(() {
+                                      _uploadProgress = 0.15 + (0.65 * ((i + 1) / imgs.length));
+                                    });
+                                  }
+                                }
+                              } else {
+                                if (mounted) setState(() => _uploadProgress = 0.70);
                               }
-                            }
+                              if (mounted) setState(() => _uploadProgress = 0.90);
 
                             await _firestore.collection('campus_feed').add({
                               'author_name': widget.currentUserName,
@@ -723,14 +720,24 @@ class _FeedScreenState extends State<FeedScreen> {
                               'created_at': FieldValue.serverTimestamp(),
                             });
                           } catch (e) {
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text('Gagal mengirim postingan: $e'),
-                                backgroundColor: Colors.redAccent,
-                              ),
-                            );
-                          }
-                        }();
+                              if (mounted) {
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text('Gagal mengirim postingan: $e'),
+                                    backgroundColor: Colors.redAccent,
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                              }
+                            } finally {
+                              if (mounted) {
+                                setState(() {
+                                  _isPublishingPost = false;
+                                  _uploadProgress = 0.0;
+                                });
+                              }
+                            }
+                          }();
                       },
                       icon: const Icon(Icons.send_rounded, color: Colors.white, size: 18),
                       label: const Text(
@@ -769,35 +776,37 @@ class _FeedScreenState extends State<FeedScreen> {
 
   Future<void> _applyPostReaction(String postId, String emoji) async {
     final postRef = _firestore.collection('campus_feed').doc(postId);
-    final snap = await postRef.get();
-    if (!snap.exists) return;
+    try {
+      await _firestore.runTransaction((transaction) async {
+        final snap = await transaction.get(postRef);
+        if (!snap.exists) return;
 
-    final data = snap.data() ?? {};
-    final likedBy = List<dynamic>.from(data['liked_by'] ?? []);
-    final userReactions = Map<String, dynamic>.from(data['user_reactions'] ?? {});
+        final data = snap.data() ?? {};
+        final likedBy = List<dynamic>.from(data['liked_by'] ?? []);
+        final userReactions = Map<String, dynamic>.from(data['user_reactions'] ?? {});
 
-    if (userReactions[widget.currentUserId] == emoji) {
-      userReactions.remove(widget.currentUserId);
-      likedBy.remove(widget.currentUserId);
-      await postRef.update({
-        'likes_count': likedBy.length,
-        'liked_by': likedBy,
-        'user_reactions': userReactions,
+        if (userReactions[widget.currentUserId] == emoji) {
+          userReactions.remove(widget.currentUserId);
+          likedBy.remove(widget.currentUserId);
+        } else {
+          if (!likedBy.contains(widget.currentUserId)) {
+            likedBy.add(widget.currentUserId);
+          }
+          userReactions[widget.currentUserId] = emoji;
+        }
+
+        transaction.update(postRef, {
+          'likes_count': likedBy.length,
+          'liked_by': likedBy,
+          'user_reactions': userReactions,
+        });
       });
-    } else {
-      if (!likedBy.contains(widget.currentUserId)) {
-        likedBy.add(widget.currentUserId);
-      }
-      userReactions[widget.currentUserId] = emoji;
-      await postRef.update({
-        'likes_count': likedBy.length,
-        'liked_by': likedBy,
-        'user_reactions': userReactions,
-      });
+    } catch (e) {
+      debugPrint('Error updating post reaction: $e');
     }
   }
 
-    void _showEditPostDialog(String postId, String currentContent) {
+  void _showEditPostDialog(String postId, String currentContent) {
     final editController = TextEditingController(text: currentContent);
     showDialog(
       context: context,
@@ -1042,6 +1051,10 @@ class _FeedScreenState extends State<FeedScreen> {
           key: const PageStorageKey<String>('campus_feed_permanent_scroll_key'),
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: [
+              if (_isPublishingPost)
+                SliverToBoxAdapter(
+                  child: _buildTopUploadingBanner(),
+                ),
             SliverToBoxAdapter(
               child: Container(
                 margin: const EdgeInsets.fromLTRB(16, 14, 16, 12),
@@ -1132,7 +1145,6 @@ class _FeedScreenState extends State<FeedScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    // 1. Chip Baris Atas: Kelompok Utama / Prodi
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       physics: const BouncingScrollPhysics(),
@@ -1219,7 +1231,6 @@ class _FeedScreenState extends State<FeedScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    // 2. Chip Baris Bawah: Sub-Kategori Dinamis Sesuai Prodi Aktif
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       physics: const BouncingScrollPhysics(),
@@ -1278,15 +1289,9 @@ class _FeedScreenState extends State<FeedScreen> {
 
                   String normalize(String grp) {
                     final lower = grp.toLowerCase();
-                    if (lower.contains('s1')) {
-      return 's1';
-    }
-                    if (lower.contains('d3') || lower.contains('kp')) {
-      return 'd3';
-    }
-                    if (lower.contains('s2')) {
-      return 's2';
-    }
+                    if (lower.contains('s1')) return 's1';
+                    if (lower.contains('d3') || lower.contains('kp')) return 'd3';
+                    if (lower.contains('s2')) return 's2';
                     return 'umum';
                   }
 
@@ -1297,20 +1302,14 @@ class _FeedScreenState extends State<FeedScreen> {
                     (u) => u.toLowerCase() == postCat.toLowerCase(),
                   );
 
-                  // 1. Jika memilih sub-kategori spesifik (bukan 'Semua')
                   if (_selectedCategory != 'Semua') {
-                    // Senat, BEM, UKM tampil bersamaan di Manajemen (S1) maupun KP (D3)
                     if (isUniversal && _selectedCategory.toLowerCase() == postCat.toLowerCase()) {
                       return true;
                     }
-                    // Kategori privat (Prodi, SDM, Keuangan, HMPS, HMPS KP, dll) terisolasi per prodi
                     return (normPost == normSelected) && (postCat.toLowerCase() == _selectedCategory.toLowerCase());
                   }
 
-                  // 2. Jika memilih 'Semua':
-                  if (normPost == normSelected) {
-      return true;
-    }
+                  if (normPost == normSelected) return true;
                   if ((normSelected == 's1' || normSelected == 'd3') && isUniversal) {
                     return true;
                   }
@@ -1368,7 +1367,7 @@ class _FeedScreenState extends State<FeedScreen> {
                         onToggleLike: _toggleLike,
                         onApplyReaction: _applyPostReaction,
                         onDeletePost: _confirmDeletePost,
-                          onEditPost: _showEditPostDialog,
+                        onEditPost: _showEditPostDialog,
                         onOpenComments: (pId, pAuthId, pAuthName) => _openCommentsModal(pId, pAuthId, pAuthName),
                         onOpenFullscreenImage: _openFullscreenImage,
                         onOpenYoutube: (pId, vId) => _openDedicatedVideoPage(data, pId, vId),
@@ -1574,38 +1573,32 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     setState(() => _isSavingContent = true);
     try {
       Directory? targetDir;
-      final candidates = [
-        Directory('/storage/emulated/0/Download'),
-        Directory('/storage/emulated/0/Download/STIELM'),
-        Directory('/storage/emulated/0/Pictures'),
-      ];
-
-      for (final dir in candidates) {
-        try {
-          if (!dir.existsSync()) {
-            dir.createSync(recursive: true);
-          }
-          final testFile = File('${dir.path}/.test_write');
-          testFile.writeAsStringSync('ok');
-          testFile.deleteSync();
-          targetDir = dir;
-          break;
-        } catch (_) {}
+      if (Platform.isAndroid) {
+        final publicDownload = Directory('/storage/emulated/0/Download');
+        if (publicDownload.existsSync()) {
+          targetDir = publicDownload;
+        } else {
+          targetDir = await getExternalStorageDirectory();
+        }
+      } else {
+        targetDir = await getApplicationDocumentsDirectory();
       }
+      targetDir ??= await getApplicationDocumentsDirectory();
 
-      targetDir ??= Directory.systemTemp;
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
 
       if (imageUrl != null && imageUrl.isNotEmpty) {
-        final res = await http.get(Uri.parse(imageUrl));
+        final res = await http.get(Uri.parse(imageUrl)).timeout(const Duration(seconds: 25));
         if (res.statusCode == 200) {
-          final fileName = 'STIELM_${DateTime.now().millisecondsSinceEpoch}.jpg';
+          final fileName = 'STIELM_$timestamp.jpg';
           final file = File('${targetDir.path}/$fileName');
           await file.writeAsBytes(res.bodyBytes);
 
           if (mounted) {
+            final folderInfo = targetDir.path.contains('Download') ? 'Folder Download' : file.path;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('Foto postingan berhasil disimpan:\n$fileName'),
+                content: Text('Foto berhasil disimpan ke: $folderInfo'),
                 backgroundColor: const Color(0xFF19B88A),
                 behavior: SnackBarBehavior.floating,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -1616,14 +1609,15 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
           throw Exception('Gagal mengunduh gambar');
         }
       } else {
-        final fileName = 'STIELM_catatan_${DateTime.now().millisecondsSinceEpoch}.txt';
+        final fileName = 'STIELM_catatan_$timestamp.txt';
         final file = File('${targetDir.path}/$fileName');
         await file.writeAsString(textContent);
 
         if (mounted) {
+          final folderInfo = targetDir.path.contains('Download') ? 'Folder Download' : file.path;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Konten teks postingan disimpan:\n$fileName'),
+              content: Text('Catatan berhasil disimpan ke: $folderInfo'),
               backgroundColor: const Color(0xFF19B88A),
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -1668,7 +1662,6 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     final postAuthorId = (widget.data['author_id'] ?? '').toString();
     final postAuthorName = (widget.data['author_name'] ?? '').toString();
 
-    // Kirim notifikasi komentar ke pemilik postingan
     await FeedNotificationHelper.sendCommentNotification(
       postId: widget.postId,
       postAuthorId: postAuthorId,
@@ -1677,7 +1670,6 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
       senderId: widget.currentUserId,
     );
 
-    // Kirim notifikasi tag jika ada mention pengguna lain
     await FeedNotificationHelper.sendMentionIfNeeded(
       postId: widget.postId,
       postAuthorName: postAuthorName,
@@ -1700,10 +1692,10 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
 
     final content = (widget.data['content'] ?? '').toString();
     final imageUrl = widget.data['image_url'] as String?;
-      final rawImageUrls = widget.data['image_urls'];
-      final List<String> allImageUrls = rawImageUrls is List
-          ? rawImageUrls.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
-          : (imageUrl != null && imageUrl.isNotEmpty ? [imageUrl] : []);
+    final rawImageUrls = widget.data['image_urls'];
+    final List<String> allImageUrls = rawImageUrls is List
+        ? rawImageUrls.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : (imageUrl != null && imageUrl.isNotEmpty ? [imageUrl] : []);
     final ytId = _FeedScreenState.extractYoutubeId(content);
     final tiktokUrl = _FeedScreenState.extractTiktokUrl(content);
 
@@ -1797,20 +1789,52 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                   PopupMenuButton<String>(
                     icon: Icon(Icons.more_horiz_rounded, size: 20, color: Colors.grey.shade600),
                     onSelected: (val) {
-                      if (val == 'delete') widget.onDeletePost(widget.postId);
+                      if (val == 'edit') {
+                        widget.onEditPost?.call(widget.postId, content);
+                      } else if (val == 'delete') {
+                        widget.onDeletePost(widget.postId);
+                      }
                     },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Row(
-                          children: [
-                            Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
-                            SizedBox(width: 8),
-                            Text('Hapus Kiriman', style: TextStyle(color: Colors.redAccent, fontSize: 13, fontWeight: FontWeight.w600)),
-                          ],
+                    itemBuilder: (context) {
+                      final postAuthorId = (widget.data['author_id'] ?? '').toString().trim();
+                      final postAuthorName = (widget.data['author_name'] ?? '').toString().trim().toLowerCase();
+                      final myId = widget.currentUserId.trim();
+                      final myName = widget.currentUserName.trim().toLowerCase();
+
+                      final bool isAuthor = (myId.isNotEmpty && myId == postAuthorId) ||
+                          (myName.isNotEmpty && (myName == postAuthorName || postAuthorName.contains(myName) || myName.contains(postAuthorName))) ||
+                          widget.currentUserRole.toLowerCase().contains('admin');
+
+                      return [
+                        if (isAuthor)
+                          const PopupMenuItem(
+                            value: 'edit',
+                            child: Row(
+                              children: [
+                                Icon(Icons.edit_outlined, color: Color(0xFF1769FF), size: 18),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Edit Kiriman',
+                                  style: TextStyle(color: Color(0xFF1769FF), fontSize: 13, fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                        const PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            children: [
+                              Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                              SizedBox(width: 8),
+                              Text(
+                                'Hapus Kiriman',
+                                style: TextStyle(color: Colors.redAccent, fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ];
+                    },
                   ),
               ],
             ),
@@ -2042,9 +2066,6 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
   }
 }
 
-// ==========================================
-// WIDGET CAROUSEL MULTI-GAMBAR LINIMASA
-// ==========================================
 class PostImageCarousel extends StatefulWidget {
   final List<String> imageUrls;
   final void Function(String imageUrl, List<String> allUrls, int index)? onOpenFullscreen;
@@ -2190,9 +2211,6 @@ class _PostImageCarouselState extends State<PostImageCarousel> {
   }
 }
 
-// ==========================================
-// PENAMPIL LAYAR PENUH MULTI-GAMBAR (SWIPEABLE)
-// ==========================================
 class FullscreenImageViewer extends StatefulWidget {
   final String? imageUrl;
   final List<String>? imageUrls;
@@ -2325,7 +2343,9 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
             ),
     );
   }
-}class FullCommentSheet extends StatefulWidget {
+}
+
+class FullCommentSheet extends StatefulWidget {
   final String postId;
   final String postAuthorId;
   final String postAuthorName;
@@ -2354,6 +2374,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
   final TextEditingController _commentCtrl = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   String? _replyingToAuthor;
+  String? _replyingToAuthorId;
 
   @override
   void dispose() {
@@ -2363,9 +2384,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
   }
 
   String _formatCommentTime(dynamic createdAt) {
-    if (createdAt == null) {
-      return 'Baru saja';
-    }
+    if (createdAt == null) return 'Baru saja';
     DateTime dt;
     if (createdAt is Timestamp) {
       dt = createdAt.toDate();
@@ -2375,20 +2394,17 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
       return 'Baru saja';
     }
     final diff = DateTime.now().difference(dt);
-    if (diff.inSeconds < 60) {
-      return 'Baru saja';
-    }
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes} mnt';
-    }
-    if (diff.inHours < 24) {
-      return '${diff.inHours} jam';
-    }
+    if (diff.inSeconds < 60) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
+    if (diff.inHours < 24) return '${diff.inHours} jam';
     return '${dt.day}/${dt.month}/${dt.year}';
   }
 
-  void _triggerReply(String authorName) {
-    setState(() => _replyingToAuthor = authorName);
+  void _triggerReply(String authorName, [String authorId = '']) {
+    setState(() {
+      _replyingToAuthor = authorName;
+      _replyingToAuthorId = authorId;
+    });
     _commentCtrl.text = '@$authorName ';
     _commentCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _commentCtrl.text.length));
     _focusNode.requestFocus();
@@ -2498,7 +2514,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                 title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
-                  _triggerReply(authorName);
+                  _triggerReply(authorName, authorId);
                 },
               ),
               ListTile(
@@ -2721,7 +2737,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                       ),
                                       const SizedBox(width: 14),
                                       InkWell(
-                                        onTap: () => _triggerReply(cAuthor),
+                                        onTap: () => _triggerReply(cAuthor, cAuthorId),
                                         child: const Text('Balas', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
                                       ),
                                     ],
@@ -2802,7 +2818,6 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                     });
                     await postRef.update({'comments_count': FieldValue.increment(1)});
 
-                    // Resolusi author postingan jika belum diteruskan
                     String targetAuthorId = widget.postAuthorId;
                     String targetAuthorName = widget.postAuthorName;
                     if (targetAuthorId.isEmpty) {
@@ -2813,7 +2828,6 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                       }
                     }
 
-                    // Kirim notifikasi komentar ke pemilik postingan
                     await FeedNotificationHelper.sendCommentNotification(
                       postId: widget.postId,
                       postAuthorId: targetAuthorId,
@@ -2822,11 +2836,12 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                       senderId: widget.currentUserId,
                     );
 
-                    // Kirim notifikasi tag/mention
+                    final targetRepliedId = _replyingToAuthorId;
                     await FeedNotificationHelper.sendMentionIfNeeded(
                       postId: widget.postId,
                       postAuthorName: targetAuthorName,
                       taggedAuthorName: repliedTarget,
+                      taggedAuthorId: targetRepliedId,
                       commentText: text,
                       senderName: widget.currentUserName,
                       senderId: widget.currentUserId,
@@ -3144,6 +3159,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
   WebViewController? _webViewController;
   bool _isLoading = true;
   String? _replyingToAuthor;
+  String? _replyingToAuthorId;
 
   @override
   void initState() {
@@ -3208,9 +3224,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
   }
 
   String _formatCommentTime(dynamic createdAt) {
-    if (createdAt == null) {
-      return 'Baru saja';
-    }
+    if (createdAt == null) return 'Baru saja';
     DateTime dt;
     if (createdAt is Timestamp) {
       dt = createdAt.toDate();
@@ -3220,20 +3234,17 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
       return 'Baru saja';
     }
     final diff = DateTime.now().difference(dt);
-    if (diff.inSeconds < 60) {
-      return 'Baru saja';
-    }
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes} mnt';
-    }
-    if (diff.inHours < 24) {
-      return '${diff.inHours} jam';
-    }
+    if (diff.inSeconds < 60) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
+    if (diff.inHours < 24) return '${diff.inHours} jam';
     return '${dt.day}/${dt.month}/${dt.year}';
   }
 
-  void _triggerReply(String authorName) {
-    setState(() => _replyingToAuthor = authorName);
+  void _triggerReply(String authorName, [String authorId = '']) {
+    setState(() {
+      _replyingToAuthor = authorName;
+      _replyingToAuthorId = authorId;
+    });
     _commentCtrl.text = '@$authorName ';
     _commentCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _commentCtrl.text.length));
     _commentFocusNode.requestFocus();
@@ -3343,7 +3354,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                 title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
-                  _triggerReply(authorName);
+                  _triggerReply(authorName, authorId);
                 },
               ),
               ListTile(
@@ -3555,7 +3566,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                                 ),
                                                 const SizedBox(width: 14),
                                                 InkWell(
-                                                  onTap: () => _triggerReply(cAuthor),
+                                                  onTap: () => _triggerReply(cAuthor, cAuthorId),
                                                   child: const Text('Balas', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
                                                 ),
                                               ],
@@ -3584,6 +3595,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                               onTap: () {
                                 setState(() {
                                   _replyingToAuthor = null;
+                                  _replyingToAuthorId = null;
                                   _commentCtrl.clear();
                                 });
                               },
@@ -3614,8 +3626,12 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                               final text = _commentCtrl.text.trim();
                               if (text.isEmpty) return;
                               final replyAuthor = _replyingToAuthor;
+                              final replyAuthorId = _replyingToAuthorId;
                               _commentCtrl.clear();
-                              setState(() => _replyingToAuthor = null);
+                              setState(() {
+                                _replyingToAuthor = null;
+                                _replyingToAuthorId = null;
+                              });
 
                               final postRef = _firestore.collection('campus_feed').doc(widget.postId);
                               await postRef.collection('comments').add({
@@ -3629,7 +3645,6 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                               });
                               await postRef.update({'comments_count': FieldValue.increment(1)});
 
-                              // Notifikasi komentar ke pemilik postingan
                               await FeedNotificationHelper.sendCommentNotification(
                                 postId: widget.postId,
                                 postAuthorId: authorId,
@@ -3638,11 +3653,11 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                 senderId: widget.currentUserId,
                               );
 
-                              // Notifikasi tag jika ada
                               await FeedNotificationHelper.sendMentionIfNeeded(
                                 postId: widget.postId,
                                 postAuthorName: author,
                                 taggedAuthorName: replyAuthor,
+                                taggedAuthorId: replyAuthorId,
                                 commentText: text,
                                 senderName: widget.currentUserName,
                                 senderId: widget.currentUserId,
@@ -3696,6 +3711,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
   late final YoutubePlayerController _controller;
 
   String? _replyingToAuthor;
+  String? _replyingToAuthorId;
 
   @override
   void initState() {
@@ -3723,9 +3739,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
   }
 
   String _formatCommentTime(dynamic createdAt) {
-    if (createdAt == null) {
-      return 'Baru saja';
-    }
+    if (createdAt == null) return 'Baru saja';
     DateTime dt;
     if (createdAt is Timestamp) {
       dt = createdAt.toDate();
@@ -3735,20 +3749,17 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
       return 'Baru saja';
     }
     final diff = DateTime.now().difference(dt);
-    if (diff.inSeconds < 60) {
-      return 'Baru saja';
-    }
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes} mnt';
-    }
-    if (diff.inHours < 24) {
-      return '${diff.inHours} jam';
-    }
+    if (diff.inSeconds < 60) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
+    if (diff.inHours < 24) return '${diff.inHours} jam';
     return '${dt.day}/${dt.month}/${dt.year}';
   }
 
-  void _triggerReply(String authorName) {
-    setState(() => _replyingToAuthor = authorName);
+  void _triggerReply(String authorName, [String authorId = '']) {
+    setState(() {
+      _replyingToAuthor = authorName;
+      _replyingToAuthorId = authorId;
+    });
     _commentCtrl.text = '@$authorName ';
     _commentCtrl.selection = TextSelection.fromPosition(TextPosition(offset: _commentCtrl.text.length));
     _commentFocusNode.requestFocus();
@@ -3858,7 +3869,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                 title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
-                  _triggerReply(authorName);
+                  _triggerReply(authorName, authorId);
                 },
               ),
               ListTile(
@@ -4063,7 +4074,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                                 ),
                                                 const SizedBox(width: 14),
                                                 InkWell(
-                                                  onTap: () => _triggerReply(cAuthor),
+                                                  onTap: () => _triggerReply(cAuthor, cAuthorId),
                                                   child: const Text('Balas', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
                                                 ),
                                               ],
@@ -4092,6 +4103,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                               onTap: () {
                                 setState(() {
                                   _replyingToAuthor = null;
+                                  _replyingToAuthorId = null;
                                   _commentCtrl.clear();
                                 });
                               },
@@ -4122,8 +4134,12 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                               final text = _commentCtrl.text.trim();
                               if (text.isEmpty) return;
                               final replyAuthor = _replyingToAuthor;
+                              final replyAuthorId = _replyingToAuthorId;
                               _commentCtrl.clear();
-                              setState(() => _replyingToAuthor = null);
+                              setState(() {
+                                _replyingToAuthor = null;
+                                _replyingToAuthorId = null;
+                              });
 
                               final postRef = _firestore.collection('campus_feed').doc(widget.postId);
                               await postRef.collection('comments').add({
@@ -4137,7 +4153,6 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                               });
                               await postRef.update({'comments_count': FieldValue.increment(1)});
 
-                              // Notifikasi komentar ke pemilik postingan
                               await FeedNotificationHelper.sendCommentNotification(
                                 postId: widget.postId,
                                 postAuthorId: authorId,
@@ -4146,11 +4161,11 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                 senderId: widget.currentUserId,
                               );
 
-                              // Notifikasi tag jika ada
                               await FeedNotificationHelper.sendMentionIfNeeded(
                                 postId: widget.postId,
                                 postAuthorName: author,
                                 taggedAuthorName: replyAuthor,
+                                taggedAuthorId: replyAuthorId,
                                 commentText: text,
                                 senderName: widget.currentUserName,
                                 senderId: widget.currentUserId,
@@ -4183,7 +4198,6 @@ class FeedNotificationHelper {
       final cleanAuthorId = postAuthorId.trim();
       final cleanSenderId = senderId.trim();
 
-      // Abaikan jika pemilik postingan mengomentari kirimannya sendiri
       if (cleanAuthorId.isEmpty || cleanAuthorId == cleanSenderId) return;
 
       await FirebaseFirestore.instance.collection('notifications').add({
@@ -4205,19 +4219,36 @@ class FeedNotificationHelper {
     required String postId,
     String postAuthorName = '',
     String? taggedAuthorName,
+    String? taggedAuthorId,
     required String commentText,
     required String senderName,
     required String senderId,
   }) async {
     try {
-      final List<String> targets = [];
+      final cleanSenderId = senderId.trim();
+      final cleanAuthor = postAuthorName.trim().toLowerCase();
 
-      // 1. Ambil target dari tombol balas langsung
-      if (taggedAuthorName != null && taggedAuthorName.trim().isNotEmpty) {
-        targets.add(taggedAuthorName.trim());
+      // 1. Prioritaskan penerima langsung jika dibalas melalui tombol Balas
+      if (taggedAuthorId != null && taggedAuthorId.trim().isNotEmpty) {
+        final cleanTargetId = taggedAuthorId.trim();
+        if (cleanTargetId != cleanSenderId) {
+          await FirebaseFirestore.instance.collection('notifications').add({
+            'type': 'mention',
+            'recipient_id': cleanTargetId,
+            'recipient_name': taggedAuthorName ?? '',
+            'sender_name': senderName,
+            'sender_id': senderId,
+            'post_id': postId,
+            'comment': commentText,
+            'is_read': false,
+            'created_at': FieldValue.serverTimestamp(),
+          });
+          return;
+        }
       }
 
-      // 2. Deteksi format mention @Nama di teks komentar
+      // 2. Deteksi teks mention manual @Nama jika tidak lewat tombol Balas
+      final List<String> targets = [];
       final regExp = RegExp(r'@([A-Za-z0-9_.\s]+?)(?=[,\n!?]|\s{2,}|$|\s[a-z0-9])', caseSensitive: false);
       for (final match in regExp.allMatches(commentText)) {
         final tag = match.group(1)?.trim();
@@ -4227,15 +4258,10 @@ class FeedNotificationHelper {
       }
 
       final cleanSender = senderName.trim().toLowerCase();
-      final cleanAuthor = postAuthorName.trim().toLowerCase();
 
       for (final target in targets) {
         final cleanTarget = target.toLowerCase();
-
-        // Jangan kirim ke diri sendiri
         if (cleanTarget == cleanSender) continue;
-
-        // Jangan kirim mention ganda ke pembuat postingan jika sudah dapat notifikasi komentar
         if (cleanAuthor.isNotEmpty && (cleanTarget == cleanAuthor || cleanAuthor.contains(cleanTarget))) {
           continue;
         }
@@ -4243,6 +4269,7 @@ class FeedNotificationHelper {
         await FirebaseFirestore.instance.collection('notifications').add({
           'type': 'mention',
           'recipient_name': target,
+          'recipient_id': '',
           'sender_name': senderName,
           'sender_id': senderId,
           'post_id': postId,

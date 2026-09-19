@@ -6,12 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/book_service.dart';
+import '../services/auth_service.dart';
 import 'book_detail_screen.dart';
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
 
-  // Tautan rilis resmi GitHub Releases
   static const String githubReleasesUrl = 'https://github.com/renaldimahmud/perpus-stielm-apk/releases/latest/download/app-release.apk';
 
   String _normalizeCoverUrl(String? url) {
@@ -32,6 +32,25 @@ class NotificationsScreen extends StatelessWidget {
       return 'https://drive.google.com/thumbnail?id=$fileId&sz=w600';
     }
     return trimmed;
+  }
+
+  String _formatTimeAgo(dynamic createdAt) {
+    if (createdAt == null) return 'Baru saja';
+    DateTime dt;
+    if (createdAt is Timestamp) {
+      dt = createdAt.toDate();
+    } else if (createdAt is DateTime) {
+      dt = createdAt;
+    } else {
+      return 'Baru saja';
+    }
+
+    final diff = DateTime.now().difference(dt);
+    if (diff.inSeconds < 60) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt lalu';
+    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+    if (diff.inDays < 7) return '${diff.inDays} hr lalu';
+    return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
   }
 
   Future<void> _launchGitHubReleases(BuildContext context) async {
@@ -57,6 +76,7 @@ class NotificationsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bookService = Provider.of<BookService>(context);
+    final authService = Provider.of<AuthService>(context);
     final newArrivals = bookService.books.reversed.take(5).toList();
 
     return Scaffold(
@@ -73,7 +93,6 @@ class NotificationsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         children: [
-          // Kartu Rilis Manual GitHub
           _buildGitHubReleaseCard(context),
 
           const SizedBox(height: 24),
@@ -112,116 +131,217 @@ class NotificationsScreen extends StatelessWidget {
 
           const SizedBox(height: 28),
 
-                    _buildSectionHeader('INTERAKSI & MENTION SAYA', Icons.alternate_email_rounded),
+          _buildSectionHeader('INTERAKSI & MENTION SAYA', Icons.alternate_email_rounded),
           const SizedBox(height: 10),
+
           FutureBuilder<SharedPreferences>(
             future: SharedPreferences.getInstance(),
             builder: (context, prefSnap) {
-              if (!prefSnap.hasData) return const SizedBox.shrink();
-              final myName = (prefSnap.data!.getString('user_name') ??
-                              prefSnap.data!.getString('nama') ??
-                              prefSnap.data!.getString('name') ?? '').trim().toLowerCase();
+              final myId = (authService.currentNpm ??
+                            prefSnap.data?.getString('user_id') ??
+                            prefSnap.data?.getString('npm') ?? '').trim();
+              final rawName = (authService.currentNama ??
+                              prefSnap.data?.getString('user_name') ??
+                              prefSnap.data?.getString('nama') ??
+                              'Sivitas').trim();
+              final myName = rawName.isNotEmpty ? rawName : 'Sivitas';
+              final myRole = (authService.currentRole ??
+                              prefSnap.data?.getString('user_role') ??
+                              'Mahasiswa').trim();
+
+              if (myId.isEmpty) {
+                return Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: const Center(
+                    child: Text(
+                      'Silakan masuk dengan akun perpustakaan untuk melihat notifikasi Anda.',
+                      style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
+                    ),
+                  ),
+                );
+              }
 
               return StreamBuilder<QuerySnapshot>(
                 stream: FirebaseFirestore.instance
                     .collection('notifications')
-                    .where('type', whereIn: ['mention', 'comment'])
-                    .orderBy('created_at', descending: true)
-                    .limit(10)
+                    .where('recipient_id', isEqualTo: myId)
                     .snapshots(),
                 builder: (context, notifSnap) {
-                  if (!notifSnap.hasData || notifSnap.data!.docs.isEmpty) {
+                  if (notifSnap.connectionState == ConnectionState.waiting && !notifSnap.hasData) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Center(child: CircularProgressIndicator(color: Color(0xFF0D47A1), strokeWidth: 2)),
+                    );
+                  }
+
+                  final docs = notifSnap.data?.docs ?? [];
+
+                  if (docs.isEmpty) {
                     return Container(
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
                       child: const Center(
                         child: Text(
-                          'Belum ada yang menandai Anda dalam diskusi.',
-                          style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
+                          'Belum ada interaksi atau sebutan untuk Anda di linimasa.',
+                          style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5, fontWeight: FontWeight.w500),
                         ),
                       ),
                     );
                   }
 
-                  final myId = prefSnap.data!.getString('user_id') ?? '';
-                  final myNotifs = notifSnap.data!.docs.where((doc) {
-                    final type = (doc['type'] ?? '').toString();
-                    if (type == 'comment') {
-                      final rId = (doc['recipient_id'] ?? '').toString();
-                      return myId.isNotEmpty && rId == myId;
-                    }
-                    final rName = (doc['recipient_name'] ?? '').toString().toLowerCase();
-                    return myName.isNotEmpty && rName.contains(myName);
-                  }).toList();
-
-                  if (myNotifs.isEmpty) {
-                    return Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: const Center(
-                        child: Text(
-                          'Belum ada interaksi mention untuk Anda.',
-                          style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
-                        ),
-                      ),
-                    );
-                  }
+                  final sortedDocs = List<QueryDocumentSnapshot>.from(docs)
+                    ..sort((a, b) {
+                      final aData = a.data() as Map<String, dynamic>;
+                      final bData = b.data() as Map<String, dynamic>;
+                      final aTime = aData['created_at'] as Timestamp?;
+                      final bTime = bData['created_at'] as Timestamp?;
+                      if (aTime == null && bTime == null) return 0;
+                      if (aTime == null) return 1;
+                      if (bTime == null) return -1;
+                      return bTime.compareTo(aTime);
+                    });
 
                   return Column(
-                    children: myNotifs.map((doc) {
+                    children: sortedDocs.take(15).map((doc) {
                       final data = doc.data() as Map<String, dynamic>;
                       final sender = (data['sender_name'] ?? 'Seseorang').toString();
-                      final comment = data['comment'] ?? '';
-                      final postId = data['post_id'] ?? '';
+                      final comment = (data['comment'] ?? '').toString();
+                      final postId = (data['post_id'] ?? '').toString();
+                      final type = (data['type'] ?? 'comment').toString();
+                      final isRead = data['is_read'] == true;
+                      final timeStr = _formatTimeAgo(data['created_at']);
+
+                      final isComment = type == 'comment';
+                      final titleText = isComment
+                          ? '$sender mengomentari postingan Anda'
+                          : '$sender menyebut Anda dalam komentar';
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF0FDF4),
+                          color: isRead ? Colors.white : const Color(0xFFF0FDF4),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFBBF7D0)),
+                          border: Border.all(
+                            color: isRead ? const Color(0xFFE2E8F0) : const Color(0xFF86EFAC),
+                            width: isRead ? 1 : 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: isRead ? 0.02 : 0.04),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
                         ),
                         child: ListTile(
-                          onTap: () {
-                            if (postId.toString().isNotEmpty) {
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                          onTap: () async {
+                            if (!isRead) {
+                              try {
+                                await doc.reference.update({'is_read': true});
+                              } catch (_) {}
+                            }
+
+                            if (postId.isNotEmpty && context.mounted) {
                               showModalBottomSheet(
                                 context: context,
                                 isScrollControlled: true,
                                 backgroundColor: Colors.transparent,
                                 builder: (_) => FullCommentSheet(
                                   postId: postId,
-                                  currentUserId: prefSnap.data!.getString('user_id') ?? 'guest',
-                                  currentUserName: prefSnap.data!.getString('user_name') ?? 'Sivitas',
-                                  currentUserRole: prefSnap.data!.getString('user_role') ?? 'Mahasiswa',
+                                  currentUserId: myId,
+                                  currentUserName: myName,
+                                  currentUserRole: myRole,
                                 ),
                               );
                             }
                           },
-                          leading: const CircleAvatar(
-                            backgroundColor: Color(0xFF19B88A),
-                            child: Icon(Icons.alternate_email_rounded, color: Colors.white, size: 20),
+                          leading: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              CircleAvatar(
+                                backgroundColor: isComment ? const Color(0xFFEFF6FF) : const Color(0xFFECFDF5),
+                                child: Icon(
+                                  isComment ? Icons.chat_bubble_outline_rounded : Icons.alternate_email_rounded,
+                                  color: isComment ? const Color(0xFF1D4ED8) : const Color(0xFF059669),
+                                  size: 20,
+                                ),
+                              ),
+                              if (!isRead)
+                                Positioned(
+                                  top: -2,
+                                  right: -2,
+                                  child: Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: Colors.redAccent,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: Colors.white, width: 1.5),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                          title: Text(
-                            (data['type'] == 'comment')
-                                ? '$sender mengomentari postingan Anda'
-                                : '$sender menyebut Anda dalam komentar',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  titleText,
+                                  style: TextStyle(
+                                    fontWeight: isRead ? FontWeight.w600 : FontWeight.w800,
+                                    fontSize: 13,
+                                    color: const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ),
+                              if (!isRead)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFDCFCE7),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Text(
+                                    'Baru',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF15803D),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                          subtitle: Text(
-                            comment,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  comment,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.3),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  timeStr,
+                                  style: TextStyle(fontSize: 10.5, color: Colors.grey.shade500, fontWeight: FontWeight.w500),
+                                ),
+                              ],
+                            ),
                           ),
-                          trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF19B88A)),
+                          trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8), size: 18),
                         ),
                       );
                     }).toList(),
