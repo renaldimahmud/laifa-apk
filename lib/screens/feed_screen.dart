@@ -77,6 +77,32 @@ class _FeedScreenState extends State<FeedScreen> {
     return available.isNotEmpty ? available.first : 'Umum';
   }
 
+  bool _isGroupAccessible(String group) {
+    final role = _resolveRole(widget.currentUserRole, widget.currentUserId);
+    if (role == 'Admin' || role == 'Dosen' || role == 'Staf') {
+      return true;
+    }
+    if (group.toLowerCase() == 'umum') {
+      return true;
+    }
+
+    final normUser = widget.currentUserProdi.toLowerCase();
+    final normGroup = group.toLowerCase();
+
+    if (normGroup.contains('s1') && normUser.contains('s1')) {
+      return true;
+    }
+    if ((normGroup.contains('d3') || normGroup.contains('kp')) &&
+        (normUser.contains('d3') || normUser.contains('kp'))) {
+      return true;
+    }
+    if (normGroup.contains('s2') && normUser.contains('s2')) {
+      return true;
+    }
+
+    return false;
+  }
+
   bool get _canPostInCurrentGroup {
     final role = _resolveRole(widget.currentUserRole, widget.currentUserId);
     if (role == 'Admin' || role == 'Dosen' || role == 'Staf') {
@@ -924,32 +950,78 @@ class _FeedScreenState extends State<FeedScreen> {
                       child: Row(
                         children: _mainGroups.map((grp) {
                           final isSelected = _selectedGroup == grp;
+                          final isAccessible = _isGroupAccessible(grp);
                           return Padding(
                             padding: const EdgeInsets.only(right: 8),
                             child: InkWell(
-                              onTap: () => setState(() {
-                                _selectedGroup = grp;
-                                _selectedCategory = 'Semua';
-                                _updateFeedStream();
-                              }),
+                              onTap: () {
+                                if (!isAccessible) {
+                                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Row(
+                                        children: [
+                                          const Icon(Icons.lock_rounded, color: Colors.amberAccent, size: 20),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Text(
+                                              'Grup $grp digembok. Akses khusus civitas jenjang terkait.',
+                                              style: const TextStyle(fontSize: 12),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      backgroundColor: const Color(0xFF0F2C59),
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                      duration: const Duration(seconds: 2),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                setState(() {
+                                  _selectedGroup = grp;
+                                  _selectedCategory = 'Semua';
+                                  _updateFeedStream();
+                                });
+                              },
                               borderRadius: BorderRadius.circular(20),
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 200),
                                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7.5),
                                 decoration: BoxDecoration(
-                                  color: isSelected ? const Color(0xFF19B88A) : const Color(0xFF0F2C59),
+                                  color: isSelected
+                                      ? const Color(0xFF19B88A)
+                                      : (isAccessible ? const Color(0xFF0F2C59) : const Color(0xFF1E293B)),
                                   borderRadius: BorderRadius.circular(20),
                                   border: Border.all(
-                                    color: isSelected ? const Color(0xFF19B88A) : Colors.white12,
+                                    color: isSelected
+                                        ? const Color(0xFF19B88A)
+                                        : (isAccessible ? Colors.white12 : Colors.white10),
                                   ),
                                 ),
-                                child: Text(
-                                  grp,
-                                  style: TextStyle(
-                                    color: isSelected ? Colors.white : const Color(0xFFCBD5E1),
-                                    fontSize: 12,
-                                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                                  ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      grp,
+                                      style: TextStyle(
+                                        color: isSelected
+                                            ? Colors.white
+                                            : (isAccessible ? const Color(0xFFCBD5E1) : Colors.white38),
+                                        fontSize: 12,
+                                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                      ),
+                                    ),
+                                    if (!isAccessible) ...[
+                                      const SizedBox(width: 5),
+                                      const Icon(
+                                        Icons.lock_rounded,
+                                        size: 13,
+                                        color: Colors.white38,
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                             ),

@@ -31,10 +31,13 @@ class AuthService extends ChangeNotifier {
     final savedNpm = prefs.getString('user_npm');
     final savedNama = prefs.getString('user_nama');
     final loggedIn = prefs.getBool('is_logged_in') ?? false;
+      final savedProdi = prefs.getString('user_prodi');
 
     if (loggedIn && savedNpm != null) {
       _currentNpm = savedNpm;
       _currentNama = savedNama ?? savedNpm;
+      _currentProdi = savedProdi ?? 'Umum';
+      
       _isLoggedIn = true;
       notifyListeners();
       return true;
@@ -92,7 +95,8 @@ class AuthService extends ChangeNotifier {
       if (response.statusCode == 200) {
         final res = jsonDecode(response.body);
         if (res['success'] == true || res['status'] == 'success') {
-          _isLoggedIn = true;
+          
+      _isLoggedIn = true;
           _currentNpm = cleanNpm;
 
           // Ekstraksi nama: dukung nested res['data']['nama'] maupun root res['nama']
@@ -124,6 +128,21 @@ class AuthService extends ChangeNotifier {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString('user_npm', _currentNpm!);
           await prefs.setString('user_nama', _currentNama!);
+
+          // Ekstrak keterangan / prodi dari respons backend
+          dynamic rawProdi = dataObj?['keterangan'] ??
+                            dataObj?['prodi'] ??
+                            res['keterangan'] ??
+                            res['prodi'] ??
+                            res['user']?['keterangan'] ??
+                            res['user']?['prodi'];
+
+          if (rawProdi != null && rawProdi.toString().trim().isNotEmpty) {
+            _currentProdi = rawProdi.toString().trim();
+          } else {
+            _currentProdi = 'Umum';
+          }
+          await prefs.setString('user_prodi', _currentProdi!);
           await prefs.setBool('is_logged_in', true);
 
             debugPrint('================ [DEBUG LOGIN] ================');

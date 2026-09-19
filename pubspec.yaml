@@ -1,7 +1,7 @@
-﻿name: perpus_stielm
+name: perpus_stielm
 description: "Aplikasi Perpustakaan Digital STIE Latifah Mubarokiyah"
 publish_to: 'none'
-version: 1.0.6+8
+version: 1.0.8+8
 
 environment:
   sdk: ^3.5.0
@@ -64,6 +64,8 @@ flutter_launcher_icons:
   ios: true
   image_path: "assets/images/Ikon APK/poli.png"
   min_sdk_android: 21
+
+
 
 
 
