@@ -353,7 +353,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
   void _openCreatePostModal({String initialCategory = 'Umum'}) {
     final contentController = TextEditingController();
-    File? selectedImage;
+    List<File> selectedImages = [];
     
     final allowedCats = _getAllowedPostCategories(_selectedGroup);
     String targetCat = initialCategory;
@@ -372,14 +372,43 @@ class _FeedScreenState extends State<FeedScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) {
           Future<void> pickImage(ImageSource source) async {
-            try {
-              final picked = await _picker.pickImage(source: source, imageQuality: 70, maxWidth: 1080, maxHeight: 1080);
-              if (picked != null) {
-                setModalState(() {
-                  selectedImage = File(picked.path);
-                });
-              }
-            } catch (e) {
+              try {
+                if (source == ImageSource.gallery) {
+                  final remaining = 5 - selectedImages.length;
+                  if (remaining <= 0) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(content: Text('Maksimal 5 foto per postingan')),
+                    );
+                    return;
+                  }
+                  final pickedList = await _picker.pickMultiImage(imageQuality: 70, maxWidth: 1080, maxHeight: 1080);
+                  if (pickedList.isNotEmpty) {
+                    setModalState(() {
+                      for (final p in pickedList.take(remaining)) {
+                        selectedImages.add(File(p.path));
+                      }
+                    });
+                    if (pickedList.length > remaining && ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        SnackBar(content: Text('Hanya $remaining foto yang ditambahkan (maksimal 5 foto)')),
+                      );
+                    }
+                  }
+                } else {
+                  if (selectedImages.length >= 5) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(content: Text('Maksimal 5 foto per postingan')),
+                    );
+                    return;
+                  }
+                  final picked = await _picker.pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1080, maxHeight: 1080);
+                  if (picked != null) {
+                    setModalState(() {
+                      selectedImages.add(File(picked.path));
+                    });
+                  }
+                }
+              } catch (e) {
               if (ctx.mounted) {
                 ScaffoldMessenger.of(ctx).showSnackBar(
                   SnackBar(content: Text('Gagal memilih gambar: $e')),
@@ -506,32 +535,96 @@ class _FeedScreenState extends State<FeedScreen> {
                       contentPadding: const EdgeInsets.all(16),
                     ),
                   ),
-                  if (selectedImage != null) ...[
+                  if (selectedImages.isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    Stack(
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: Image.file(
-                            selectedImage!,
-                            width: double.infinity,
-                            height: 180,
-                            fit: BoxFit.cover,
-                          ),
+                        Text(
+                          'Foto Terpilih (${selectedImages.length}/5):',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
                         ),
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: InkWell(
-                            onTap: () => setModalState(() => selectedImage = null),
-                            child: Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: const BoxDecoration(color: Colors.black87, shape: BoxShape.circle),
-                              child: const Icon(Icons.close, color: Colors.white, size: 16),
-                            ),
-                          ),
+                        TextButton(
+                          style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(50, 24)),
+                          onPressed: () => setModalState(() => selectedImages.clear()),
+                          child: const Text('Hapus Semua', style: TextStyle(fontSize: 11.5, color: Colors.redAccent)),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      height: 104,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: selectedImages.length < 5 ? selectedImages.length + 1 : selectedImages.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (context, idx) {
+                          if (idx == selectedImages.length && selectedImages.length < 5) {
+                            return InkWell(
+                              onTap: () => pickImage(ImageSource.gallery),
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                width: 96,
+                                height: 100,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                                ),
+                                child: const Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.add_photo_alternate_rounded, color: Color(0xFF1769FF), size: 26),
+                                    SizedBox(height: 4),
+                                    Text('Tambah', style: TextStyle(fontSize: 11, color: Color(0xFF1769FF), fontWeight: FontWeight.bold)),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }
+                          final img = selectedImages[idx];
+                          return Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.file(
+                                  img,
+                                  width: 96,
+                                  height: 100,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                              Positioned(
+                                top: 4,
+                                left: 4,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '${idx + 1}',
+                                    style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                top: 4,
+                                right: 4,
+                                child: InkWell(
+                                  onTap: () => setModalState(() => selectedImages.removeAt(idx)),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: const BoxDecoration(color: Colors.black87, shape: BoxShape.circle),
+                                    child: const Icon(Icons.close, color: Colors.white, size: 12),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                     ),
                   ],
                   const SizedBox(height: 14),
@@ -578,35 +671,40 @@ class _FeedScreenState extends State<FeedScreen> {
                       ),
                       onPressed: () {
                         final text = contentController.text.trim();
-                        final imgFile = selectedImage;
-                        if (text.isEmpty && imgFile == null) return;
+                        final imgs = List<File>.from(selectedImages);
+                        if (text.isEmpty && imgs.isEmpty) return;
 
                         final messenger = ScaffoldMessenger.of(context);
                         Navigator.pop(ctx);
 
                         messenger.showSnackBar(
-                          const SnackBar(
+                          SnackBar(
                             content: Row(
                               children: [
-                                SizedBox(
+                                const SizedBox(
                                   width: 16,
                                   height: 16,
                                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                                 ),
-                                SizedBox(width: 12),
-                                Text('Mengunggah postingan ke linimasa...'),
+                                const SizedBox(width: 12),
+                                Text(imgs.isNotEmpty
+                                    ? 'Mengunggah ${imgs.length} foto ke linimasa...'
+                                    : 'Mengunggah postingan ke linimasa...'),
                               ],
                             ),
-                            duration: Duration(seconds: 2),
+                            duration: const Duration(seconds: 4),
                             behavior: SnackBarBehavior.floating,
                           ),
                         );
 
                         () async {
                           try {
-                            String? imageUrl;
-                            if (imgFile != null) {
-                              imageUrl = await _uploadImageToDrive(imgFile);
+                            final List<String> uploadedUrls = [];
+                            for (final img in imgs) {
+                              final u = await _uploadImageToDrive(img);
+                              if (u != null && u.isNotEmpty) {
+                                uploadedUrls.add(u);
+                              }
                             }
 
                             await _firestore.collection('campus_feed').add({
@@ -616,27 +714,19 @@ class _FeedScreenState extends State<FeedScreen> {
                               'group': _selectedGroup,
                               'category': category,
                               'content': text,
-                              'image_url': imageUrl,
+                              'image_url': uploadedUrls.isNotEmpty ? uploadedUrls.first : null,
+                              'image_urls': uploadedUrls,
                               'likes_count': 0,
                               'liked_by': <String>[],
                               'user_reactions': <String, dynamic>{},
                               'comments_count': 0,
                               'created_at': FieldValue.serverTimestamp(),
                             });
-
-                            messenger.showSnackBar(
-                              const SnackBar(
-                                content: Text('Postingan berhasil dibagikan!'),
-                                backgroundColor: Color(0xFF19B88A),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
                           } catch (e) {
                             messenger.showSnackBar(
                               SnackBar(
                                 content: Text('Gagal mengirim postingan: $e'),
-                                backgroundColor: Colors.red.shade700,
-                                behavior: SnackBarBehavior.floating,
+                                backgroundColor: Colors.redAccent,
                               ),
                             );
                           }
@@ -705,6 +795,101 @@ class _FeedScreenState extends State<FeedScreen> {
         'user_reactions': userReactions,
       });
     }
+  }
+
+    void _showEditPostDialog(String postId, String currentContent) {
+    final editController = TextEditingController(text: currentContent);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.edit_note_rounded, color: Color(0xFF0D47A1), size: 24),
+            SizedBox(width: 8),
+            Text('Edit Kiriman', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Perbarui isi kiriman Anda:',
+              style: TextStyle(fontSize: 12.5, color: Colors.grey),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: editController,
+              maxLines: 5,
+              minLines: 2,
+              decoration: InputDecoration(
+                hintText: 'Tulis isi postingan...',
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFF0D47A1), width: 1.5),
+                ),
+                contentPadding: const EdgeInsets.all(12),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0D47A1),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () async {
+              final newText = editController.text.trim();
+              if (newText.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Isi postingan tidak boleh kosong!')),
+                );
+                return;
+              }
+              Navigator.pop(ctx);
+              try {
+                await _firestore.collection('campus_feed').doc(postId).update({
+                  'content': newText,
+                  'is_edited': true,
+                  'updated_at': FieldValue.serverTimestamp(),
+                });
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Kiriman berhasil diperbarui!'),
+                      backgroundColor: Color(0xFF10B981),
+                    ),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Gagal memperbarui kiriman: $e'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _confirmDeletePost(String postId) {
@@ -786,11 +971,15 @@ class _FeedScreenState extends State<FeedScreen> {
     );
   }
 
-  void _openFullscreenImage(String imageUrl) {
+  void _openFullscreenImage(String imageUrl, [List<String>? allUrls, int initialIndex = 0]) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => FullscreenImageViewer(imageUrl: imageUrl),
+        builder: (_) => FullscreenImageViewer(
+          imageUrl: imageUrl,
+          imageUrls: allUrls,
+          initialIndex: initialIndex,
+        ),
       ),
     );
   }
@@ -1179,6 +1368,7 @@ class _FeedScreenState extends State<FeedScreen> {
                         onToggleLike: _toggleLike,
                         onApplyReaction: _applyPostReaction,
                         onDeletePost: _confirmDeletePost,
+                          onEditPost: _showEditPostDialog,
                         onOpenComments: (pId, pAuthId, pAuthName) => _openCommentsModal(pId, pAuthId, pAuthName),
                         onOpenFullscreenImage: _openFullscreenImage,
                         onOpenYoutube: (pId, vId) => _openDedicatedVideoPage(data, pId, vId),
@@ -1228,8 +1418,9 @@ class FeedPostCard extends StatefulWidget {
   final Future<void> Function(String, List<dynamic>) onToggleLike;
   final Future<void> Function(String, String) onApplyReaction;
   final void Function(String) onDeletePost;
+  final void Function(String, String)? onEditPost;
   final void Function(String, String, String) onOpenComments;
-  final void Function(String) onOpenFullscreenImage;
+  final void Function(String, [List<String>?, int]) onOpenFullscreenImage;
   final void Function(String, String) onOpenYoutube;
   final void Function(String, String) onOpenTiktok;
 
@@ -1246,6 +1437,7 @@ class FeedPostCard extends StatefulWidget {
     required this.onToggleLike,
     required this.onApplyReaction,
     required this.onDeletePost,
+    this.onEditPost,
     required this.onOpenComments,
     required this.onOpenFullscreenImage,
     required this.onOpenYoutube,
@@ -1508,6 +1700,10 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
 
     final content = (widget.data['content'] ?? '').toString();
     final imageUrl = widget.data['image_url'] as String?;
+      final rawImageUrls = widget.data['image_urls'];
+      final List<String> allImageUrls = rawImageUrls is List
+          ? rawImageUrls.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+          : (imageUrl != null && imageUrl.isNotEmpty ? [imageUrl] : []);
     final ytId = _FeedScreenState.extractYoutubeId(content);
     final tiktokUrl = _FeedScreenState.extractTiktokUrl(content);
 
@@ -1634,31 +1830,11 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                         ),
                       ),
           ),
-          if (imageUrl != null && imageUrl.isNotEmpty) ...[
+          if (allImageUrls.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: GestureDetector(
-                onDoubleTap: () => widget.onOpenFullscreenImage(imageUrl),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: CachedNetworkImage(
-                    imageUrl: imageUrl,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Container(
-                      height: 220,
-                      color: const Color(0xFFE2E8F0),
-                      child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                    ),
-                    errorWidget: (context, url, error) => Container(
-                      height: 140,
-                      color: const Color(0xFFE2E8F0),
-                      child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40)),
-                    ),
-                  ),
-                ),
-              ),
+            PostImageCarousel(
+              imageUrls: allImageUrls,
+              onOpenFullscreen: (url, all, idx) => widget.onOpenFullscreenImage(url, all, idx),
             ),
           ],
           if (ytId != null) ...[
@@ -1866,10 +2042,168 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
   }
 }
 
-class FullscreenImageViewer extends StatefulWidget {
-  final String imageUrl;
+// ==========================================
+// WIDGET CAROUSEL MULTI-GAMBAR LINIMASA
+// ==========================================
+class PostImageCarousel extends StatefulWidget {
+  final List<String> imageUrls;
+  final void Function(String imageUrl, List<String> allUrls, int index)? onOpenFullscreen;
 
-  const FullscreenImageViewer({super.key, required this.imageUrl});
+  const PostImageCarousel({
+    super.key,
+    required this.imageUrls,
+    this.onOpenFullscreen,
+  });
+
+  @override
+  State<PostImageCarousel> createState() => _PostImageCarouselState();
+}
+
+class _PostImageCarouselState extends State<PostImageCarousel> {
+  int _currentIndex = 0;
+  late final PageController _pageController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.imageUrls.isEmpty) return const SizedBox.shrink();
+
+    if (widget.imageUrls.length == 1) {
+      final url = widget.imageUrls.first;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: GestureDetector(
+          onTap: () => widget.onOpenFullscreen?.call(url, widget.imageUrls, 0),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: CachedNetworkImage(
+              imageUrl: url,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              placeholder: (_, __) => Container(
+                height: 230,
+                color: const Color(0xFFE2E8F0),
+                child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              ),
+              errorWidget: (_, __, ___) => Container(
+                height: 140,
+                color: const Color(0xFFE2E8F0),
+                child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Stack(
+              children: [
+                SizedBox(
+                  height: 280,
+                  width: double.infinity,
+                  child: PageView.builder(
+                    controller: _pageController,
+                    itemCount: widget.imageUrls.length,
+                    onPageChanged: (idx) => setState(() => _currentIndex = idx),
+                    itemBuilder: (context, i) {
+                      final url = widget.imageUrls[i];
+                      return GestureDetector(
+                        onTap: () => widget.onOpenFullscreen?.call(url, widget.imageUrls, i),
+                        child: CachedNetworkImage(
+                          imageUrl: url,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => Container(
+                            color: const Color(0xFFE2E8F0),
+                            child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                          ),
+                          errorWidget: (_, __, ___) => Container(
+                            color: const Color(0xFFE2E8F0),
+                            child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40)),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Positioned(
+                  top: 10,
+                  right: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      '${_currentIndex + 1}/${widget.imageUrls.length}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(
+            widget.imageUrls.length,
+            (dotIdx) => AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: _currentIndex == dotIdx ? 18 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: _currentIndex == dotIdx ? const Color(0xFF1769FF) : Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ==========================================
+// PENAMPIL LAYAR PENUH MULTI-GAMBAR (SWIPEABLE)
+// ==========================================
+class FullscreenImageViewer extends StatefulWidget {
+  final String? imageUrl;
+  final List<String>? imageUrls;
+  final int initialIndex;
+
+  const FullscreenImageViewer({
+    super.key,
+    this.imageUrl,
+    this.imageUrls,
+    this.initialIndex = 0,
+  });
 
   @override
   State<FullscreenImageViewer> createState() => _FullscreenImageViewerState();
@@ -1877,34 +2211,46 @@ class FullscreenImageViewer extends StatefulWidget {
 
 class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
   bool _isDownloading = false;
+  late final List<String> _urls;
+  late int _currentIndex;
+  late final PageController _pageController;
+
+  @override
+  void initState() {
+    super.initState();
+    _urls = widget.imageUrls != null && widget.imageUrls!.isNotEmpty
+        ? widget.imageUrls!
+        : (widget.imageUrl != null && widget.imageUrl!.isNotEmpty ? [widget.imageUrl!] : []);
+    _currentIndex = widget.initialIndex.clamp(0, _urls.isEmpty ? 0 : _urls.length - 1);
+    _pageController = PageController(initialPage: _currentIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 
   Future<void> _downloadImageToDevice(BuildContext context) async {
+    if (_urls.isEmpty) return;
+    final currentUrl = _urls[_currentIndex];
     setState(() => _isDownloading = true);
     try {
-      final response = await http.get(Uri.parse(widget.imageUrl));
+      final response = await http.get(Uri.parse(currentUrl));
       if (response.statusCode == 200) {
         final bytes = response.bodyBytes;
 
         Directory? targetDir;
         final candidates = [
           Directory('/storage/emulated/0/Download'),
-          Directory('/storage/emulated/0/Download/STIELM'),
           Directory('/storage/emulated/0/Pictures'),
         ];
-
         for (final dir in candidates) {
-          try {
-            if (!dir.existsSync()) {
-              dir.createSync(recursive: true);
-            }
-            final testFile = File('${dir.path}/.test_write');
-            testFile.writeAsStringSync('ok');
-            testFile.deleteSync();
+          if (dir.existsSync()) {
             targetDir = dir;
             break;
-          } catch (_) {}
+          }
         }
-
         targetDir ??= Directory.systemTemp;
 
         final fileName = 'STIELM_${DateTime.now().millisecondsSinceEpoch}.jpg';
@@ -1914,26 +2260,16 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Foto berhasil disimpan:\n$fileName'),
+              content: Text('Foto berhasil disimpan ke galeri:\n$fileName'),
               backgroundColor: const Color(0xFF19B88A),
-              behavior: SnackBarBehavior.floating,
-              duration: const Duration(seconds: 3),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
           );
         }
-      } else {
-        throw Exception('Gagal mengunduh berkas gambar');
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal menyimpan gambar: $e'),
-            backgroundColor: Colors.red.shade700,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          ),
+          SnackBar(content: Text('Gagal menyimpan foto: $e')),
         );
       }
     } finally {
@@ -1946,53 +2282,50 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.black.withValues(alpha: 0.6),
-        foregroundColor: Colors.white,
-        elevation: 0,
+        backgroundColor: Colors.black,
+        iconTheme: const IconThemeData(color: Colors.white),
+        title: _urls.length > 1
+            ? Text(
+                '${_currentIndex + 1} dari ${_urls.length}',
+                style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+              )
+            : null,
         actions: [
-          if (_isDownloading)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
-            )
-          else
-            PopupMenuButton<String>(
-              icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
-              onSelected: (val) {
-                if (val == 'download') _downloadImageToDevice(context);
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem(
-                  value: 'download',
-                  child: Row(
-                    children: [
-                      Icon(Icons.download_rounded, color: Color(0xFF1769FF), size: 20),
-                      SizedBox(width: 10),
-                      Text('Simpan ke Penyimpanan HP', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          IconButton(
+            icon: _isDownloading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.download_rounded, color: Colors.white),
+            onPressed: _isDownloading ? null : () => _downloadImageToDevice(context),
+          ),
         ],
       ),
-      body: Center(
-        child: InteractiveViewer(
-          minScale: 0.8,
-          maxScale: 4.0,
-          child: CachedNetworkImage(
-            imageUrl: widget.imageUrl,
-            fit: BoxFit.contain,
-            placeholder: (_, __) => const Center(child: CircularProgressIndicator(color: Colors.white)),
-            errorWidget: (_, __, ___) => const Icon(Icons.broken_image_rounded, color: Colors.white54, size: 60),
-          ),
-        ),
-      ),
+      body: _urls.isEmpty
+          ? const Center(child: Text('Foto tidak ditemukan', style: TextStyle(color: Colors.white70)))
+          : PageView.builder(
+              controller: _pageController,
+              itemCount: _urls.length,
+              onPageChanged: (i) => setState(() => _currentIndex = i),
+              itemBuilder: (context, i) {
+                return InteractiveViewer(
+                  maxScale: 4.0,
+                  child: Center(
+                    child: CachedNetworkImage(
+                      imageUrl: _urls[i],
+                      fit: BoxFit.contain,
+                      placeholder: (_, __) => const Center(child: CircularProgressIndicator(color: Colors.white)),
+                      errorWidget: (_, __, ___) => const Icon(Icons.broken_image_rounded, color: Colors.white54, size: 60),
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
-}
-
-class FullCommentSheet extends StatefulWidget {
+}class FullCommentSheet extends StatefulWidget {
   final String postId;
   final String postAuthorId;
   final String postAuthorName;
