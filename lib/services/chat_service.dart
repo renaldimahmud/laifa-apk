@@ -16,6 +16,7 @@ class ChatMessage {
   final String? attachmentType;
   final bool isEdited;
   final bool isDeleted;
+  final bool isRead;
   final DateTime createdAt;
 
   ChatMessage({
@@ -30,6 +31,7 @@ class ChatMessage {
     this.attachmentType,
     this.isEdited = false,
     this.isDeleted = false,
+    this.isRead = false,
     required this.createdAt,
   });
 
@@ -46,6 +48,7 @@ class ChatMessage {
       attachmentType: map['attachment_type'],
       isEdited: map['is_edited'] == true,
       isDeleted: map['is_deleted'] == true,
+      isRead: map['is_read'] == true,
       createdAt: DateTime.tryParse(map['created_at'] ?? '') ?? DateTime.now(),
     );
   }
@@ -92,6 +95,31 @@ class ChatService {
     } catch (e) {
       debugPrint('Get contacts error: $e');
       return [];
+    }
+  }
+
+    static Stream<List<Map<String, dynamic>>> getIncomingMessagesStream(String myNpm) {
+    final cleanNpm = myNpm.trim();
+    if (cleanNpm.isEmpty) return const Stream.empty();
+    return _client
+        .from('direct_messages')
+        .stream(primaryKey: ['id'])
+        .eq('receiver_npm', cleanNpm);
+  }
+
+  static Future<void> markMessagesAsRead({
+    required String roomId,
+    required String myNpm,
+  }) async {
+    try {
+      await _client
+          .from('direct_messages')
+          .update({'is_read': true})
+          .eq('room_id', roomId)
+          .eq('receiver_npm', myNpm.trim())
+          .eq('is_read', false);
+    } catch (e) {
+      debugPrint('Mark as read error: $e');
     }
   }
 

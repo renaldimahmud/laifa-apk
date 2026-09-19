@@ -40,6 +40,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void initState() {
     super.initState();
     _roomId = ChatService.getRoomId(widget.myNpm, widget.targetNpm);
+    ChatService.markMessagesAsRead(roomId: _roomId, myNpm: widget.myNpm);
   }
 
   void _scrollToBottom() {

@@ -147,39 +147,104 @@ class _ChatContactsSheetState extends State<ChatContactsSheet> {
                           ),
                         ),
                       )
-                    : ListView.separated(
-                        itemCount: _filtered.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1),
-                        itemBuilder: (context, i) {
-                          final c = _filtered[i];
-                          final name = c['name'] ?? 'Civitas';
-                          final npm = c['npm'] ?? '-';
-                          final role = c['role'] ?? 'Mahasiswa';
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                            leading: CircleAvatar(
-                              backgroundColor: const Color(0xFF0D47A1),
-                              child: Text(
-                                name.isNotEmpty ? name[0].toUpperCase() : '?',
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                            title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                            subtitle: Text('User ID: $npm • $role'),
-                            trailing: const Icon(Icons.chevron_right, color: Colors.grey),
-                            onTap: () {
-                              Navigator.pop(context);
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ChatRoomScreen(
-                                    myNpm: widget.myNpm,
-                                    myName: widget.myName,
-                                    targetNpm: npm,
-                                    targetName: name,
-                                    gasUrl: widget.gasUrl,
+                    : StreamBuilder<List<Map<String, dynamic>>>(
+                        stream: ChatService.getIncomingMessagesStream(widget.myNpm),
+                        builder: (context, snapshot) {
+                          final incoming = snapshot.data ?? [];
+                          final unreadCounts = <String, int>{};
+                          for (final m in incoming) {
+                            if (m['is_read'] == false) {
+                              final s = (m['sender_npm'] ?? '').toString().trim();
+                              unreadCounts[s] = (unreadCounts[s] ?? 0) + 1;
+                            }
+                          }
+
+                          return ListView.separated(
+                            itemCount: _filtered.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            itemBuilder: (context, i) {
+                              final c = _filtered[i];
+                              final name = c['name'] ?? 'Civitas';
+                              final userId = c['npm'] ?? '-';
+                              final role = c['role'] ?? 'Mahasiswa';
+                              final unread = unreadCounts[userId.toString().trim()] ?? 0;
+
+                              return ListTile(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                                leading: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    CircleAvatar(
+                                      backgroundColor: const Color(0xFF0D47A1),
+                                      child: Text(
+                                        name.isNotEmpty ? name[0].toUpperCase() : '?',
+                                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                                      ),
+                                    ),
+                                    if (unread > 0)
+                                      Positioned(
+                                        right: -2,
+                                        bottom: -2,
+                                        child: Container(
+                                          width: 12,
+                                          height: 12,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFEF4444),
+                                            shape: BoxShape.circle,
+                                            border: Border.all(color: Colors.white, width: 2),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                title: Text(
+                                  name,
+                                  style: TextStyle(
+                                    fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
+                                    color: const Color(0xFF0F2C59),
                                   ),
                                 ),
+                                subtitle: Text('User ID: $userId • $role'),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (unread > 0) ...[
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFEF4444),
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          unread > 99 ? '99+' : '$unread',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            height: 1.0,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                    ],
+                                    const Icon(Icons.chevron_right, color: Colors.grey),
+                                  ],
+                                ),
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => ChatRoomScreen(
+                                        myNpm: widget.myNpm,
+                                        myName: widget.myName,
+                                        targetNpm: userId,
+                                        targetName: name,
+                                        gasUrl: widget.gasUrl,
+                                      ),
+                                    ),
+                                  );
+                                },
                               );
                             },
                           );
