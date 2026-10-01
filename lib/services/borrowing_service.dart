@@ -1,14 +1,9 @@
-import '../constants/api_constants.dart';
-import '../utils/network_helper.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/borrowing.dart';
 import '../models/reading_stat.dart';
 
 class BorrowingService extends ChangeNotifier {
-  static const String apiUrl = ApiConstants.gasMainUrl;
-
   List<Borrowing> _borrowings = [];
   List<ReadingStat> _leaderboard = [];
   ReadingStat? _myStat;
@@ -21,118 +16,181 @@ class BorrowingService extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
-  // Helper internal untuk mengeksekusi request POST dengan penanganan redirect GAS
-  Future<http.Response> _postGas(Map<String, dynamic> body) async {
-    return await NetworkHelper.retry(
-      maxAttempts: 2,
-      delay: const Duration(milliseconds: 1500),
-      action: () async {
-        var response = await http.post(
-          Uri.parse(apiUrl),
-          body: jsonEncode(body),
-        ).timeout(const Duration(seconds: 15));
-
-        if (response.statusCode == 302 || response.statusCode == 301) {
-          final location = response.headers['location'];
-          if (location != null) {
-            response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-          }
-        }
-        return response;
-      },
-    );
-  }
-
+  // ========== PINJAMAN ANGGOTA ==========
   Future<void> fetchBorrowings(String npm) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final response = await _postGas({'action': 'get_borrowings', 'npm': npm});
+      final response = await Supabase.instance.client
+          .from('borrowings')
+          .select()
+          .eq('student_npm', npm.trim())
+          .order('borrow_date', ascending: false);
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          _borrowings = (data['data'] as List)
-              .map((item) => Borrowing.fromJson(item))
-              .toList();
-        } else {
-          _errorMessage = data['message'];
-        }
-      }
+      _borrowings = (response as List)
+          .map((item) => Borrowing.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
     } catch (e) {
       _errorMessage = 'Gagal memuat data peminjaman: $e';
+      debugPrint('Error fetchBorrowings Supabase: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-
-    _isLoading = false;
-    notifyListeners();
   }
 
-  Future<void> fetchReadingStats(String npm) async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      final response = await _postGas({'action': 'get_reading_stats', 'npm': npm});
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          _leaderboard = (data['leaderboard'] as List)
-              .map((item) => ReadingStat.fromJson(item))
-              .toList();
-          if (data['my_stat'] != null) {
-            _myStat = ReadingStat.fromJson(data['my_stat']);
-          }
-        } else {
-          _errorMessage = data['message'];
-        }
-      }
-    } catch (e) {
-      _errorMessage = 'Gagal memuat statistik: $e';
-    }
-
-    _isLoading = false;
-    notifyListeners();
-  }
-
+  // ========== PENGEMBALIAN BUKU ==========
   Future<bool> returnBook(String borrowingId) async {
     _isLoading = true;
     notifyListeners();
 
     try {
-      final response = await _postGas({'action': 'return_book', 'id': borrowingId});
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      await Supabase.instance.client.from('borrowings').update({
+        'status': 'returned',
+        'return_date': today,
+      }).eq('id', borrowingId);
 
       _isLoading = false;
       notifyListeners();
-      return response.statusCode == 200 && jsonDecode(response.body)['success'] == true;
+      return true;
     } catch (e) {
+      debugPrint('Error returnBook Supabase: $e');
       _isLoading = false;
       notifyListeners();
       return false;
     }
   }
 
+  // ========== STATISTIK & LEADERBOARD BACA ==========
+  Future<void> fetchReadingStats(String npm) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final client = Supabase.instance.client;
+
+      // 1. Ambil Leaderboard Top 50
+      final leaderboardRes = await client
+          .from('reading_stats')
+          .select()
+          .order('total_minutes', ascending: false)
+          .limit(50);
+
+      _leaderboard = (leaderboardRes as List)
+          .map((item) => ReadingStat.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
+
+      // 2. Ambil Statistik Pengguna Saat Ini
+      final myRes = await client
+          .from('reading_stats')
+          .select()
+          .eq('npm', npm.trim())
+          .maybeSingle();
+
+      if (myRes != null) {
+        _myStat = ReadingStat.fromJson(Map<String, dynamic>.from(myRes));
+      } else {
+        _myStat = null;
+      }
+    } catch (e) {
+      _errorMessage = 'Gagal memuat statistik: $e';
+      debugPrint('Error fetchReadingStats Supabase: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // ========== CATAT DURASI BACA PDF ==========
   Future<void> updateReadingDuration(String npm, int minutes) async {
     try {
-      await _postGas({
-        'action': 'update_reading_time',
-        'npm': npm,
-        'minutes': minutes,
-      });
+      final cleanNpm = npm.trim();
+      final client = Supabase.instance.client;
+
+      final existing = await client
+          .from('reading_stats')
+          .select()
+          .eq('npm', cleanNpm)
+          .maybeSingle();
+
+      final nowIso = DateTime.now().toIso8601String();
+
+      if (existing != null) {
+        final currentMin = int.tryParse(existing['total_minutes']?.toString() ?? '0') ?? 0;
+        final currentPoints = int.tryParse(existing['reward_points']?.toString() ?? '0') ?? 0;
+
+        await client.from('reading_stats').update({
+          'total_minutes': currentMin + minutes,
+          'reward_points': currentPoints + (minutes * 2),
+          'last_read': nowIso,
+          'updated_at': nowIso,
+        }).eq('npm', cleanNpm);
+      } else {
+        final member = await client
+            .from('members')
+            .select('nama')
+            .eq('npm', cleanNpm)
+            .maybeSingle();
+
+        final nama = member?['nama']?.toString() ?? 'Mahasiswa';
+
+        await client.from('reading_stats').insert({
+          'npm': cleanNpm,
+          'nama': nama,
+          'total_minutes': minutes,
+          'total_visits': 1,
+          'reward_points': minutes * 2,
+          'last_read': nowIso,
+          'updated_at': nowIso,
+        });
+      }
     } catch (e) {
       debugPrint('Error updating reading duration: $e');
     }
   }
 
+  // ========== CATAT KUNJUNGAN KE PERPUS ==========
   Future<void> updateVisits(String npm) async {
     try {
-      await _postGas({
-        'action': 'update_visits',
-        'npm': npm,
-      });
+      final cleanNpm = npm.trim();
+      final client = Supabase.instance.client;
+
+      final existing = await client
+          .from('reading_stats')
+          .select()
+          .eq('npm', cleanNpm)
+          .maybeSingle();
+
+      final nowIso = DateTime.now().toIso8601String();
+
+      if (existing != null) {
+        final currentVisits = int.tryParse(existing['total_visits']?.toString() ?? '0') ?? 0;
+        await client.from('reading_stats').update({
+          'total_visits': currentVisits + 1,
+          'updated_at': nowIso,
+        }).eq('npm', cleanNpm);
+      } else {
+        final member = await client
+            .from('members')
+            .select('nama')
+            .eq('npm', cleanNpm)
+            .maybeSingle();
+
+        final nama = member?['nama']?.toString() ?? 'Mahasiswa';
+
+        await client.from('reading_stats').insert({
+          'npm': cleanNpm,
+          'nama': nama,
+          'total_minutes': 0,
+          'total_visits': 1,
+          'reward_points': 0,
+          'updated_at': nowIso,
+        });
+      }
     } catch (e) {
       debugPrint('Error updating visits: $e');
     }

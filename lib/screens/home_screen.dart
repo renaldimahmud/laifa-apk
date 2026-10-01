@@ -1,6 +1,6 @@
-﻿import '../services/chat_service.dart';
+import '../services/chat_service.dart';
 import 'chat_contacts_sheet.dart';
-import '../constants/api_constants.dart';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'login_screen.dart';
 import 'my_notes_screen.dart';
@@ -536,7 +536,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       builder: (ctx) => ChatContactsSheet(
                         myNpm: authService.currentNpm ?? 'guest',
                         myName: _getCleanNameWithoutDegree(authService.currentNama),
-                        gasUrl: ApiConstants.gasMainUrl,
+                        
                       ),
                     );
                   },

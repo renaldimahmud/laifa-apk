@@ -1,13 +1,12 @@
-﻿import 'package:cached_network_image/cached_network_image.dart';
-import '../constants/api_constants.dart';
 import 'dart:convert';
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
@@ -34,11 +33,9 @@ class FeedScreen extends StatefulWidget {
 class _FeedScreenState extends State<FeedScreen> {
   bool _isPublishingPost = false;
   double _uploadProgress = 0.0;
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final ImagePicker _picker = ImagePicker();
-  final String _gasUploadUrl = ApiConstants.gasUploadUrl;
 
-  Stream<QuerySnapshot>? _feedStream;
+  Stream<List<Map<String, dynamic>>>? _feedStream;
   final ScrollController _scrollController = ScrollController();
   final List<String> _mainGroups = const [
     'Umum',
@@ -198,18 +195,11 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   void _updateFeedStream() {
-    Query query = _firestore.collection('campus_feed');
-
-    if (_selectedGroup == 'Umum') {
-      query = query.where('group', isEqualTo: 'Umum');
-    } else {
-      query = query.where('group', isEqualTo: _selectedGroup);
-    }
-
-    _feedStream = query
-        .orderBy('created_at', descending: true)
-        .limit(40)
-        .snapshots();
+    _feedStream = Supabase.instance.client
+        .from('feed_posts')
+        .stream(primaryKey: ['id'])
+        .order('created_at', ascending: false)
+        .limit(60);
   }
 
   @override
@@ -286,71 +276,39 @@ class _FeedScreenState extends State<FeedScreen> {
 
   String _formatTimeAgo(dynamic createdAt) {
     if (createdAt == null) return 'Baru saja';
-    DateTime postTime;
-    if (createdAt is Timestamp) {
-      postTime = createdAt.toDate();
-    } else if (createdAt is DateTime) {
+    DateTime? postTime;
+    if (createdAt is DateTime) {
       postTime = createdAt;
     } else {
-      return 'Baru saja';
+      postTime = DateTime.tryParse(createdAt.toString());
     }
+    if (postTime == null) return 'Baru saja';
 
-    final diff = DateTime.now().difference(postTime);
+    final diff = DateTime.now().difference(postTime.toLocal());
     if (diff.inSeconds < 60) return 'Baru saja';
     if (diff.inMinutes < 60) return '${diff.inMinutes} mnt lalu';
     if (diff.inHours < 24) return '${diff.inHours} jam lalu';
     if (diff.inDays < 7) return '${diff.inDays} hr lalu';
-    return '${postTime.day.toString().padLeft(2, '0')}/${postTime.month.toString().padLeft(2, '0')}/${postTime.year}';
+    final local = postTime.toLocal();
+    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
   }
 
   Future<String?> _uploadImageToDrive(File imageFile) async {
     try {
-      final bytes = await imageFile.readAsBytes();
-      final base64Image = base64Encode(bytes);
       final fileName = 'feed_${DateTime.now().millisecondsSinceEpoch}_${widget.currentUserId}.jpg';
+      final storagePath = 'feed/$fileName';
 
-      final client = http.Client();
-      try {
-        final request = http.Request('POST', Uri.parse(_gasUploadUrl))
-          ..followRedirects = false
-          ..headers['Content-Type'] = 'application/json'
-          ..body = jsonEncode({
-            'base64': base64Image,
-            'fileName': fileName,
-          });
+      await Supabase.instance.client.storage
+          .from('campus-media')
+          .upload(storagePath, imageFile);
 
-        final response = await client.send(request).timeout(
-          const Duration(seconds: 35),
-          onTimeout: () => throw Exception('Koneksi upload timeout (35 detik). Server sibuk, silakan coba lagi.'),
-        );
-        String responseBody = '';
+      final publicUrl = Supabase.instance.client.storage
+          .from('campus-media')
+          .getPublicUrl(storagePath);
 
-        if (response.statusCode == 302 || response.statusCode == 301) {
-          final redirectUrl = response.headers['location'];
-          if (redirectUrl != null) {
-            final redirectedRes = await client.get(Uri.parse(redirectUrl)).timeout(
-              const Duration(seconds: 25),
-              onTimeout: () => throw Exception('Koneksi redirect upload timeout.'),
-            );
-            responseBody = redirectedRes.body;
-          }
-        } else {
-          responseBody = await response.stream.bytesToString();
-        }
-
-        if (responseBody.isEmpty) throw Exception('Respons server kosong');
-
-        final result = jsonDecode(responseBody);
-        if (result['status'] == 'success') {
-          return result['url'] as String?;
-        } else {
-          throw Exception(result['message'] ?? 'Gagal memproses gambar');
-        }
-      } finally {
-        client.close();
-      }
+      return publicUrl;
     } catch (e) {
-      debugPrint('Error upload: $e');
+      debugPrint('Error upload ke Supabase Storage: $e');
       rethrow;
     }
   }
@@ -678,33 +636,35 @@ class _FeedScreenState extends State<FeedScreen> {
                         final imgs = List<File>.from(selectedImages);
                         if (text.isEmpty && imgs.isEmpty) return;
 
-                                                  final messenger = ScaffoldMessenger.of(context);
-                          Navigator.pop(ctx);
+                        final messenger = ScaffoldMessenger.of(context);
+                        Navigator.pop(ctx);
 
-                          setState(() {
-                            _isPublishingPost = true;
-                            _uploadProgress = 0.15;
-                          });() async {
+                        setState(() {
+                          _isPublishingPost = true;
+                          _uploadProgress = 0.15;
+                        });
+
+                        () async {
                           try {
                             final List<String> uploadedUrls = [];
                             if (imgs.isNotEmpty) {
-                                for (int i = 0; i < imgs.length; i++) {
-                                  final u = await _uploadImageToDrive(imgs[i]);
-                                  if (u != null && u.isNotEmpty) {
-                                    uploadedUrls.add(u);
-                                  }
-                                  if (mounted) {
-                                    setState(() {
-                                      _uploadProgress = 0.15 + (0.65 * ((i + 1) / imgs.length));
-                                    });
-                                  }
+                              for (int i = 0; i < imgs.length; i++) {
+                                final u = await _uploadImageToDrive(imgs[i]);
+                                if (u != null && u.isNotEmpty) {
+                                  uploadedUrls.add(u);
                                 }
-                              } else {
-                                if (mounted) setState(() => _uploadProgress = 0.70);
+                                if (mounted) {
+                                  setState(() {
+                                    _uploadProgress = 0.15 + (0.65 * ((i + 1) / imgs.length));
+                                  });
+                                }
                               }
-                              if (mounted) setState(() => _uploadProgress = 0.90);
+                            } else {
+                              if (mounted) setState(() => _uploadProgress = 0.70);
+                            }
+                            if (mounted) setState(() => _uploadProgress = 0.90);
 
-                            await _firestore.collection('campus_feed').add({
+                            await Supabase.instance.client.from('feed_posts').insert({
                               'author_name': widget.currentUserName,
                               'author_role': effectiveRole,
                               'author_id': widget.currentUserId,
@@ -717,27 +677,26 @@ class _FeedScreenState extends State<FeedScreen> {
                               'liked_by': <String>[],
                               'user_reactions': <String, dynamic>{},
                               'comments_count': 0,
-                              'created_at': FieldValue.serverTimestamp(),
                             });
                           } catch (e) {
-                              if (mounted) {
-                                messenger.showSnackBar(
-                                  SnackBar(
-                                    content: Text('Gagal mengirim postingan: $e'),
-                                    backgroundColor: Colors.redAccent,
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
-                              }
-                            } finally {
-                              if (mounted) {
-                                setState(() {
-                                  _isPublishingPost = false;
-                                  _uploadProgress = 0.0;
-                                });
-                              }
+                            if (mounted) {
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text('Gagal mengirim postingan: $e'),
+                                  backgroundColor: Colors.redAccent,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
                             }
-                          }();
+                          } finally {
+                            if (mounted) {
+                              setState(() {
+                                _isPublishingPost = false;
+                                _uploadProgress = 0.0;
+                              });
+                            }
+                          }
+                        }();
                       },
                       icon: const Icon(Icons.send_rounded, color: Colors.white, size: 18),
                       label: const Text(
@@ -756,51 +715,63 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   Future<void> _toggleLike(String postId, List<dynamic> likedBy) async {
-    final postRef = _firestore.collection('campus_feed').doc(postId);
-    final hasLiked = likedBy.contains(widget.currentUserId);
+    final client = Supabase.instance.client;
+    final updatedLikedBy = List<dynamic>.from(likedBy);
 
-    if (hasLiked) {
-      await postRef.update({
-        'likes_count': FieldValue.increment(-1),
-        'liked_by': FieldValue.arrayRemove([widget.currentUserId]),
-        'user_reactions.${widget.currentUserId}': FieldValue.delete(),
-      });
-    } else {
-      await postRef.update({
-        'likes_count': FieldValue.increment(1),
-        'liked_by': FieldValue.arrayUnion([widget.currentUserId]),
-        'user_reactions.${widget.currentUserId}': '👍',
-      });
+    try {
+      final res = await client
+          .from('feed_posts')
+          .select('user_reactions')
+          .eq('id', int.tryParse(postId) ?? postId)
+          .maybeSingle();
+      final userReactions = Map<String, dynamic>.from(res?['user_reactions'] ?? {});
+
+      if (updatedLikedBy.contains(widget.currentUserId)) {
+        updatedLikedBy.remove(widget.currentUserId);
+        userReactions.remove(widget.currentUserId);
+      } else {
+        updatedLikedBy.add(widget.currentUserId);
+        userReactions[widget.currentUserId] = '👍';
+      }
+
+      await client.from('feed_posts').update({
+        'likes_count': updatedLikedBy.length,
+        'liked_by': updatedLikedBy,
+        'user_reactions': userReactions,
+      }).eq('id', int.tryParse(postId) ?? postId);
+    } catch (e) {
+      debugPrint('Error toggle like: $e');
     }
   }
 
   Future<void> _applyPostReaction(String postId, String emoji) async {
-    final postRef = _firestore.collection('campus_feed').doc(postId);
+    final client = Supabase.instance.client;
     try {
-      await _firestore.runTransaction((transaction) async {
-        final snap = await transaction.get(postRef);
-        if (!snap.exists) return;
+      final res = await client
+          .from('feed_posts')
+          .select('liked_by, user_reactions')
+          .eq('id', int.tryParse(postId) ?? postId)
+          .maybeSingle();
+      if (res == null) return;
 
-        final data = snap.data() ?? {};
-        final likedBy = List<dynamic>.from(data['liked_by'] ?? []);
-        final userReactions = Map<String, dynamic>.from(data['user_reactions'] ?? {});
+      final likedBy = List<dynamic>.from(res['liked_by'] ?? []);
+      final userReactions = Map<String, dynamic>.from(res['user_reactions'] ?? {});
 
-        if (userReactions[widget.currentUserId] == emoji) {
-          userReactions.remove(widget.currentUserId);
-          likedBy.remove(widget.currentUserId);
-        } else {
-          if (!likedBy.contains(widget.currentUserId)) {
-            likedBy.add(widget.currentUserId);
-          }
-          userReactions[widget.currentUserId] = emoji;
+      if (userReactions[widget.currentUserId] == emoji) {
+        userReactions.remove(widget.currentUserId);
+        likedBy.remove(widget.currentUserId);
+      } else {
+        if (!likedBy.contains(widget.currentUserId)) {
+          likedBy.add(widget.currentUserId);
         }
+        userReactions[widget.currentUserId] = emoji;
+      }
 
-        transaction.update(postRef, {
-          'likes_count': likedBy.length,
-          'liked_by': likedBy,
-          'user_reactions': userReactions,
-        });
-      });
+      await client.from('feed_posts').update({
+        'likes_count': likedBy.length,
+        'liked_by': likedBy,
+        'user_reactions': userReactions,
+      }).eq('id', int.tryParse(postId) ?? postId);
     } catch (e) {
       debugPrint('Error updating post reaction: $e');
     }
@@ -870,11 +841,12 @@ class _FeedScreenState extends State<FeedScreen> {
               }
               Navigator.pop(ctx);
               try {
-                await _firestore.collection('campus_feed').doc(postId).update({
+                await Supabase.instance.client.from('feed_posts').update({
                   'content': newText,
                   'is_edited': true,
-                  'updated_at': FieldValue.serverTimestamp(),
-                });
+                  'updated_at': DateTime.now().toUtc().toIso8601String(),
+                }).eq('id', int.tryParse(postId) ?? postId);
+
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -921,7 +893,10 @@ class _FeedScreenState extends State<FeedScreen> {
             ),
             onPressed: () async {
               Navigator.pop(ctx);
-              await _firestore.collection('campus_feed').doc(postId).delete();
+              await Supabase.instance.client
+                  .from('feed_posts')
+                  .delete()
+                  .eq('id', int.tryParse(postId) ?? postId);
             },
             child: const Text('Hapus'),
           ),
@@ -1051,10 +1026,10 @@ class _FeedScreenState extends State<FeedScreen> {
           key: const PageStorageKey<String>('campus_feed_permanent_scroll_key'),
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: [
-              if (_isPublishingPost)
-                SliverToBoxAdapter(
-                  child: _buildTopUploadingBanner(),
-                ),
+            if (_isPublishingPost)
+              SliverToBoxAdapter(
+                child: _buildTopUploadingBanner(),
+              ),
             SliverToBoxAdapter(
               child: Container(
                 margin: const EdgeInsets.fromLTRB(16, 14, 16, 12),
@@ -1270,7 +1245,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 ),
               ),
             ),
-            StreamBuilder<QuerySnapshot>(
+            StreamBuilder<List<Map<String, dynamic>>>(
               stream: _feedStream ?? const Stream.empty(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
@@ -1279,11 +1254,10 @@ class _FeedScreenState extends State<FeedScreen> {
                   );
                 }
 
-                final rawDocs = snapshot.data?.docs ?? [];
+                final rawDocs = snapshot.data ?? [];
                 const sharedUniversalCategories = ['Senat', 'BEM', 'UKM'];
 
-                final docs = rawDocs.where((doc) {
-                  final data = doc.data() as Map<String, dynamic>;
+                final docs = rawDocs.where((data) {
                   final postGroup = (data['group'] ?? data['target_group'] ?? data['prodi'] ?? 'Umum').toString().trim();
                   final postCat = (data['category'] ?? 'Umum').toString().trim();
 
@@ -1351,9 +1325,8 @@ class _FeedScreenState extends State<FeedScreen> {
                 return SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
-                      final doc = docs[index];
-                      final data = doc.data() as Map<String, dynamic>;
-                      final postId = doc.id;
+                      final data = docs[index];
+                      final postId = (data['id'] ?? index).toString();
 
                       return FeedPostCard(
                         key: ValueKey<String>(postId),
@@ -1378,7 +1351,7 @@ class _FeedScreenState extends State<FeedScreen> {
                     findChildIndexCallback: (Key key) {
                       final ValueKey<String> valueKey = key as ValueKey<String>;
                       final String id = valueKey.value;
-                      final idx = docs.indexWhere((doc) => doc.id == id);
+                      final idx = docs.indexWhere((doc) => doc['id'].toString() == id);
                       return idx >= 0 ? idx : null;
                     },
                     addAutomaticKeepAlives: true,
@@ -1647,36 +1620,52 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     _inlineCommentCtrl.clear();
     _inlineCommentFocus.unfocus();
 
-    final postRef = FirebaseFirestore.instance.collection('campus_feed').doc(widget.postId);
-    await postRef.collection('comments').add({
-      'author_name': widget.currentUserName,
-      'author_role': widget.currentUserRole,
-      'author_id': widget.currentUserId,
-      'comment': text,
-      'user_reactions': <String, dynamic>{},
-      'likes_count': 0,
-      'created_at': FieldValue.serverTimestamp(),
-    });
-    await postRef.update({'comments_count': FieldValue.increment(1)});
+    final client = Supabase.instance.client;
+    final postIdNum = int.tryParse(widget.postId) ?? widget.postId;
 
-    final postAuthorId = (widget.data['author_id'] ?? '').toString();
-    final postAuthorName = (widget.data['author_name'] ?? '').toString();
+    try {
+      await client.from('feed_comments').insert({
+        'post_id': postIdNum,
+        'author_name': widget.currentUserName,
+        'author_role': widget.currentUserRole,
+        'author_id': widget.currentUserId,
+        'comment': text,
+        'user_reactions': <String, dynamic>{},
+        'likes_count': 0,
+      });
 
-    await FeedNotificationHelper.sendCommentNotification(
-      postId: widget.postId,
-      postAuthorId: postAuthorId,
-      commentText: text,
-      senderName: widget.currentUserName,
-      senderId: widget.currentUserId,
-    );
+      final postRes = await client
+          .from('feed_posts')
+          .select('comments_count')
+          .eq('id', postIdNum)
+          .maybeSingle();
+      final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '0') ?? 0;
+      await client
+          .from('feed_posts')
+          .update({'comments_count': currentCount + 1})
+          .eq('id', postIdNum);
 
-    await FeedNotificationHelper.sendMentionIfNeeded(
-      postId: widget.postId,
-      postAuthorName: postAuthorName,
-      commentText: text,
-      senderName: widget.currentUserName,
-      senderId: widget.currentUserId,
-    );
+      final postAuthorId = (widget.data['author_id'] ?? '').toString();
+      final postAuthorName = (widget.data['author_name'] ?? '').toString();
+
+      await FeedNotificationHelper.sendCommentNotification(
+        postId: widget.postId,
+        postAuthorId: postAuthorId,
+        commentText: text,
+        senderName: widget.currentUserName,
+        senderId: widget.currentUserId,
+      );
+
+      await FeedNotificationHelper.sendMentionIfNeeded(
+        postId: widget.postId,
+        postAuthorName: postAuthorName,
+        commentText: text,
+        senderName: widget.currentUserName,
+        senderId: widget.currentUserId,
+      );
+    } catch (e) {
+      debugPrint('Error submit inline comment: $e');
+    }
   }
 
   @override
@@ -2370,7 +2359,6 @@ class FullCommentSheet extends StatefulWidget {
 }
 
 class _FullCommentSheetState extends State<FullCommentSheet> {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final TextEditingController _commentCtrl = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   String? _replyingToAuthor;
@@ -2385,19 +2373,19 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
 
   String _formatCommentTime(dynamic createdAt) {
     if (createdAt == null) return 'Baru saja';
-    DateTime dt;
-    if (createdAt is Timestamp) {
-      dt = createdAt.toDate();
-    } else if (createdAt is DateTime) {
+    DateTime? dt;
+    if (createdAt is DateTime) {
       dt = createdAt;
     } else {
-      return 'Baru saja';
+      dt = DateTime.tryParse(createdAt.toString());
     }
-    final diff = DateTime.now().difference(dt);
+    if (dt == null) return 'Baru saja';
+    final diff = DateTime.now().difference(dt.toLocal());
     if (diff.inSeconds < 60) return 'Baru saja';
     if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
     if (diff.inHours < 24) return '${diff.inHours} jam';
-    return '${dt.day}/${dt.month}/${dt.year}';
+    final local = dt.toLocal();
+    return '${local.day}/${local.month}/${local.year}';
   }
 
   void _triggerReply(String authorName, [String authorId = '']) {
@@ -2411,20 +2399,30 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
   }
 
   Future<void> _applyReaction(String commentId, String reactionEmoji) async {
-    final cRef = _firestore.collection('campus_feed').doc(widget.postId).collection('comments').doc(commentId);
-    final snap = await cRef.get();
-    if (!snap.exists) return;
+    final client = Supabase.instance.client;
+    final cId = int.tryParse(commentId) ?? commentId;
+    try {
+      final res = await client
+          .from('feed_comments')
+          .select('user_reactions')
+          .eq('id', cId)
+          .maybeSingle();
+      if (res == null) return;
 
-    final data = snap.data() ?? {};
-    final reactions = Map<String, dynamic>.from(data['user_reactions'] ?? {});
+      final reactions = Map<String, dynamic>.from(res['user_reactions'] ?? {});
+      if (reactions[widget.currentUserId] == reactionEmoji) {
+        reactions.remove(widget.currentUserId);
+      } else {
+        reactions[widget.currentUserId] = reactionEmoji;
+      }
 
-    if (reactions[widget.currentUserId] == reactionEmoji) {
-      reactions.remove(widget.currentUserId);
-    } else {
-      reactions[widget.currentUserId] = reactionEmoji;
+      await client.from('feed_comments').update({
+        'user_reactions': reactions,
+        'likes_count': reactions.length,
+      }).eq('id', cId);
+    } catch (e) {
+      debugPrint('Error apply comment reaction: $e');
     }
-
-    await cRef.update({'user_reactions': reactions, 'likes_count': reactions.length});
   }
 
   void _showEditCommentDialog(String commentId, String currentText) {
@@ -2451,7 +2449,10 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
               final newText = editCtrl.text.trim();
               if (newText.isEmpty) return;
               Navigator.pop(dCtx);
-              await _firestore.collection('campus_feed').doc(widget.postId).collection('comments').doc(commentId).update({'comment': newText});
+              await Supabase.instance.client
+                  .from('feed_comments')
+                  .update({'comment': newText})
+                  .eq('id', int.tryParse(commentId) ?? commentId);
             },
             child: const Text('Simpan'),
           ),
@@ -2532,9 +2533,22 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () async {
                     Navigator.pop(bCtx);
-                    final postRef = _firestore.collection('campus_feed').doc(widget.postId);
-                    await postRef.collection('comments').doc(commentId).delete();
-                    await postRef.update({'comments_count': FieldValue.increment(-1)});
+                    final client = Supabase.instance.client;
+                    final cId = int.tryParse(commentId) ?? commentId;
+                    final pId = int.tryParse(widget.postId) ?? widget.postId;
+
+                    await client.from('feed_comments').delete().eq('id', cId);
+
+                    final postRes = await client
+                        .from('feed_posts')
+                        .select('comments_count')
+                        .eq('id', pId)
+                        .maybeSingle();
+                    final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '1') ?? 1;
+                    await client
+                        .from('feed_posts')
+                        .update({'comments_count': currentCount > 0 ? currentCount - 1 : 0})
+                        .eq('id', pId);
                   },
                 ),
             ],
@@ -2546,6 +2560,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final postIdNum = int.tryParse(widget.postId) ?? widget.postId;
+
     return Container(
       height: MediaQuery.of(context).size.height * 0.75,
       decoration: const BoxDecoration(
@@ -2580,18 +2596,17 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
           ),
           const Divider(height: 1),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: _firestore
-                  .collection('campus_feed')
-                  .doc(widget.postId)
-                  .collection('comments')
-                  .orderBy('created_at', descending: false)
-                  .snapshots(),
+            child: StreamBuilder<List<Map<String, dynamic>>>(
+              stream: Supabase.instance.client
+                  .from('feed_comments')
+                  .stream(primaryKey: ['id'])
+                  .eq('post_id', postIdNum)
+                  .order('created_at', ascending: true),
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator(color: Color(0xFF1769FF)));
                 }
-                final comments = snapshot.data?.docs ?? [];
+                final comments = snapshot.data ?? [];
                 if (comments.isEmpty) {
                   return const Center(
                     child: Text('Belum ada komentar. Tulis yang pertama!', style: TextStyle(color: Colors.grey, fontSize: 13)),
@@ -2602,9 +2617,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   itemCount: comments.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 12),
                   itemBuilder: (context, idx) {
-                    final cDoc = comments[idx];
-                    final cData = cDoc.data() as Map<String, dynamic>;
-                    final cId = cDoc.id;
+                    final cData = comments[idx];
+                    final cId = (cData['id'] ?? '').toString();
                     final cAuthor = (cData['author_name'] ?? 'Sivitas').toString();
                     final cAuthorId = (cData['author_id'] ?? '').toString();
                     final cText = (cData['comment'] ?? '').toString();
@@ -2806,46 +2820,64 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                     _commentCtrl.clear();
                     setState(() => _replyingToAuthor = null);
 
-                    final postRef = _firestore.collection('campus_feed').doc(widget.postId);
-                    await postRef.collection('comments').add({
-                      'author_name': widget.currentUserName,
-                      'author_role': widget.currentUserRole,
-                      'author_id': widget.currentUserId,
-                      'comment': text,
-                      'user_reactions': <String, dynamic>{},
-                      'likes_count': 0,
-                      'created_at': FieldValue.serverTimestamp(),
-                    });
-                    await postRef.update({'comments_count': FieldValue.increment(1)});
+                    final client = Supabase.instance.client;
+                    try {
+                      await client.from('feed_comments').insert({
+                        'post_id': postIdNum,
+                        'author_name': widget.currentUserName,
+                        'author_role': widget.currentUserRole,
+                        'author_id': widget.currentUserId,
+                        'comment': text,
+                        'user_reactions': <String, dynamic>{},
+                        'likes_count': 0,
+                      });
 
-                    String targetAuthorId = widget.postAuthorId;
-                    String targetAuthorName = widget.postAuthorName;
-                    if (targetAuthorId.isEmpty) {
-                      final pSnap = await postRef.get();
-                      if (pSnap.exists) {
-                        targetAuthorId = (pSnap.data()?['author_id'] ?? '').toString();
-                        targetAuthorName = (pSnap.data()?['author_name'] ?? '').toString();
+                      final postRes = await client
+                          .from('feed_posts')
+                          .select('comments_count')
+                          .eq('id', postIdNum)
+                          .maybeSingle();
+                      final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '0') ?? 0;
+                      await client
+                          .from('feed_posts')
+                          .update({'comments_count': currentCount + 1})
+                          .eq('id', postIdNum);
+
+                      String targetAuthorId = widget.postAuthorId;
+                      String targetAuthorName = widget.postAuthorName;
+                      if (targetAuthorId.isEmpty) {
+                        final pSnap = await client
+                            .from('feed_posts')
+                            .select('author_id, author_name')
+                            .eq('id', postIdNum)
+                            .maybeSingle();
+                        if (pSnap != null) {
+                          targetAuthorId = (pSnap['author_id'] ?? '').toString();
+                          targetAuthorName = (pSnap['author_name'] ?? '').toString();
+                        }
                       }
+
+                      await FeedNotificationHelper.sendCommentNotification(
+                        postId: widget.postId,
+                        postAuthorId: targetAuthorId,
+                        commentText: text,
+                        senderName: widget.currentUserName,
+                        senderId: widget.currentUserId,
+                      );
+
+                      final targetRepliedId = _replyingToAuthorId;
+                      await FeedNotificationHelper.sendMentionIfNeeded(
+                        postId: widget.postId,
+                        postAuthorName: targetAuthorName,
+                        taggedAuthorName: repliedTarget,
+                        taggedAuthorId: targetRepliedId,
+                        commentText: text,
+                        senderName: widget.currentUserName,
+                        senderId: widget.currentUserId,
+                      );
+                    } catch (e) {
+                      debugPrint('Error submit comment: $e');
                     }
-
-                    await FeedNotificationHelper.sendCommentNotification(
-                      postId: widget.postId,
-                      postAuthorId: targetAuthorId,
-                      commentText: text,
-                      senderName: widget.currentUserName,
-                      senderId: widget.currentUserId,
-                    );
-
-                    final targetRepliedId = _replyingToAuthorId;
-                    await FeedNotificationHelper.sendMentionIfNeeded(
-                      postId: widget.postId,
-                      postAuthorName: targetAuthorName,
-                      taggedAuthorName: repliedTarget,
-                      taggedAuthorId: targetRepliedId,
-                      commentText: text,
-                      senderName: widget.currentUserName,
-                      senderId: widget.currentUserId,
-                    );
                   },
                 ),
               ],
@@ -3153,7 +3185,6 @@ class DedicatedTiktokPage extends StatefulWidget {
 }
 
 class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final TextEditingController _commentCtrl = TextEditingController();
   final FocusNode _commentFocusNode = FocusNode();
   WebViewController? _webViewController;
@@ -3225,19 +3256,19 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
 
   String _formatCommentTime(dynamic createdAt) {
     if (createdAt == null) return 'Baru saja';
-    DateTime dt;
-    if (createdAt is Timestamp) {
-      dt = createdAt.toDate();
-    } else if (createdAt is DateTime) {
+    DateTime? dt;
+    if (createdAt is DateTime) {
       dt = createdAt;
     } else {
-      return 'Baru saja';
+      dt = DateTime.tryParse(createdAt.toString());
     }
-    final diff = DateTime.now().difference(dt);
+    if (dt == null) return 'Baru saja';
+    final diff = DateTime.now().difference(dt.toLocal());
     if (diff.inSeconds < 60) return 'Baru saja';
     if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
     if (diff.inHours < 24) return '${diff.inHours} jam';
-    return '${dt.day}/${dt.month}/${dt.year}';
+    final local = dt.toLocal();
+    return '${local.day}/${local.month}/${local.year}';
   }
 
   void _triggerReply(String authorName, [String authorId = '']) {
@@ -3251,20 +3282,26 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
   }
 
   Future<void> _applyReaction(String commentId, String reactionEmoji) async {
-    final cRef = _firestore.collection('campus_feed').doc(widget.postId).collection('comments').doc(commentId);
-    final snap = await cRef.get();
-    if (!snap.exists) return;
+    final client = Supabase.instance.client;
+    final cId = int.tryParse(commentId) ?? commentId;
+    try {
+      final res = await client.from('feed_comments').select('user_reactions').eq('id', cId).maybeSingle();
+      if (res == null) return;
 
-    final data = snap.data() ?? {};
-    final reactions = Map<String, dynamic>.from(data['user_reactions'] ?? {});
+      final reactions = Map<String, dynamic>.from(res['user_reactions'] ?? {});
+      if (reactions[widget.currentUserId] == reactionEmoji) {
+        reactions.remove(widget.currentUserId);
+      } else {
+        reactions[widget.currentUserId] = reactionEmoji;
+      }
 
-    if (reactions[widget.currentUserId] == reactionEmoji) {
-      reactions.remove(widget.currentUserId);
-    } else {
-      reactions[widget.currentUserId] = reactionEmoji;
+      await client.from('feed_comments').update({
+        'user_reactions': reactions,
+        'likes_count': reactions.length,
+      }).eq('id', cId);
+    } catch (e) {
+      debugPrint('Error apply tiktok comment reaction: $e');
     }
-
-    await cRef.update({'user_reactions': reactions, 'likes_count': reactions.length});
   }
 
   void _showEditCommentDialog(String commentId, String currentText) {
@@ -3291,7 +3328,10 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
               final newText = editCtrl.text.trim();
               if (newText.isEmpty) return;
               Navigator.pop(dCtx);
-              await _firestore.collection('campus_feed').doc(widget.postId).collection('comments').doc(commentId).update({'comment': newText});
+              await Supabase.instance.client
+                  .from('feed_comments')
+                  .update({'comment': newText})
+                  .eq('id', int.tryParse(commentId) ?? commentId);
             },
             child: const Text('Simpan'),
           ),
@@ -3372,9 +3412,22 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                   title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () async {
                     Navigator.pop(bCtx);
-                    final postRef = _firestore.collection('campus_feed').doc(widget.postId);
-                    await postRef.collection('comments').doc(commentId).delete();
-                    await postRef.update({'comments_count': FieldValue.increment(-1)});
+                    final client = Supabase.instance.client;
+                    final cId = int.tryParse(commentId) ?? commentId;
+                    final pId = int.tryParse(widget.postId) ?? widget.postId;
+
+                    await client.from('feed_comments').delete().eq('id', cId);
+
+                    final postRes = await client
+                        .from('feed_posts')
+                        .select('comments_count')
+                        .eq('id', pId)
+                        .maybeSingle();
+                    final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '1') ?? 1;
+                    await client
+                        .from('feed_posts')
+                        .update({'comments_count': currentCount > 0 ? currentCount - 1 : 0})
+                        .eq('id', pId);
                   },
                 ),
             ],
@@ -3389,6 +3442,7 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
     final author = (widget.postData['author_name'] ?? 'Anonim').toString();
     final authorId = (widget.postData['author_id'] ?? '').toString();
     final content = (widget.postData['content'] ?? '').toString();
+    final postIdNum = int.tryParse(widget.postId) ?? widget.postId;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -3415,10 +3469,15 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
             ),
           ),
           Expanded(
-            child: StreamBuilder<DocumentSnapshot>(
-              stream: _firestore.collection('campus_feed').doc(widget.postId).snapshots(),
+            child: StreamBuilder<List<Map<String, dynamic>>>(
+              stream: Supabase.instance.client
+                  .from('feed_posts')
+                  .stream(primaryKey: ['id'])
+                  .eq('id', postIdNum),
               builder: (context, postSnap) {
-                final currentData = (postSnap.data?.data() as Map<String, dynamic>?) ?? widget.postData;
+                final currentData = (postSnap.data != null && postSnap.data!.isNotEmpty)
+                    ? postSnap.data!.first
+                    : widget.postData;
                 final likes = (currentData['likes_count'] ?? 0) as int;
                 final likedBy = (currentData['liked_by'] as List<dynamic>?) ?? [];
                 final isLiked = likedBy.contains(widget.currentUserId);
@@ -3461,10 +3520,14 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                       ),
                     ),
                     Expanded(
-                      child: StreamBuilder<QuerySnapshot>(
-                        stream: _firestore.collection('campus_feed').doc(widget.postId).collection('comments').orderBy('created_at', descending: false).snapshots(),
+                      child: StreamBuilder<List<Map<String, dynamic>>>(
+                        stream: Supabase.instance.client
+                            .from('feed_comments')
+                            .stream(primaryKey: ['id'])
+                            .eq('post_id', postIdNum)
+                            .order('created_at', ascending: true),
                         builder: (context, commentSnap) {
-                          final comments = commentSnap.data?.docs ?? [];
+                          final comments = commentSnap.data ?? [];
                           if (comments.isEmpty) {
                             return const Center(child: Text('Belum ada komentar untuk video ini.', style: TextStyle(color: Colors.grey, fontSize: 13)));
                           }
@@ -3473,9 +3536,8 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                             itemCount: comments.length,
                             separatorBuilder: (_, __) => const SizedBox(height: 12),
                             itemBuilder: (context, idx) {
-                              final cDoc = comments[idx];
-                              final cData = cDoc.data() as Map<String, dynamic>;
-                              final cId = cDoc.id;
+                              final cData = comments[idx];
+                              final cId = (cData['id'] ?? '').toString();
                               final cAuthor = (cData['author_name'] ?? 'Sivitas').toString();
                               final cAuthorId = (cData['author_id'] ?? '').toString();
                               final cText = (cData['comment'] ?? '').toString();
@@ -3633,35 +3695,49 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
                                 _replyingToAuthorId = null;
                               });
 
-                              final postRef = _firestore.collection('campus_feed').doc(widget.postId);
-                              await postRef.collection('comments').add({
-                                'author_name': widget.currentUserName,
-                                'author_role': widget.currentUserRole,
-                                'author_id': widget.currentUserId,
-                                'comment': text,
-                                'user_reactions': <String, dynamic>{},
-                                'likes_count': 0,
-                                'created_at': FieldValue.serverTimestamp(),
-                              });
-                              await postRef.update({'comments_count': FieldValue.increment(1)});
+                              final client = Supabase.instance.client;
+                              try {
+                                await client.from('feed_comments').insert({
+                                  'post_id': postIdNum,
+                                  'author_name': widget.currentUserName,
+                                  'author_role': widget.currentUserRole,
+                                  'author_id': widget.currentUserId,
+                                  'comment': text,
+                                  'user_reactions': <String, dynamic>{},
+                                  'likes_count': 0,
+                                });
 
-                              await FeedNotificationHelper.sendCommentNotification(
-                                postId: widget.postId,
-                                postAuthorId: authorId,
-                                commentText: text,
-                                senderName: widget.currentUserName,
-                                senderId: widget.currentUserId,
-                              );
+                                final postRes = await client
+                                    .from('feed_posts')
+                                    .select('comments_count')
+                                    .eq('id', postIdNum)
+                                    .maybeSingle();
+                                final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '0') ?? 0;
+                                await client
+                                    .from('feed_posts')
+                                    .update({'comments_count': currentCount + 1})
+                                    .eq('id', postIdNum);
 
-                              await FeedNotificationHelper.sendMentionIfNeeded(
-                                postId: widget.postId,
-                                postAuthorName: author,
-                                taggedAuthorName: replyAuthor,
-                                taggedAuthorId: replyAuthorId,
-                                commentText: text,
-                                senderName: widget.currentUserName,
-                                senderId: widget.currentUserId,
-                              );
+                                await FeedNotificationHelper.sendCommentNotification(
+                                  postId: widget.postId,
+                                  postAuthorId: authorId,
+                                  commentText: text,
+                                  senderName: widget.currentUserName,
+                                  senderId: widget.currentUserId,
+                                );
+
+                                await FeedNotificationHelper.sendMentionIfNeeded(
+                                  postId: widget.postId,
+                                  postAuthorName: author,
+                                  taggedAuthorName: replyAuthor,
+                                  taggedAuthorId: replyAuthorId,
+                                  commentText: text,
+                                  senderName: widget.currentUserName,
+                                  senderId: widget.currentUserId,
+                                );
+                              } catch (e) {
+                                debugPrint('Error submit tiktok comment: $e');
+                              }
                             },
                           ),
                         ],
@@ -3705,7 +3781,6 @@ class DedicatedVideoPage extends StatefulWidget {
 }
 
 class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final TextEditingController _commentCtrl = TextEditingController();
   final FocusNode _commentFocusNode = FocusNode();
   late final YoutubePlayerController _controller;
@@ -3740,19 +3815,19 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
 
   String _formatCommentTime(dynamic createdAt) {
     if (createdAt == null) return 'Baru saja';
-    DateTime dt;
-    if (createdAt is Timestamp) {
-      dt = createdAt.toDate();
-    } else if (createdAt is DateTime) {
+    DateTime? dt;
+    if (createdAt is DateTime) {
       dt = createdAt;
     } else {
-      return 'Baru saja';
+      dt = DateTime.tryParse(createdAt.toString());
     }
-    final diff = DateTime.now().difference(dt);
+    if (dt == null) return 'Baru saja';
+    final diff = DateTime.now().difference(dt.toLocal());
     if (diff.inSeconds < 60) return 'Baru saja';
     if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
     if (diff.inHours < 24) return '${diff.inHours} jam';
-    return '${dt.day}/${dt.month}/${dt.year}';
+    final local = dt.toLocal();
+    return '${local.day}/${local.month}/${local.year}';
   }
 
   void _triggerReply(String authorName, [String authorId = '']) {
@@ -3766,20 +3841,26 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
   }
 
   Future<void> _applyReaction(String commentId, String reactionEmoji) async {
-    final cRef = _firestore.collection('campus_feed').doc(widget.postId).collection('comments').doc(commentId);
-    final snap = await cRef.get();
-    if (!snap.exists) return;
+    final client = Supabase.instance.client;
+    final cId = int.tryParse(commentId) ?? commentId;
+    try {
+      final res = await client.from('feed_comments').select('user_reactions').eq('id', cId).maybeSingle();
+      if (res == null) return;
 
-    final data = snap.data() ?? {};
-    final reactions = Map<String, dynamic>.from(data['user_reactions'] ?? {});
+      final reactions = Map<String, dynamic>.from(res['user_reactions'] ?? {});
+      if (reactions[widget.currentUserId] == reactionEmoji) {
+        reactions.remove(widget.currentUserId);
+      } else {
+        reactions[widget.currentUserId] = reactionEmoji;
+      }
 
-    if (reactions[widget.currentUserId] == reactionEmoji) {
-      reactions.remove(widget.currentUserId);
-    } else {
-      reactions[widget.currentUserId] = reactionEmoji;
+      await client.from('feed_comments').update({
+        'user_reactions': reactions,
+        'likes_count': reactions.length,
+      }).eq('id', cId);
+    } catch (e) {
+      debugPrint('Error apply video comment reaction: $e');
     }
-
-    await cRef.update({'user_reactions': reactions, 'likes_count': reactions.length});
   }
 
   void _showEditCommentDialog(String commentId, String currentText) {
@@ -3806,7 +3887,10 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
               final newText = editCtrl.text.trim();
               if (newText.isEmpty) return;
               Navigator.pop(dCtx);
-              await _firestore.collection('campus_feed').doc(widget.postId).collection('comments').doc(commentId).update({'comment': newText});
+              await Supabase.instance.client
+                  .from('feed_comments')
+                  .update({'comment': newText})
+                  .eq('id', int.tryParse(commentId) ?? commentId);
             },
             child: const Text('Simpan'),
           ),
@@ -3887,9 +3971,22 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                   title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () async {
                     Navigator.pop(bCtx);
-                    final postRef = _firestore.collection('campus_feed').doc(widget.postId);
-                    await postRef.collection('comments').doc(commentId).delete();
-                    await postRef.update({'comments_count': FieldValue.increment(-1)});
+                    final client = Supabase.instance.client;
+                    final cId = int.tryParse(commentId) ?? commentId;
+                    final pId = int.tryParse(widget.postId) ?? widget.postId;
+
+                    await client.from('feed_comments').delete().eq('id', cId);
+
+                    final postRes = await client
+                        .from('feed_posts')
+                        .select('comments_count')
+                        .eq('id', pId)
+                        .maybeSingle();
+                    final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '1') ?? 1;
+                    await client
+                        .from('feed_posts')
+                        .update({'comments_count': currentCount > 0 ? currentCount - 1 : 0})
+                        .eq('id', pId);
                   },
                 ),
             ],
@@ -3904,6 +4001,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
     final author = (widget.postData['author_name'] ?? 'Anonim').toString();
     final authorId = (widget.postData['author_id'] ?? '').toString();
     final content = (widget.postData['content'] ?? '').toString();
+    final postIdNum = int.tryParse(widget.postId) ?? widget.postId;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -3923,10 +4021,15 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
             ),
           ),
           Expanded(
-            child: StreamBuilder<DocumentSnapshot>(
-              stream: _firestore.collection('campus_feed').doc(widget.postId).snapshots(),
+            child: StreamBuilder<List<Map<String, dynamic>>>(
+              stream: Supabase.instance.client
+                  .from('feed_posts')
+                  .stream(primaryKey: ['id'])
+                  .eq('id', postIdNum),
               builder: (context, postSnap) {
-                final currentData = (postSnap.data?.data() as Map<String, dynamic>?) ?? widget.postData;
+                final currentData = (postSnap.data != null && postSnap.data!.isNotEmpty)
+                    ? postSnap.data!.first
+                    : widget.postData;
                 final likes = (currentData['likes_count'] ?? 0) as int;
                 final likedBy = (currentData['liked_by'] as List<dynamic>?) ?? [];
                 final isLiked = likedBy.contains(widget.currentUserId);
@@ -3969,10 +4072,14 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                       ),
                     ),
                     Expanded(
-                      child: StreamBuilder<QuerySnapshot>(
-                        stream: _firestore.collection('campus_feed').doc(widget.postId).collection('comments').orderBy('created_at', descending: false).snapshots(),
+                      child: StreamBuilder<List<Map<String, dynamic>>>(
+                        stream: Supabase.instance.client
+                            .from('feed_comments')
+                            .stream(primaryKey: ['id'])
+                            .eq('post_id', postIdNum)
+                            .order('created_at', ascending: true),
                         builder: (context, commentSnap) {
-                          final comments = commentSnap.data?.docs ?? [];
+                          final comments = commentSnap.data ?? [];
                           if (comments.isEmpty) {
                             return const Center(child: Text('Belum ada komentar untuk video ini.', style: TextStyle(color: Colors.grey, fontSize: 13)));
                           }
@@ -3981,9 +4088,8 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                             itemCount: comments.length,
                             separatorBuilder: (_, __) => const SizedBox(height: 12),
                             itemBuilder: (context, idx) {
-                              final cDoc = comments[idx];
-                              final cData = cDoc.data() as Map<String, dynamic>;
-                              final cId = cDoc.id;
+                              final cData = comments[idx];
+                              final cId = (cData['id'] ?? '').toString();
                               final cAuthor = (cData['author_name'] ?? 'Sivitas').toString();
                               final cAuthorId = (cData['author_id'] ?? '').toString();
                               final cText = (cData['comment'] ?? '').toString();
@@ -4141,35 +4247,49 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
                                 _replyingToAuthorId = null;
                               });
 
-                              final postRef = _firestore.collection('campus_feed').doc(widget.postId);
-                              await postRef.collection('comments').add({
-                                'author_name': widget.currentUserName,
-                                'author_role': widget.currentUserRole,
-                                'author_id': widget.currentUserId,
-                                'comment': text,
-                                'user_reactions': <String, dynamic>{},
-                                'likes_count': 0,
-                                'created_at': FieldValue.serverTimestamp(),
-                              });
-                              await postRef.update({'comments_count': FieldValue.increment(1)});
+                              final client = Supabase.instance.client;
+                              try {
+                                await client.from('feed_comments').insert({
+                                  'post_id': postIdNum,
+                                  'author_name': widget.currentUserName,
+                                  'author_role': widget.currentUserRole,
+                                  'author_id': widget.currentUserId,
+                                  'comment': text,
+                                  'user_reactions': <String, dynamic>{},
+                                  'likes_count': 0,
+                                });
 
-                              await FeedNotificationHelper.sendCommentNotification(
-                                postId: widget.postId,
-                                postAuthorId: authorId,
-                                commentText: text,
-                                senderName: widget.currentUserName,
-                                senderId: widget.currentUserId,
-                              );
+                                final postRes = await client
+                                    .from('feed_posts')
+                                    .select('comments_count')
+                                    .eq('id', postIdNum)
+                                    .maybeSingle();
+                                final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '0') ?? 0;
+                                await client
+                                    .from('feed_posts')
+                                    .update({'comments_count': currentCount + 1})
+                                    .eq('id', postIdNum);
 
-                              await FeedNotificationHelper.sendMentionIfNeeded(
-                                postId: widget.postId,
-                                postAuthorName: author,
-                                taggedAuthorName: replyAuthor,
-                                taggedAuthorId: replyAuthorId,
-                                commentText: text,
-                                senderName: widget.currentUserName,
-                                senderId: widget.currentUserId,
-                              );
+                                await FeedNotificationHelper.sendCommentNotification(
+                                  postId: widget.postId,
+                                  postAuthorId: authorId,
+                                  commentText: text,
+                                  senderName: widget.currentUserName,
+                                  senderId: widget.currentUserId,
+                                );
+
+                                await FeedNotificationHelper.sendMentionIfNeeded(
+                                  postId: widget.postId,
+                                  postAuthorName: author,
+                                  taggedAuthorName: replyAuthor,
+                                  taggedAuthorId: replyAuthorId,
+                                  commentText: text,
+                                  senderName: widget.currentUserName,
+                                  senderId: widget.currentUserId,
+                                );
+                              } catch (e) {
+                                debugPrint('Error submit video comment: $e');
+                              }
                             },
                           ),
                         ],
@@ -4200,7 +4320,7 @@ class FeedNotificationHelper {
 
       if (cleanAuthorId.isEmpty || cleanAuthorId == cleanSenderId) return;
 
-      await FirebaseFirestore.instance.collection('notifications').add({
+      await Supabase.instance.client.from('notifications').insert({
         'type': 'comment',
         'recipient_id': cleanAuthorId,
         'sender_name': senderName,
@@ -4208,7 +4328,6 @@ class FeedNotificationHelper {
         'post_id': postId,
         'comment': commentText,
         'is_read': false,
-        'created_at': FieldValue.serverTimestamp(),
       });
     } catch (e) {
       debugPrint('Error sending comment notification: $e');
@@ -4228,11 +4347,10 @@ class FeedNotificationHelper {
       final cleanSenderId = senderId.trim();
       final cleanAuthor = postAuthorName.trim().toLowerCase();
 
-      // 1. Prioritaskan penerima langsung jika dibalas melalui tombol Balas
       if (taggedAuthorId != null && taggedAuthorId.trim().isNotEmpty) {
         final cleanTargetId = taggedAuthorId.trim();
         if (cleanTargetId != cleanSenderId) {
-          await FirebaseFirestore.instance.collection('notifications').add({
+          await Supabase.instance.client.from('notifications').insert({
             'type': 'mention',
             'recipient_id': cleanTargetId,
             'recipient_name': taggedAuthorName ?? '',
@@ -4241,13 +4359,11 @@ class FeedNotificationHelper {
             'post_id': postId,
             'comment': commentText,
             'is_read': false,
-            'created_at': FieldValue.serverTimestamp(),
           });
           return;
         }
       }
 
-      // 2. Deteksi teks mention manual @Nama jika tidak lewat tombol Balas
       final List<String> targets = [];
       final regExp = RegExp(r'@([A-Za-z0-9_.\s]+?)(?=[,\n!?]|\s{2,}|$|\s[a-z0-9])', caseSensitive: false);
       for (final match in regExp.allMatches(commentText)) {
@@ -4266,7 +4382,7 @@ class FeedNotificationHelper {
           continue;
         }
 
-        await FirebaseFirestore.instance.collection('notifications').add({
+        await Supabase.instance.client.from('notifications').insert({
           'type': 'mention',
           'recipient_name': target,
           'recipient_id': '',
@@ -4275,7 +4391,6 @@ class FeedNotificationHelper {
           'post_id': postId,
           'comment': commentText,
           'is_read': false,
-          'created_at': FieldValue.serverTimestamp(),
         });
       }
     } catch (e) {
@@ -4283,3 +4398,4 @@ class FeedNotificationHelper {
     }
   }
 }
+

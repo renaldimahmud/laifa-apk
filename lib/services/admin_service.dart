@@ -1,18 +1,13 @@
-import '../utils/network_retry.dart';
-import '../constants/api_constants.dart';
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/admin_stats.dart';
 import '../models/member.dart';
 import '../models/borrowing.dart';
 import '../models/reading_stat.dart';
+import '../utils/hash_helper.dart';
 
 class AdminService extends ChangeNotifier {
-  static const String apiUrl =
-      ApiConstants.gasMainUrl;
-
   bool _isAdminLoggedIn = false;
   String? _adminName;
   bool _isLoading = false;
@@ -21,7 +16,7 @@ class AdminService extends ChangeNotifier {
   AdminStats? _stats;
   List<Member> _members = [];
   List<Borrowing> _allBorrowings = [];
-  List<ReadingStat> _topReaders = [];
+  final List<ReadingStat> _topReaders = [];
 
   bool get isAdminLoggedIn => _isAdminLoggedIn;
   String? get adminName => _adminName;
@@ -38,84 +33,80 @@ class AdminService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'action': 'get_admin_dashboard'}),
-      ).timeout(const Duration(seconds: 15));
+      final client = Supabase.instance.client;
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
+      final membersCountRes = await client
+          .from('members')
+          .select('npm')
+          .count(CountOption.exact);
+      final totalMembers = membersCountRes.count;
+
+      final activeRes = await client
+          .from('borrowings')
+          .select('id')
+          .neq('status', 'returned')
+          .count(CountOption.exact);
+      final activeBorrowings = activeRes.count;
+
+      final todayStr = DateTime.now().toIso8601String().split('T')[0];
+      final overdueRes = await client
+          .from('borrowings')
+          .select('id')
+          .neq('status', 'returned')
+          .lt('due_date', todayStr)
+          .count(CountOption.exact);
+      final overdueBorrowings = overdueRes.count;
+
+      int todayVisits = 0;
+      try {
+        final visitsRes = await client
+            .from('attendance_logs')
+            .select('id')
+            .gte('scanned_at', '${todayStr}T00:00:00')
+            .count(CountOption.exact);
+        todayVisits = visitsRes.count;
+      } catch (_) {
+        todayVisits = 0;
       }
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          final rawStats = data['stats'] ?? (data['data'] != null ? data['data']['stats'] : null);
-          if (rawStats != null) {
-            _stats = AdminStats.fromJson(rawStats);
-          }
-          final rawTopReaders = data['top_readers'] ?? (data['data'] != null ? data['data']['top_readers'] : null);
-          if (rawTopReaders is List) {
-            _topReaders = rawTopReaders.map((item) => ReadingStat.fromJson(item)).toList();
-          }
-          debugPrint('✅ Admin stats berhasil dimuat');
-        }
-      }
+      _stats = AdminStats(
+        totalMembers: totalMembers,
+        activeBorrowings: activeBorrowings,
+        overdueBorrowings: overdueBorrowings,
+        todayVisits: todayVisits,
+        visitsLast7Days: {},
+        categoryBorrowings: {},
+      );
+
+      debugPrint('✅ Admin stats Supabase berhasil dimuat');
     } catch (e) {
-      debugPrint('❌ Error fetching admin stats: $e');
+      debugPrint('❌ Error fetchDashboardData Supabase: $e');
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
-
 
   // ========== LOAD DASHBOARD FULL ==========
   Future<Map<String, dynamic>?> loadDashboardFull() async {
-    _isLoading = true;
-    notifyListeners();
-
-    try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'action': 'get_admin_dashboard'}),
-      ).timeout(const Duration(seconds: 15));
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
-      }
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          final rawStats = data['stats'] ?? (data['data'] != null ? data['data']['stats'] : null);
-          if (rawStats != null) {
-            _stats = AdminStats.fromJson(rawStats);
-          }
-          final rawTopReaders = data['top_readers'] ?? (data['data'] != null ? data['data']['top_readers'] : null);
-          if (rawTopReaders is List) {
-            _topReaders = rawTopReaders.map((item) => ReadingStat.fromJson(item)).toList();
-          }
-          debugPrint('✅ Admin stats berhasil dimuat');
-          return data is Map<String, dynamic> ? data : Map<String, dynamic>.from(data);
-        }
-      }
-    } catch (e) {
-      debugPrint('❌ Error loadDashboardFull: $e');
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+    await fetchDashboardData();
+    if (_stats != null) {
+      return {
+        'success': true,
+        'stats': {
+          'total_members': _stats!.totalMembers,
+          'active_borrowings': _stats!.activeBorrowings,
+          'overdue_borrowings': _stats!.overdueBorrowings,
+          'today_visits': _stats!.todayVisits,
+          'visits_7_days': _stats!.visitsLast7Days,
+          'category_borrowings': _stats!.categoryBorrowings,
+        },
+        'top_readers': [],
+      };
     }
     return null;
   }
+
   // ========== FETCH MEMBERS ==========
   Future<void> fetchMembers() async {
     _isLoading = true;
@@ -123,44 +114,22 @@ class AdminService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final uri = Uri.parse('$apiUrl?action=get_all_members');
-      var response = await http.get(uri).timeout(const Duration(seconds: 15));
+      final res = await Supabase.instance.client
+          .from('members')
+          .select('npm, nama')
+          .order('nama', ascending: true);
 
-      // Handle redirect GAS (302/301)
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final loc = response.headers['location'];
-        if (loc != null) {
-          response = await http.get(Uri.parse(loc)).timeout(const Duration(seconds: 15));
-        }
-      }
+      _members = (res as List).map((item) {
+        return Member(
+          npm: item['npm']?.toString().trim() ?? '',
+          name: item['nama']?.toString().trim() ?? 'Tanpa Nama',
+          totalBorrowings: 0,
+        );
+      }).where((m) => m.npm.isNotEmpty && m.npm != '-').toList();
 
-      if (response.statusCode == 200) {
-        final decoded = json.decode(response.body);
-        final List<dynamic> rawList = (decoded is Map && decoded.containsKey('data'))
-            ? decoded['data']
-            : (decoded is List ? decoded : []);
-
-        final seen = <String>{};
-        final List<Member> parsed = [];
-
-        for (var item in rawList) {
-          try {
-            final m = Member.fromJson(item);
-            if (m.npm.isNotEmpty && m.npm != '-' && seen.add(m.npm)) {
-              parsed.add(m);
-            }
-          } catch (e) {
-            debugPrint('⚠️ Skip member row: $e');
-          }
-        }
-
-        _members = parsed;
-        debugPrint('✅ Berhasil memuat ${_members.length} anggota unik');
-      } else {
-        throw Exception('Server error: ${response.statusCode}');
-      }
+      debugPrint('✅ Berhasil memuat ${_members.length} anggota dari Supabase');
     } catch (e) {
-      debugPrint('❌ Error fetchMembers GAS: $e');
+      debugPrint('❌ Error fetchMembers Supabase: $e');
       _errorMessage = e.toString();
     } finally {
       _isLoading = false;
@@ -168,40 +137,27 @@ class AdminService extends ChangeNotifier {
     }
   }
 
-  // ========== RESET MEMBER PASSWORD =========='
+  // ========== RESET MEMBER PASSWORD ==========
   Future<bool> resetPassword(String npm) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'reset_password',
-          'admin_secret': ApiConstants.adminSecret,
-          'npm': npm,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final cleanNpm = npm.trim();
+      // Reset kata sandi menjadi User ID, disimpan dalam bentuk HASH acak
+      final resetHashed = HashHelper.hashPassword(cleanNpm);
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
-      }
+      await Supabase.instance.client
+          .from('members')
+          .update({'password': resetHashed})
+          .eq('npm', cleanNpm);
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          await fetchMembers();
-          return true;
-        }
-      }
-      return false;
+      await fetchMembers();
+      return true;
     } catch (e) {
-      debugPrint('❌ Error resetting password: $e');
+      debugPrint('❌ Error resetPassword Supabase: $e');
+      _errorMessage = e.toString();
       return false;
     } finally {
       _isLoading = false;
@@ -216,27 +172,15 @@ class AdminService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'action': 'get_all_borrowings_admin'}),
-      ).timeout(const Duration(seconds: 15));
+      final res = await Supabase.instance.client
+          .from('borrowings')
+          .select()
+          .order('id', ascending: false);
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
-      }
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true && data['data'] != null) {
-          _allBorrowings = (data['data'] as List).map((i) => Borrowing.fromJson(i)).toList();
-        }
-      }
+      _allBorrowings = (res as List).map((i) => Borrowing.fromJson(i)).toList();
+      debugPrint('✅ Berhasil memuat ${_allBorrowings.length} peminjaman dari Supabase');
     } catch (e) {
-      debugPrint('❌ Error fetchAllBorrowings: $e');
+      debugPrint('❌ Error fetchAllBorrowings Supabase: $e');
       _errorMessage = e.toString();
     } finally {
       _isLoading = false;
@@ -247,285 +191,204 @@ class AdminService extends ChangeNotifier {
   // ========== FETCH MEMBER BORROWINGS ==========
   Future<List<Borrowing>> fetchMemberBorrowings(String npm) async {
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'get_member_detail',
-          'npm': npm,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final res = await Supabase.instance.client
+          .from('borrowings')
+          .select()
+          .eq('student_npm', npm.trim())
+          .order('id', ascending: false);
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
-      }
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true && data['borrowings'] != null) {
-          return (data['borrowings'] as List)
-              .map((item) => Borrowing.fromJson(item))
-              .toList();
-        }
-      }
+      return (res as List).map((item) => Borrowing.fromJson(item)).toList();
     } catch (e) {
-      debugPrint('Error fetching member borrowings: $e');
+      debugPrint('❌ Error fetchMemberBorrowings Supabase: $e');
+      return _allBorrowings.where((b) => b.studentNpm == npm).toList();
     }
-    return _allBorrowings.where((b) => b.studentNpm == npm).toList();
   }
 
-  // ========== ADD BORROWING (OPTIMISTIC UI) ==========
+  // ========== ADD BORROWING ==========
   Future<bool> addBorrowing(String npm, String bookTitle, String borrowDate, String dueDate) async {
-    // Cari nama peminjam dari cache members
     final member = _members.firstWhere(
       (m) => m.npm.trim().toLowerCase() == npm.trim().toLowerCase(),
       orElse: () => Member(npm: npm, name: 'Mahasiswa ($npm)'),
     );
 
-    // Buat item peminjaman sementara untuk UI instan
-    final tempId = 'TEMP_${DateTime.now().millisecondsSinceEpoch}';
-    final tempBorrowing = Borrowing(
-      id: tempId,
-      studentNpm: npm,
-      studentName: member.name,
-      bookTitle: bookTitle,
-      borrowDate: DateTime.tryParse(borrowDate) ?? DateTime.now(),
-      dueDate: DateTime.tryParse(dueDate) ?? DateTime.now().add(const Duration(days: 7)),
-      status: 'borrowed',
-    );
-
-    final originalList = List<Borrowing>.from(_allBorrowings);
-    _allBorrowings.insert(0, tempBorrowing);
-    notifyListeners();
-
+    final client = Supabase.instance.client;
     try {
-      final response = await NetworkRetry.execute<http.Response>(
-        contextName: 'addBorrowing',
-        maxAttempts: 3,
-        delay: const Duration(milliseconds: 1000),
-        action: () async {
-          const secret = ApiConstants.adminSecret;
-          final uri = Uri.parse(
-            '$apiUrl?action=add_borrowing&npm=${Uri.encodeComponent(npm)}&book_title=${Uri.encodeComponent(bookTitle)}&borrow_date=$borrowDate&due_date=$dueDate&secret=$secret&admin_secret=$secret',
-          );
+      final insertPayload = {
+        'student_npm': npm.trim(),
+        'student_name': member.name.trim(),
+        'book_title': bookTitle.trim(),
+        'borrow_date': borrowDate,
+        'due_date': dueDate,
+        'status': 'borrowed',
+      };
 
-          var res = await http.post(
-            uri,
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'action': 'add_borrowing',
-              'npm': npm,
-              'book_title': bookTitle,
-              'borrow_date': borrowDate,
-              'due_date': dueDate,
-              'secret': secret,
-              'admin_secret': secret,
-            }),
-          ).timeout(const Duration(seconds: 15));
+      final inserted = await client
+          .from('borrowings')
+          .insert(insertPayload)
+          .select()
+          .maybeSingle();
 
-          if (res.statusCode == 302 || res.statusCode == 301) {
-            final location = res.headers['location'];
-            if (location != null) {
-              res = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-            }
-          }
-
-          if (res.statusCode == 200) {
-            return res;
-          }
-          throw Exception('HTTP ${res.statusCode}: ${res.body}');
-        },
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true || data['status'] == 'success') {
-          // Sinkronisasi ID riil dari server jika dikembalikan
-          if (data['borrowing_id'] != null || data['id'] != null) {
-            final realId = (data['borrowing_id'] ?? data['id']).toString();
-            final idx = _allBorrowings.indexWhere((b) => b.id == tempId);
-            if (idx != -1) {
-              _allBorrowings[idx] = Borrowing(
-                id: realId,
-                studentNpm: tempBorrowing.studentNpm,
-                studentName: tempBorrowing.studentName,
-                bookTitle: tempBorrowing.bookTitle,
-                borrowDate: tempBorrowing.borrowDate,
-                dueDate: tempBorrowing.dueDate,
-                status: tempBorrowing.status,
-              );
-              notifyListeners();
-            }
-          }
-          return true;
-        }
+      if (inserted != null) {
+        _allBorrowings.insert(0, Borrowing.fromJson(inserted));
+      } else {
+        await fetchAllBorrowings();
       }
 
-      // Rollback jika server menolak
-      _allBorrowings = originalList;
+      try {
+        final bookRes = await client
+            .from('physical_books')
+            .select('id, stok')
+            .eq('title', bookTitle.trim())
+            .limit(1)
+            .maybeSingle();
+
+        if (bookRes != null) {
+          final currentStok = int.tryParse(bookRes['stok']?.toString() ?? '1') ?? 1;
+          if (currentStok > 0) {
+            await client
+                .from('physical_books')
+                .update({'stok': currentStok - 1})
+                .eq('id', bookRes['id']);
+          }
+        }
+      } catch (e) {
+        debugPrint('⚠️ Warning update stok physical_books: $e');
+      }
+
       notifyListeners();
-      return false;
+      return true;
     } catch (e) {
-      debugPrint('❌ Error addBorrowing: $e');
-      _allBorrowings = originalList;
-      notifyListeners();
+      debugPrint('❌ Error addBorrowing Supabase: $e');
+      _errorMessage = e.toString();
       return false;
     }
   }
 
-  // ========== RETURN BOOK (OPTIMISTIC UI) ==========
+  // ========== RETURN BOOK ==========
   Future<bool> returnBook(String borrowingId) async {
-    final originalList = List<Borrowing>.from(_allBorrowings);
-    final targetIndex = _allBorrowings.indexWhere(
-      (b) => b.id.trim().toLowerCase() == borrowingId.trim().toLowerCase(),
-    );
-
-    if (targetIndex != -1) {
-      final oldItem = _allBorrowings[targetIndex];
-      _allBorrowings[targetIndex] = Borrowing(
-        id: oldItem.id,
-        studentNpm: oldItem.studentNpm,
-        studentName: oldItem.studentName,
-        bookTitle: oldItem.bookTitle,
-        borrowDate: oldItem.borrowDate,
-        dueDate: oldItem.dueDate,
-        returnDate: DateTime.now(),
-        status: 'returned',
-      );
-      notifyListeners();
-    }
-
+    final client = Supabase.instance.client;
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'return_book',
-          'borrowing_id': borrowingId,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final existing = _allBorrowings.firstWhere(
+        (b) => b.id.trim() == borrowingId.trim(),
+        orElse: () => Borrowing(
+          id: borrowingId,
+          studentNpm: '',
+          bookTitle: '',
+          borrowDate: DateTime.now(),
+          dueDate: DateTime.now(),
+          status: 'borrowed',
+        ),
+      );
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
+      final cleanId = int.tryParse(borrowingId) ?? borrowingId;
+
+      await client.from('borrowings').update({
+        'status': 'returned',
+        'return_date': DateTime.now().toIso8601String().split('T')[0],
+      }).eq('id', cleanId);
+
+      if (existing.bookTitle.isNotEmpty) {
+        try {
+          final bookRes = await client
+              .from('physical_books')
+              .select('id, stok')
+              .eq('title', existing.bookTitle.trim())
+              .limit(1)
+              .maybeSingle();
+
+          if (bookRes != null) {
+            final currentStok = int.tryParse(bookRes['stok']?.toString() ?? '0') ?? 0;
+            await client
+                .from('physical_books')
+                .update({'stok': currentStok + 1})
+                .eq('id', bookRes['id']);
+          }
+        } catch (e) {
+          debugPrint('⚠️ Warning increment stok physical_books: $e');
         }
       }
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) return true;
-      }
-
-      _allBorrowings = originalList;
-      notifyListeners();
-      return false;
+      await fetchAllBorrowings();
+      return true;
     } catch (e) {
-      debugPrint('❌ Error returnBook: $e');
-      _allBorrowings = originalList;
-      notifyListeners();
+      debugPrint('❌ Error returnBook Supabase: $e');
       return false;
     }
   }
 
-  // ========== DELETE BORROWING (OPTIMISTIC UI) ==========
+  // ========== DELETE BORROWING ==========
   Future<bool> deleteBorrowing(String borrowingId) async {
-    final originalList = List<Borrowing>.from(_allBorrowings);
-
-    _allBorrowings.removeWhere(
-      (b) => b.id.trim().toLowerCase() == borrowingId.trim().toLowerCase(),
-    );
-    notifyListeners();
-
     try {
-      final cleanId = borrowingId.trim();
-      const secret = ApiConstants.adminSecret;
-      
-      // Kirim via URL query string agar kebal terhadap HTTP redirect 302 GAS
-      final uri = Uri.parse(
-        '$apiUrl?action=delete_borrowing&id=$cleanId&borrowing_id=$cleanId&secret=$secret&admin_secret=$secret',
-      );
+      final cleanId = int.tryParse(borrowingId) ?? borrowingId;
+      await Supabase.instance.client
+          .from('borrowings')
+          .delete()
+          .eq('id', cleanId);
 
-      var response = await http.post(
-        uri,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'delete_borrowing',
-          'borrowing_id': cleanId,
-          'id': cleanId,
-          'secret': secret,
-          'admin_secret': secret,
-        }),
-      ).timeout(const Duration(seconds: 15));
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
-      }
-
-      debugPrint('🗑️ Response deleteBorrowing [${response.statusCode}]: ${response.body}');
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true || data['status'] == 'success') {
-          return true;
-        }
-      }
-
-      // Revert optimistic UI jika gagal
-      _allBorrowings = originalList;
+      _allBorrowings.removeWhere((b) => b.id.trim() == borrowingId.trim());
       notifyListeners();
-      return false;
+      return true;
     } catch (e) {
-      debugPrint('❌ Error deleteBorrowing: $e');
-      _allBorrowings = originalList;
-      notifyListeners();
+      debugPrint('❌ Error deleteBorrowing Supabase: $e');
       return false;
     }
   }
 
-  // ========== ADMIN LOGIN =========='
+  // ========== ADMIN LOGIN ==========
   Future<bool> adminLogin(String username, String password) async {
     _isLoading = true;
+    _errorMessage = null;
     notifyListeners();
 
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'admin_login',
-          'username': username,
-          'password': password,
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final cleanUser = username.trim();
+      final cleanPass = password.trim();
+      final hashedPass = HashHelper.hashPassword(cleanPass);
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
+      final res = await Supabase.instance.client
+          .from('members')
+          .select()
+          .eq('npm', cleanUser)
+          .maybeSingle();
+
+      if (res == null) {
+        _errorMessage = 'Akun admin tidak ditemukan.';
+        return false;
       }
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          _isAdminLoggedIn = true;
-          _adminName = data['data']?['name'] ?? 'Admin';
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setBool('isAdminLoggedIn', true);
-          await prefs.setString('adminName', _adminName!);
-          return true;
-        }
+      final role = (res['role'] ?? '').toString().trim().toLowerCase();
+      if (role != 'admin' && role != 'super_admin') {
+        _errorMessage = 'Akun ini bukan akun administrator.';
+        return false;
       }
-      return false;
+
+      final dbPassword = (res['password'] ?? '').toString().trim();
+      final isMatch = (dbPassword == hashedPass) || (dbPassword == cleanPass);
+
+      if (!isMatch) {
+        _errorMessage = 'Password admin salah.';
+        return false;
+      }
+
+      // Upgrade otomatis ke hash jika password admin di DB masih berupa teks biasa
+      if (dbPassword == cleanPass) {
+        await Supabase.instance.client
+            .from('members')
+            .update({'password': hashedPass})
+            .eq('npm', cleanUser);
+      }
+
+      _isAdminLoggedIn = true;
+      _adminName = (res['nama'] ?? res['name'] ?? 'Admin Perpustakaan').toString();
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('isAdminLoggedIn', true);
+      await prefs.setString('adminName', _adminName!);
+
+      return true;
     } catch (e) {
-      debugPrint('❌ Error adminLogin: $e');
+      debugPrint('❌ Error adminLogin Supabase: $e');
+      _errorMessage = 'Terjadi kesalahan sistem: $e';
       return false;
     } finally {
       _isLoading = false;

@@ -1,17 +1,17 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../services/chat_service.dart';
 import 'chat_room_screen.dart';
 
 class ChatContactsSheet extends StatefulWidget {
   final String myNpm;
   final String myName;
-  final String gasUrl;
+  
 
   const ChatContactsSheet({
     super.key,
     required this.myNpm,
     required this.myName,
-    required this.gasUrl,
+    
   });
 
   @override
@@ -240,7 +240,7 @@ class _ChatContactsSheetState extends State<ChatContactsSheet> {
                                         myName: widget.myName,
                                         targetNpm: userId,
                                         targetName: name,
-                                        gasUrl: widget.gasUrl,
+                                        
                                       ),
                                     ),
                                   );

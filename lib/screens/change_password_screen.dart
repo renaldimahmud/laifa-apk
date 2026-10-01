@@ -1,9 +1,8 @@
-import '../constants/api_constants.dart';
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/auth_service.dart';
+import '../utils/hash_helper.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key});
@@ -22,8 +21,6 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   bool _obscureNew = true;
   bool _obscureConfirm = true;
   bool _isLoading = false;
-
-  final String _gasEndpointUrl = ApiConstants.gasMainUrl;
 
   @override
   void dispose() {
@@ -48,68 +45,56 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
     setState(() => _isLoading = true);
 
-    final client = http.Client();
     try {
-      final request = http.Request('POST', Uri.parse(_gasEndpointUrl))
-        ..followRedirects = false
-        ..headers['Content-Type'] = 'application/json'
-        ..body = jsonEncode({
-          'action': 'change_password',
-          'npm': npm,
-          'old_password': _oldPassCtrl.text.trim(),
-          'new_password': _newPassCtrl.text.trim(),
-        });
+      final client = Supabase.instance.client;
 
-      final response = await client.send(request).timeout(const Duration(seconds: 15));
-      String responseBody = '';
+      // 1. Ambil kata sandi saat ini dari database
+      final userData = await client
+          .from('members')
+          .select('password')
+          .eq('npm', npm)
+          .maybeSingle();
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final redirectUrl = response.headers['location'];
-        if (redirectUrl != null) {
-          final redirectedRes = await client.get(Uri.parse(redirectUrl));
-          responseBody = redirectedRes.body;
-        }
-      } else {
-        responseBody = await response.stream.bytesToString();
+      if (userData == null) {
+        throw Exception('Data akun tidak ditemukan di database.');
       }
+
+      final currentPass = userData['password']?.toString().trim() ?? '';
+      final oldInput = _oldPassCtrl.text.trim();
+      final oldHashed = HashHelper.hashPassword(oldInput);
+
+      // Verifikasi kata sandi lama (cocokkan hash atau teks biasa)
+      if (currentPass != oldHashed && currentPass != oldInput) {
+        throw Exception('Kata sandi saat ini tidak cocok.');
+      }
+
+      // 2. Simpan kata sandi baru dalam bentuk hash SHA-256
+      final newHashed = HashHelper.hashPassword(_newPassCtrl.text.trim());
+      await client
+          .from('members')
+          .update({'password': newHashed})
+          .eq('npm', npm);
 
       if (!mounted) return;
       setState(() => _isLoading = false);
 
-      if (responseBody.isNotEmpty) {
-        final result = jsonDecode(responseBody);
-        if (result['success'] == true) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Kata sandi berhasil diperbarui!'),
-              backgroundColor: Color(0xFF15803D),
-            ),
-          );
-          Navigator.pop(context);
-          return;
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(result['message'] ?? 'Gagal memperbarui kata sandi'),
-              backgroundColor: Colors.red.shade700,
-            ),
-          );
-          return;
-        }
-      }
-      throw Exception('Format data server tidak valid');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Kata sandi berhasil diperbarui dengan enkripsi aman!'),
+          backgroundColor: Color(0xFF15803D),
+        ),
+      );
+      Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Terjadi kendala: $e'),
+            content: Text(e.toString().replaceAll('Exception:', '').trim()),
             backgroundColor: Colors.red.shade700,
           ),
         );
       }
-    } finally {
-      client.close();
     }
   }
 
@@ -145,7 +130,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Gunakan kombinasi minimal 6 karakter agar akun perpustakaan Anda tetap terlindungi.',
+                          'Kata sandi Anda akan dienkripsi dengan standar SHA-256 yang aman di server perpustakaan.',
                           style: TextStyle(fontSize: 12.5, color: Color(0xFF1E40AF), height: 1.4),
                         ),
                       ),

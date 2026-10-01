@@ -1,13 +1,8 @@
-import '../constants/api_constants.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/admin_member.dart';
 
 class AdminMemberService extends ChangeNotifier {
-  static const String apiUrl =
-      ApiConstants.gasMainUrl;
-
   List<AdminMember> _members = [];
   bool _isLoading = false;
 
@@ -19,35 +14,26 @@ class AdminMemberService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        body: jsonEncode({'action': 'get_all_members'}),
-      );
+      final response = await Supabase.instance.client
+          .from('members')
+          .select('npm, nama, status, role')
+          .order('nama', ascending: true);
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location));
-        }
-      }
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          _members = (data['data'] as List)
-              .map((item) => AdminMember.fromJson(item))
-              .toList();
-        }
-      }
+      _members = (response as List).map((item) {
+        return AdminMember(
+          npm: item['npm']?.toString() ?? '',
+          nama: item['nama']?.toString() ?? '',
+          status: item['status']?.toString() ?? 'Aktif',
+          totalBorrowings: 0,
+          totalMinutes: 0,
+          rewardLevel: item['role']?.toString() ?? 'Civitas',
+        );
+      }).toList();
     } catch (e) {
-      debugPrint('Error fetching members: $e');
+      debugPrint('Error fetching members from Supabase: $e');
     }
 
     _isLoading = false;
     notifyListeners();
   }
 }
-
-
-
-

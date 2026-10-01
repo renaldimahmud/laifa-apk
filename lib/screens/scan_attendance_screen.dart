@@ -1,4 +1,4 @@
-﻿import '../constants/api_constants.dart';
+import '../constants/api_constants.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
@@ -14,7 +14,7 @@ class ScanAttendanceScreen extends StatefulWidget {
 }
 
 class _ScanAttendanceScreenState extends State<ScanAttendanceScreen> {
-  static const String targetWebAppDataUrl = 
+  static const String targetWebAppDataUrl =
       ApiConstants.gasAttendanceUrl;
 
   final MobileScannerController _scannerController = MobileScannerController(

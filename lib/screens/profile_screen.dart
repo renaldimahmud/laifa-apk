@@ -1,8 +1,8 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import 'change_password_screen.dart';
-import 'borrow_history_screen.dart';
+import 'history_screen.dart';
 import 'notifications_screen.dart';
 import 'login_screen.dart';
 
@@ -135,7 +135,7 @@ class ProfileScreen extends StatelessWidget {
                     subtitle: 'Daftar buku yang pernah dan sedang Anda pinjam',
                     onTap: () => Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (context) => const BorrowHistoryScreen()),
+                      MaterialPageRoute(builder: (context) => const HistoryScreen()),
                     ),
                   ),
                   const SizedBox(height: 10),

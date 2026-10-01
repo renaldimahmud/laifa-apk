@@ -1,8 +1,7 @@
-﻿import '../constants/api_constants.dart';
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../utils/hash_helper.dart';
 import 'login_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -25,8 +24,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? _verifiedNama;
   String? _npmErrorMessage;
   Timer? _debounceTimer;
-
-  final String _gasEndpointUrl = ApiConstants.gasMainUrl;
 
   @override
   void initState() {
@@ -56,7 +53,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
 
     _debounceTimer?.cancel();
-    _debounceTimer = Timer(const Duration(milliseconds: 500), () {
+    _debounceTimer = Timer(const Duration(milliseconds: 400), () {
       if (npm.length >= 3) {
         _checkStudentNpm(npm);
       }
@@ -71,69 +68,53 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _npmErrorMessage = null;
     });
 
-    final client = http.Client();
     try {
-      final request = http.Request('POST', Uri.parse(_gasEndpointUrl))
-        ..followRedirects = false
-        ..headers['Content-Type'] = 'application/json'
-        ..body = jsonEncode({
-          'action': 'check_student_npm',
-          'npm': npm,
-        });
-
-      final response = await client.send(request).timeout(const Duration(seconds: 15));
-      String responseBody = '';
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final redirectUrl = response.headers['location'];
-        if (redirectUrl != null) {
-          final redirectedRes = await client.get(Uri.parse(redirectUrl));
-          responseBody = redirectedRes.body;
-        }
-      } else {
-        responseBody = await response.stream.bytesToString();
-      }
+      final cleanNpm = npm.trim();
+      final res = await Supabase.instance.client
+          .from('members')
+          .select('npm, nama, password, status')
+          .eq('npm', cleanNpm)
+          .maybeSingle();
 
       if (!mounted) return;
 
-      if (responseBody.isNotEmpty) {
-        final result = jsonDecode(responseBody);
-        if (result['success'] == true && result['data'] != null) {
-          final isRegistered = result['data']['is_registered'] == true;
-          if (isRegistered) {
-            setState(() {
-              _isCheckingNpm = false;
-              _npmErrorMessage = 'Akun NPM ini sudah terdaftar. Silakan login.';
-              _verifiedNama = null;
-            });
-          } else {
-            setState(() {
-              _isCheckingNpm = false;
-              _verifiedNama = result['data']['nama']?.toString();
-              _npmErrorMessage = null;
-            });
-          }
-          return;
-        } else {
-          setState(() {
-            _isCheckingNpm = false;
-            _npmErrorMessage = result['message'] ?? 'User ID tidak ditemukan di database kampus.';
-            _verifiedNama = null;
-          });
-          return;
-        }
+      if (res == null) {
+        setState(() {
+          _isCheckingNpm = false;
+          _npmErrorMessage = 'User ID tidak ditemukan di database kampus.';
+          _verifiedNama = null;
+        });
+        return;
       }
-      throw Exception('Format data server tidak valid');
+
+      final dbPassword = (res['password'] ?? '').toString().trim();
+      final rawNama = (res['nama'] ?? '').toString().trim();
+      final defaultHashed = HashHelper.hashPassword(cleanNpm);
+
+      // Akun aktif jika kata sandinya sudah diisi dan bukan default User ID (baik plain maupun hash)
+      final isDefault = dbPassword.isEmpty || dbPassword == cleanNpm || dbPassword == defaultHashed;
+
+      if (!isDefault) {
+        setState(() {
+          _isCheckingNpm = false;
+          _npmErrorMessage = 'Akun User ID ini sudah aktif. Silakan login.';
+          _verifiedNama = null;
+        });
+      } else {
+        setState(() {
+          _isCheckingNpm = false;
+          _verifiedNama = rawNama.isNotEmpty ? rawNama : 'Sivitas Kampus';
+          _npmErrorMessage = null;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
           _isCheckingNpm = false;
-          _npmErrorMessage = 'Gagal memeriksa NPM. Periksa koneksi internet.';
+          _npmErrorMessage = 'Gagal memeriksa User ID. Periksa koneksi ke server.';
           _verifiedNama = null;
         });
       }
-    } finally {
-      client.close();
     }
   }
 
@@ -165,77 +146,47 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     if (_verifiedNama == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pastikan NPM terdaftar resmi sebelum registrasi')),
+        const SnackBar(content: Text('Pastikan User ID terverifikasi resmi sebelum aktivasi')),
       );
       return;
     }
 
     setState(() => _isLoading = true);
 
-    final client = http.Client();
     try {
-      final request = http.Request('POST', Uri.parse(_gasEndpointUrl))
-        ..followRedirects = false
-        ..headers['Content-Type'] = 'application/json'
-        ..body = jsonEncode({
-          'action': 'register',
-          'npm': npm,
-          'password': pass,
-        });
-
-      final response = await client.send(request).timeout(const Duration(seconds: 15));
-      String responseBody = '';
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final redirectUrl = response.headers['location'];
-        if (redirectUrl != null) {
-          final redirectedRes = await client.get(Uri.parse(redirectUrl));
-          responseBody = redirectedRes.body;
-        }
-      } else {
-        responseBody = await response.stream.bytesToString();
-      }
+      final hashedPass = HashHelper.hashPassword(pass);
+      await Supabase.instance.client
+          .from('members')
+          .update({
+            'password': hashedPass,
+            'status': 'Aktif',
+          })
+          .eq('npm', npm);
 
       if (!mounted) return;
       setState(() => _isLoading = false);
 
-      if (responseBody.isNotEmpty) {
-        final result = jsonDecode(responseBody);
-        if (result['success'] == true) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Registrasi akun berhasil! Silakan masuk.'),
-              backgroundColor: Color(0xFF15803D),
-            ),
-          );
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (context) => const LoginScreen()),
-          );
-          return;
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(result['message'] ?? 'Gagal mendaftarkan akun'),
-              backgroundColor: Colors.red.shade700,
-            ),
-          );
-          return;
-        }
-      }
-      throw Exception('Server tidak memberikan respon valid');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Aktivasi akun berhasil! Silakan masuk dengan kata sandi baru Anda.'),
+          backgroundColor: Color(0xFF15803D),
+        ),
+      );
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const LoginScreen()),
+      );
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Terjadi kendala: $e'),
+            content: Text('Gagal mengaktifkan akun: $e'),
             backgroundColor: Colors.red.shade700,
           ),
         );
       }
-    } finally {
-      client.close();
     }
   }
 
@@ -269,7 +220,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Masukkan User ID Anda. Sistem akan memverifikasi status Anda di database kampus secara otomatis.',
+                        'Masukkan User ID Anda. Sistem akan memverifikasi status Anda di database kampus secara instan.',
                         style: TextStyle(fontSize: 12.5, color: Color(0xFF0369A1), height: 1.4),
                       ),
                     ),
@@ -283,7 +234,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 decoration: InputDecoration(
                   labelText: 'User ID',
-                  hintText: 'Contoh: 2101001',
+                  hintText: 'Contoh: 2101001 atau NIDN',
                   prefixIcon: const Icon(Icons.badge_outlined, color: Color(0xFF0D47A1)),
                   suffixIcon: _isCheckingNpm
                       ? const Padding(
@@ -416,4 +367,3 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 }
-

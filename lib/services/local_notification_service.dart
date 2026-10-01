@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,7 +15,7 @@ class LocalNotificationService {
 
   static Future<void> initialize() async {
     const AndroidInitializationSettings androidSettings =
-        AndroidInitializationSettings('@drawable/ic_stat_stielm');
+        AndroidInitializationSettings('@mipmap/ic_launcher');
 
     const InitializationSettings initSettings =
         InitializationSettings(android: androidSettings);
@@ -63,21 +63,19 @@ class LocalNotificationService {
           : (prefs.getBool(prefKeyFeedNotif) ?? true);
 
       if (!isAllowed) {
-        debugPrint('⚠️ Notifikasi $type dinonaktifkan.');
+        debugPrint('⚠️ Notifikasi $type dinonaktifkan di pengaturan.');
         return;
       }
 
-      final AndroidNotificationDetails androidDetails =
-          AndroidNotificationDetails(
+      // Desain notifikasi prioritas tinggi
+      final AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
         channelId,
         channelName,
         channelDescription: channelDesc,
         importance: Importance.max,
         priority: Priority.high,
-        icon: '@drawable/ic_stat_stielm',
-        largeIcon: const DrawableResourceAndroidBitmap('nopi'),
-        // Warna aksen kuning STIELM (menghasilkan lingkaran kuning berlogo hitam tebal)
-        color: const Color(0xFFFBC02D),
+        icon: '@mipmap/ic_launcher',
+        color: const Color(0xFF0D47A1),
         styleInformation: BigTextStyleInformation(
           body,
           contentTitle: title,
@@ -86,7 +84,6 @@ class LocalNotificationService {
         showWhen: true,
         enableVibration: true,
         playSound: true,
-        ticker: 'Pemberitahuan STIELM',
       );
 
       final NotificationDetails platformDetails =
@@ -98,7 +95,7 @@ class LocalNotificationService {
         body: body,
         notificationDetails: platformDetails,
       );
-      debugPrint('🎉 [BERHASIL] Notifikasi beraksen kuning dan logo tebal ditampilkan.');
+      debugPrint('🎉 [BERHASIL] Notifikasi melayang ditampilkan di layar!');
     } catch (e, stack) {
       debugPrint('❌ Gagal memunculkan notifikasi: $e');
       debugPrint('$stack');

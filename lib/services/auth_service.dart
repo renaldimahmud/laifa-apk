@@ -1,8 +1,7 @@
-﻿import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../constants/api_constants.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../utils/hash_helper.dart';
 
 class AuthService extends ChangeNotifier {
   String? _currentNpm;
@@ -23,21 +22,23 @@ class AuthService extends ChangeNotifier {
   bool get isLoggedIn => _isLoggedIn;
   bool get isLoading => _isLoading;
 
-  String get apiUrl => ApiConstants.gasMainUrl;
-
   // ========== CHECK SESSION ==========
   Future<bool> checkSession() async {
     final prefs = await SharedPreferences.getInstance();
     final savedNpm = prefs.getString('user_npm');
     final savedNama = prefs.getString('user_nama');
     final loggedIn = prefs.getBool('is_logged_in') ?? false;
-      final savedProdi = prefs.getString('user_prodi');
+    final savedProdi = prefs.getString('user_prodi');
+    final savedRole = prefs.getString('user_role');
+    final savedAkses = prefs.getString('user_akses_posting');
 
     if (loggedIn && savedNpm != null) {
       _currentNpm = savedNpm;
       _currentNama = savedNama ?? savedNpm;
       _currentProdi = savedProdi ?? 'Umum';
-      
+      _currentRole = savedRole ?? 'Mahasiswa';
+      _currentAksesPosting = savedAkses ?? '';
+
       _isLoggedIn = true;
       notifyListeners();
       return true;
@@ -70,101 +71,69 @@ class AuthService extends ChangeNotifier {
     try {
       final cleanNpm = npm.trim();
       final cleanPass = password.trim();
+      final hashedPass = HashHelper.hashPassword(cleanPass);
 
-      final uri = Uri.parse(
-        '$apiUrl?action=login&npm=${Uri.encodeComponent(cleanNpm)}&password=${Uri.encodeComponent(cleanPass)}',
-      );
+      final response = await Supabase.instance.client
+          .from('members')
+          .select()
+          .eq('npm', cleanNpm)
+          .maybeSingle();
 
-      var response = await http.post(
-        uri,
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'login',
-          'npm': cleanNpm,
-          'password': cleanPass,
-        }),
-      ).timeout(const Duration(seconds: 25));
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 25));
-        }
-      }
-
-      if (response.statusCode == 200) {
-        final res = jsonDecode(response.body);
-        if (res['success'] == true || res['status'] == 'success') {
-          
-      _isLoggedIn = true;
-          _currentNpm = cleanNpm;
-
-          // Ekstraksi nama: dukung nested res['data']['nama'] maupun root res['nama']
-          final Map<String, dynamic>? dataObj = (res['data'] is Map<String, dynamic>) 
-              ? res['data'] 
-              : null;
-
-          // Cari nama dari berbagai kemungkinan key backend GAS
-          dynamic rawNama = dataObj?['nama'] ?? 
-                            dataObj?['nama_lengkap'] ?? 
-                            dataObj?['name'] ?? 
-                            dataObj?['full_name'] ?? 
-                            res['nama'] ?? 
-                            res['nama_lengkap'] ?? 
-                            res['user']?['nama'] ?? 
-                            res['user']?['nama_lengkap'];
-
-          String parsedNama = (rawNama != null && rawNama.toString().trim().isNotEmpty)
-              ? rawNama.toString().trim()
-              : '';
-
-          // Jika nama kosong atau hanya berisi angka NPM, fallback ke 'Mahasiswa'
-          if (parsedNama.isEmpty || parsedNama == cleanNpm) {
-            _currentNama = 'Mahasiswa';
-          } else {
-            _currentNama = parsedNama;
-          }
-
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('user_npm', _currentNpm!);
-          await prefs.setString('user_nama', _currentNama!);
-
-          // Ekstrak keterangan / prodi dari respons backend
-          dynamic rawProdi = dataObj?['keterangan'] ??
-                            dataObj?['prodi'] ??
-                            res['keterangan'] ??
-                            res['prodi'] ??
-                            res['user']?['keterangan'] ??
-                            res['user']?['prodi'];
-
-          if (rawProdi != null && rawProdi.toString().trim().isNotEmpty) {
-            _currentProdi = rawProdi.toString().trim();
-          } else {
-            _currentProdi = 'Umum';
-          }
-          await prefs.setString('user_prodi', _currentProdi!);
-          await prefs.setBool('is_logged_in', true);
-
-            debugPrint('================ [DEBUG LOGIN] ================');
-            debugPrint('User ID       : ');
-            debugPrint('Nama          : ');
-            debugPrint('Role          : ');
-            debugPrint('Prodi         : ');
-            debugPrint('Akses Posting : ');
-            debugPrint('===============================================');
-
-          notifyListeners();
-          return true;
-        } else {
-          _errorMessage = res['message'] ?? 'Login gagal. Periksa NPM dan password.';
-          return false;
-        }
-      } else {
-        _errorMessage = 'Gagal terhubung ke server (HTTP ${response.statusCode})';
+      if (response == null) {
+        _errorMessage = 'User ID tidak terdaftar.';
         return false;
       }
+
+      final dbPassword = response['password']?.toString().trim() ?? '';
+
+      // Cocokkan terhadap hash SHA-256 (atau teks biasa jika akun belum terkonversi)
+      final isMatch = (dbPassword == hashedPass) || (dbPassword == cleanPass);
+      if (!isMatch) {
+        _errorMessage = 'Kata sandi salah. Silakan coba lagi.';
+        return false;
+      }
+
+      // Upgrade otomatis ke hash acak jika kata sandi di database masih teks biasa
+      if (dbPassword == cleanPass) {
+        await Supabase.instance.client
+            .from('members')
+            .update({'password': hashedPass})
+            .eq('npm', cleanNpm);
+      }
+
+      final status = (response['status'] ?? 'Aktif').toString().trim().toLowerCase();
+      if (status == 'tidak aktif' || status == 'nonaktif') {
+        _errorMessage = 'Akun Anda dinonaktifkan. Hubungi petugas perpustakaan.';
+        return false;
+      }
+
+      _isLoggedIn = true;
+      _currentNpm = cleanNpm;
+
+      final rawNama = response['nama'] ?? response['name'] ?? '';
+      final parsedNama = rawNama.toString().trim();
+      if (parsedNama.isEmpty || parsedNama == cleanNpm) {
+        _currentNama = 'Mahasiswa';
+      } else {
+        _currentNama = parsedNama;
+      }
+
+      final rawProdi = response['prodi'] ?? response['keterangan'] ?? 'Umum';
+      _currentProdi = rawProdi.toString().trim().isNotEmpty ? rawProdi.toString().trim() : 'Umum';
+      _currentRole = (response['role'] ?? 'Mahasiswa').toString().trim();
+      _currentAksesPosting = (response['akses_posting'] ?? '').toString().trim();
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_npm', _currentNpm!);
+      await prefs.setString('user_nama', _currentNama!);
+      await prefs.setString('user_prodi', _currentProdi!);
+      await prefs.setString('user_role', _currentRole!);
+      await prefs.setString('user_akses_posting', _currentAksesPosting!);
+      await prefs.setBool('is_logged_in', true);
+
+      return true;
     } catch (e) {
-      debugPrint('Login error: $e');
+      debugPrint('Login Supabase error: $e');
       _errorMessage = 'Koneksi bermasalah: $e';
       return false;
     } finally {
@@ -186,44 +155,32 @@ class AuthService extends ChangeNotifier {
     try {
       final cleanNama = nama.trim();
       final cleanNpm = npm.trim();
-      final cleanPass = password.trim();
+      final hashedPass = HashHelper.hashPassword(password);
 
-      final uri = Uri.parse(
-        '$apiUrl?action=register&nama=${Uri.encodeComponent(cleanNama)}&npm=${Uri.encodeComponent(cleanNpm)}&password=${Uri.encodeComponent(cleanPass)}',
-      );
+      final existing = await Supabase.instance.client
+          .from('members')
+          .select('npm')
+          .eq('npm', cleanNpm)
+          .maybeSingle();
 
-      var response = await http.post(
-        uri,
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'register',
-          'nama': cleanNama,
-          'npm': cleanNpm,
-          'password': cleanPass,
-        }),
-      ).timeout(const Duration(seconds: 25));
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 25));
-        }
-      }
-
-      if (response.statusCode == 200) {
-        final res = jsonDecode(response.body);
-        if (res['success'] == true || res['status'] == 'success') {
-          return true;
-        } else {
-          _errorMessage = res['message'] ?? 'Gagal mendaftar akun.';
-          return false;
-        }
-      } else {
-        _errorMessage = 'Gagal terhubung ke server (HTTP ${response.statusCode})';
+      if (existing != null) {
+        _errorMessage = 'User ID $cleanNpm sudah terdaftar. Silakan login.';
         return false;
       }
+
+      await Supabase.instance.client.from('members').insert({
+        'npm': cleanNpm,
+        'nama': cleanNama,
+        'password': hashedPass,
+        'role': 'Mahasiswa',
+        'status': 'Aktif',
+        'prodi': 'Umum',
+      });
+
+      return true;
     } catch (e) {
-      _errorMessage = 'Koneksi bermasalah: $e';
+      debugPrint('Register Supabase error: $e');
+      _errorMessage = 'Gagal mendaftar: $e';
       return false;
     } finally {
       _isLoading = false;
@@ -244,4 +201,3 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 }
-

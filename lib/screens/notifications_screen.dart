@@ -1,18 +1,19 @@
-﻿import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'feed_screen.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../services/book_service.dart';
 import '../services/auth_service.dart';
+import '../services/book_service.dart';
 import 'book_detail_screen.dart';
+import 'feed_screen.dart';
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
 
-  static const String githubReleasesUrl = 'https://github.com/renaldimahmud/perpus-stielm-apk/releases/latest/download/app-release.apk';
+  static const String githubReleasesUrl =
+      'https://github.com/renaldimahmud/perpus-stielm-apk/releases/latest/download/app-release.apk';
 
   String _normalizeCoverUrl(String? url) {
     if (url == null) return '';
@@ -36,21 +37,21 @@ class NotificationsScreen extends StatelessWidget {
 
   String _formatTimeAgo(dynamic createdAt) {
     if (createdAt == null) return 'Baru saja';
-    DateTime dt;
-    if (createdAt is Timestamp) {
-      dt = createdAt.toDate();
-    } else if (createdAt is DateTime) {
+    DateTime? dt;
+    if (createdAt is DateTime) {
       dt = createdAt;
     } else {
-      return 'Baru saja';
+      dt = DateTime.tryParse(createdAt.toString());
     }
+    if (dt == null) return 'Baru saja';
 
-    final diff = DateTime.now().difference(dt);
+    final diff = DateTime.now().difference(dt.toLocal());
     if (diff.inSeconds < 60) return 'Baru saja';
     if (diff.inMinutes < 60) return '${diff.inMinutes} mnt lalu';
     if (diff.inHours < 24) return '${diff.inHours} jam lalu';
     if (diff.inDays < 7) return '${diff.inDays} hr lalu';
-    return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+    final local = dt.toLocal();
+    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
   }
 
   Future<void> _launchGitHubReleases(BuildContext context) async {
@@ -94,12 +95,9 @@ class NotificationsScreen extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         children: [
           _buildGitHubReleaseCard(context),
-
           const SizedBox(height: 24),
-
           _buildSectionHeader('KOLEKSI BUKU TERBARU', Icons.auto_stories_rounded),
           const SizedBox(height: 10),
-
           if (newArrivals.isEmpty)
             Container(
               padding: const EdgeInsets.all(20),
@@ -128,26 +126,27 @@ class NotificationsScreen extends StatelessWidget {
                 },
               ),
             ),
-
           const SizedBox(height: 28),
-
           _buildSectionHeader('INTERAKSI & MENTION SAYA', Icons.alternate_email_rounded),
           const SizedBox(height: 10),
-
           FutureBuilder<SharedPreferences>(
             future: SharedPreferences.getInstance(),
             builder: (context, prefSnap) {
               final myId = (authService.currentNpm ??
-                            prefSnap.data?.getString('user_id') ??
-                            prefSnap.data?.getString('npm') ?? '').trim();
+                      prefSnap.data?.getString('user_id') ??
+                      prefSnap.data?.getString('npm') ??
+                      '')
+                  .trim();
               final rawName = (authService.currentNama ??
-                              prefSnap.data?.getString('user_name') ??
-                              prefSnap.data?.getString('nama') ??
-                              'Sivitas').trim();
+                      prefSnap.data?.getString('user_name') ??
+                      prefSnap.data?.getString('nama') ??
+                      'Sivitas')
+                  .trim();
               final myName = rawName.isNotEmpty ? rawName : 'Sivitas';
               final myRole = (authService.currentRole ??
-                              prefSnap.data?.getString('user_role') ??
-                              'Mahasiswa').trim();
+                      prefSnap.data?.getString('user_role') ??
+                      'Mahasiswa')
+                  .trim();
 
               if (myId.isEmpty) {
                 return Container(
@@ -166,11 +165,12 @@ class NotificationsScreen extends StatelessWidget {
                 );
               }
 
-              return StreamBuilder<QuerySnapshot>(
-                stream: FirebaseFirestore.instance
-                    .collection('notifications')
-                    .where('recipient_id', isEqualTo: myId)
-                    .snapshots(),
+              return StreamBuilder<List<Map<String, dynamic>>>(
+                stream: Supabase.instance.client
+                    .from('notifications')
+                    .stream(primaryKey: ['id'])
+                    .eq('recipient_id', myId)
+                    .order('created_at', ascending: false),
                 builder: (context, notifSnap) {
                   if (notifSnap.connectionState == ConnectionState.waiting && !notifSnap.hasData) {
                     return const Padding(
@@ -179,7 +179,7 @@ class NotificationsScreen extends StatelessWidget {
                     );
                   }
 
-                  final docs = notifSnap.data?.docs ?? [];
+                  final docs = notifSnap.data ?? [];
 
                   if (docs.isEmpty) {
                     return Container(
@@ -198,21 +198,9 @@ class NotificationsScreen extends StatelessWidget {
                     );
                   }
 
-                  final sortedDocs = List<QueryDocumentSnapshot>.from(docs)
-                    ..sort((a, b) {
-                      final aData = a.data() as Map<String, dynamic>;
-                      final bData = b.data() as Map<String, dynamic>;
-                      final aTime = aData['created_at'] as Timestamp?;
-                      final bTime = bData['created_at'] as Timestamp?;
-                      if (aTime == null && bTime == null) return 0;
-                      if (aTime == null) return 1;
-                      if (bTime == null) return -1;
-                      return bTime.compareTo(aTime);
-                    });
-
                   return Column(
-                    children: sortedDocs.take(15).map((doc) {
-                      final data = doc.data() as Map<String, dynamic>;
+                    children: docs.take(15).map((data) {
+                      final notifId = data['id'];
                       final sender = (data['sender_name'] ?? 'Seseorang').toString();
                       final comment = (data['comment'] ?? '').toString();
                       final postId = (data['post_id'] ?? '').toString();
@@ -245,9 +233,12 @@ class NotificationsScreen extends StatelessWidget {
                         child: ListTile(
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                           onTap: () async {
-                            if (!isRead) {
+                            if (!isRead && notifId != null) {
                               try {
-                                await doc.reference.update({'is_read': true});
+                                await Supabase.instance.client
+                                    .from('notifications')
+                                    .update({'is_read': true})
+                                    .eq('id', notifId);
                               } catch (_) {}
                             }
 
@@ -353,7 +344,6 @@ class NotificationsScreen extends StatelessWidget {
           const SizedBox(height: 24),
           _buildSectionHeader('PEMBERITAHUAN RESMI', Icons.notifications_active_rounded),
           const SizedBox(height: 10),
-
           _buildNotificationTile(
             icon: Icons.qr_code_scanner_rounded,
             iconColor: const Color(0xFF0D47A1),

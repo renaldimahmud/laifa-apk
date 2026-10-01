@@ -1,9 +1,7 @@
-﻿import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import '../../constants/api_constants.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../services/admin_service.dart';
 
 class BukuFisik {
@@ -22,7 +20,7 @@ class BukuFisik {
   });
 
   factory BukuFisik.fromJson(Map<String, dynamic> json) => BukuFisik(
-        id: json['id']?.toString() ?? '',
+        id: (json['id'] ?? json['code'] ?? '').toString(),
         title: json['title']?.toString() ?? '',
         author: json['author']?.toString() ?? '',
         rak: json['rak']?.toString() ?? '',
@@ -63,77 +61,30 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
       _booksError = null;
     });
 
-    final client = HttpClient();
     try {
-      debugPrint('📚 [Buku Fisik] Mengirim POST awal ke GAS...');
-      final request = await client.postUrl(Uri.parse(ApiConstants.gasMainUrl));
-      request.followRedirects = false;
-      request.headers.contentType = ContentType("application", "json", charset: "utf-8");
-      request.write(jsonEncode({'action': 'get_physical_books'}));
+      final response = await Supabase.instance.client
+          .from('physical_books')
+          .select('id, code, title, author, rak, stok')
+          .order('title', ascending: true);
 
-      var response = await request.close();
-      String responseBody = '';
-
-      // Tangani redirect 302 dari GAS: ambil header Location lalu fetch via GET
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final redirectUrl = response.headers.value(HttpHeaders.locationHeader);
-        debugPrint('📚 [Buku Fisik] Redirect 302 terdeteksi. Target: $redirectUrl');
-
-        if (redirectUrl == null || redirectUrl.isEmpty) {
-          throw Exception('Header Location redirect kosong dari GAS');
-        }
-
-        final getReq = await client.getUrl(Uri.parse(redirectUrl));
-        response = await getReq.close();
-      }
-
-      responseBody = await response.transform(utf8.decoder).join();
-      debugPrint('📚 [Buku Fisik] Status akhir: ${response.statusCode}, panjang data: ${responseBody.length}');
-
-      final decoded = jsonDecode(responseBody);
-      final List rawList = (decoded is Map && decoded['data'] is List)
-          ? decoded['data']
-          : (decoded is List ? decoded : []);
-
-      final Map<String, BukuFisik> uniqueBooks = {};
-      for (var item in rawList) {
-        final b = BukuFisik.fromJson(Map<String, dynamic>.from(item));
-        if (b.title.trim().isEmpty) continue;
-
-        if (!uniqueBooks.containsKey(b.title.trim())) {
-          uniqueBooks[b.title.trim()] = b;
-        } else {
-          final existing = uniqueBooks[b.title.trim()]!;
-          final newRak = (existing.rak.isNotEmpty && !existing.rak.contains(b.rak))
-              ? '${existing.rak}, ${b.rak}'
-              : existing.rak;
-          uniqueBooks[b.title.trim()] = BukuFisik(
-            id: existing.id,
-            title: existing.title,
-            author: existing.author,
-            rak: newRak,
-            stok: existing.stok + b.stok,
-          );
-        }
-      }
+      final List<BukuFisik> books = (response as List).map((item) {
+        return BukuFisik.fromJson(Map<String, dynamic>.from(item));
+      }).where((b) => b.title.trim().isNotEmpty).toList();
 
       if (mounted) {
         setState(() {
-          _daftarBuku = uniqueBooks.values.toList();
+          _daftarBuku = books;
           _isLoadingBooks = false;
         });
-        debugPrint('✅ [Buku Fisik] Berhasil agregasi: ${_daftarBuku.length} judul unik siap dipilih');
       }
     } catch (e) {
-      debugPrint('❌ [Buku Fisik] Gagal: $e');
+      debugPrint('❌ [Buku Fisik Supabase] Gagal: $e');
       if (mounted) {
         setState(() {
           _booksError = e.toString();
           _isLoadingBooks = false;
         });
       }
-    } finally {
-      client.close();
     }
   }
 
@@ -400,8 +351,8 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
     final success = await adminService.addBorrowing(
       _selectedNpm!,
       _selectedBuku!.title,
-      DateFormat('dd/MM/yyyy').format(_borrowDate),
-      DateFormat('dd/MM/yyyy').format(_dueDate),
+      DateFormat('yyyy-MM-dd').format(_borrowDate),
+      DateFormat('yyyy-MM-dd').format(_dueDate),
     );
 
     if (!mounted) return;
@@ -460,11 +411,14 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
                       child: Text(
                         _selectedNpm != null
                             ? (() {
-                                final m = adminService.members.firstWhere(
+                                final matches = adminService.members.where(
                                   (e) => e.npm.toString().trim() == _selectedNpm,
-                                  orElse: () => adminService.members.first,
                                 );
-                                return '${m.nama} (${m.npm})';
+                                if (matches.isNotEmpty) {
+                                  final m = matches.first;
+                                  return '${m.nama} (${m.npm})';
+                                }
+                                return _selectedNpm!;
                               })()
                             : 'Pilih Mahasiswa (Ketik nama / NPM)...',
                         style: TextStyle(
@@ -632,3 +586,4 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
     );
   }
 }
+

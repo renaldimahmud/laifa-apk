@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -13,7 +13,7 @@ class ChatRoomScreen extends StatefulWidget {
   final String myName;
   final String targetNpm;
   final String targetName;
-  final String gasUrl;
+  
 
   const ChatRoomScreen({
     super.key,
@@ -21,7 +21,7 @@ class ChatRoomScreen extends StatefulWidget {
     required this.myName,
     required this.targetNpm,
     required this.targetName,
-    required this.gasUrl,
+    
   });
 
   @override
@@ -84,7 +84,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     setState(() => _isUploading = true);
     try {
       await ChatService.sendDriveFileMessage(
-        gasUrl: widget.gasUrl,
+        
         file: File(picked.path),
         fileName: picked.name,
         roomId: _roomId,
@@ -335,9 +335,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             child: StreamBuilder<List<ChatMessage>>(
               stream: ChatService.getMessagesStream(_roomId),
               builder: (context, snapshot) {
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
+                if (snapshot.hasError) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24.0),
+                        child: Text(
+                          'Gagal terhubung ke chat: ${snapshot.error}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.red, fontSize: 13),
+                        ),
+                      ),
+                    );
+                  }
+
+                  if (!snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
 
                 final msgs = List<ChatMessage>.from(snapshot.data!)
                   ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
@@ -1040,3 +1053,4 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
     );
   }
 }
+

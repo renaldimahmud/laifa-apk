@@ -1,7 +1,5 @@
-﻿import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ChatMessage {
@@ -98,13 +96,24 @@ class ChatService {
     }
   }
 
-    static Stream<List<Map<String, dynamic>>> getIncomingMessagesStream(String myNpm) {
+  // Stream pesan masuk untuk notifikasi dan badge icon chat
+  static Stream<List<Map<String, dynamic>>> getIncomingMessagesStream(String myNpm) async* {
     final cleanNpm = myNpm.trim();
-    if (cleanNpm.isEmpty) return const Stream.empty();
-    return _client
-        .from('direct_messages')
-        .stream(primaryKey: ['id'])
-        .eq('receiver_npm', cleanNpm);
+    if (cleanNpm.isEmpty) return;
+
+    while (true) {
+      try {
+        final res = await _client
+            .from('chat_messages')
+            .select()
+            .eq('receiver_npm', cleanNpm)
+            .eq('is_read', false);
+        yield List<Map<String, dynamic>>.from(res);
+      } catch (e) {
+        debugPrint('Error getIncomingMessages: $e');
+      }
+      await Future.delayed(const Duration(seconds: 4));
+    }
   }
 
   static Future<void> markMessagesAsRead({
@@ -113,7 +122,7 @@ class ChatService {
   }) async {
     try {
       await _client
-          .from('direct_messages')
+          .from('chat_messages')
           .update({'is_read': true})
           .eq('room_id', roomId)
           .eq('receiver_npm', myNpm.trim())
@@ -123,14 +132,61 @@ class ChatService {
     }
   }
 
-  static Stream<List<ChatMessage>> getMessagesStream(String roomId) {
-    return _client
-        .from('direct_messages')
-        .stream(primaryKey: ['id'])
-        .eq('room_id', roomId)
-        .order('created_at', ascending: true)
-        .limit(60)
-        .map((data) => data.map((item) => ChatMessage.fromMap(item)).toList());
+  // Stream pesan di room chat (instan dan kebal timeout)
+  static Stream<List<ChatMessage>> getMessagesStream(String roomId) async* {
+    try {
+      final res = await _client
+          .from('chat_messages')
+          .select()
+          .eq('room_id', roomId)
+          .order('created_at', ascending: true)
+          .limit(100);
+      yield (res as List).map((item) => ChatMessage.fromMap(item)).toList();
+    } catch (e) {
+      debugPrint('Error getMessages initial: $e');
+    }
+
+    while (true) {
+      await Future.delayed(const Duration(seconds: 2));
+      try {
+        final res = await _client
+            .from('chat_messages')
+            .select()
+            .eq('room_id', roomId)
+            .order('created_at', ascending: true)
+            .limit(100);
+        yield (res as List).map((item) => ChatMessage.fromMap(item)).toList();
+      } catch (_) {}
+    }
+  }
+
+  // Stream lonceng & drawer notifikasi
+  static Stream<List<Map<String, dynamic>>> getNotificationsStream(String myNpm) async* {
+    final cleanNpm = myNpm.trim();
+    if (cleanNpm.isEmpty) return;
+
+    try {
+      final res = await _client
+          .from('notifications')
+          .select()
+          .eq('recipient_id', cleanNpm)
+          .order('created_at', ascending: false)
+          .limit(50);
+      yield List<Map<String, dynamic>>.from(res);
+    } catch (_) {}
+
+    while (true) {
+      await Future.delayed(const Duration(seconds: 4));
+      try {
+        final res = await _client
+            .from('notifications')
+            .select()
+            .eq('recipient_id', cleanNpm)
+            .order('created_at', ascending: false)
+            .limit(50);
+        yield List<Map<String, dynamic>>.from(res);
+      } catch (_) {}
+    }
   }
 
   static Future<void> sendTextMessage({
@@ -141,7 +197,7 @@ class ChatService {
     required String receiverName,
     required String content,
   }) async {
-    await _client.from('direct_messages').insert({
+    await _client.from('chat_messages').insert({
       'room_id': roomId,
       'sender_npm': senderNpm,
       'sender_name': senderName,
@@ -156,7 +212,7 @@ class ChatService {
     required String messageId,
     required String newContent,
   }) async {
-    await _client.from('direct_messages').update({
+    await _client.from('chat_messages').update({
       'content': newContent,
       'is_edited': true,
     }).eq('id', messageId);
@@ -165,7 +221,7 @@ class ChatService {
   static Future<void> unsendMessage({
     required String messageId,
   }) async {
-    await _client.from('direct_messages').update({
+    await _client.from('chat_messages').update({
       'content': 'Pesan ini telah ditarik',
       'attachment_url': null,
       'attachment_type': null,
@@ -174,7 +230,7 @@ class ChatService {
   }
 
   static Future<void> sendDriveFileMessage({
-    required String gasUrl,
+    
     required File file,
     required String fileName,
     required String roomId,
@@ -184,45 +240,14 @@ class ChatService {
     required String receiverName,
     required bool isImage,
   }) async {
-    final bytes = await file.readAsBytes();
-    final base64File = base64Encode(bytes);
-
-    // Gunakan request dengan followRedirects otomatis agar hanya 1 kali eksekusi
-    final client = http.Client();
     try {
-      final request = http.Request('POST', Uri.parse(gasUrl))
-        ..followRedirects = true
-        ..maxRedirects = 5
-        ..body = jsonEncode({
-          'action': 'upload_chat_attachment',
-          'file_data': base64File,
-          'file_name': fileName,
-          'mime_type': isImage ? 'image/jpeg' : 'application/octet-stream',
-          'sender_npm': senderNpm,
-          'room_id': roomId,
-        });
+      final safeName = '${DateTime.now().millisecondsSinceEpoch}_$fileName';
+      final storagePath = 'chat/$roomId/$safeName';
 
-      final streamedResponse = await client.send(request);
-      final responseBody = await streamedResponse.stream.bytesToString();
+      await _client.storage.from('campus-media').upload(storagePath, file);
+      final fileUrl = _client.storage.from('campus-media').getPublicUrl(storagePath);
 
-      final respJson = jsonDecode(responseBody);
-      if (respJson['success'] != true) {
-        throw Exception(respJson['message'] ?? 'Gagal upload file ke Google Drive');
-      }
-
-      String? fileUrl;
-      if (respJson['data'] is Map && respJson['data']['file_url'] != null) {
-        fileUrl = respJson['data']['file_url'];
-      } else if (respJson['file_url'] != null) {
-        fileUrl = respJson['file_url'];
-      }
-
-      if (fileUrl == null) {
-        throw Exception('Tautan file dari Google Drive tidak ditemukan.');
-      }
-
-      // Simpan ke Supabase HANYA 1 KALI
-      await _client.from('direct_messages').insert({
+      await _client.from('chat_messages').insert({
         'room_id': roomId,
         'sender_npm': senderNpm,
         'sender_name': senderName,
@@ -233,8 +258,9 @@ class ChatService {
         'content': isImage ? 'Mengirim gambar' : fileName,
         'created_at': DateTime.now().toUtc().toIso8601String(),
       });
-    } finally {
-      client.close();
+    } catch (e) {
+      debugPrint('Error upload lampiran chat: $e');
+      rethrow;
     }
   }
 
@@ -250,10 +276,8 @@ class ChatService {
     required double longitude,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    
-    // KUNCI MUTLAK: Tolak eksekusi kedua jika jedanya kurang dari 5 detik
+
     if (now - _lastLocationSendEpoch < 5000) {
-      debugPrint('⛔ [ChatService] INSERT DIBATALKAN: Terjadi panggilan ganda dalam 5 detik');
       return;
     }
     _lastLocationSendEpoch = now;
@@ -261,7 +285,7 @@ class ChatService {
     final mapsUrl = 'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude';
     final localTimeIso = DateTime.now().toUtc().toIso8601String();
 
-    await _client.from('direct_messages').insert({
+    await _client.from('chat_messages').insert({
       'room_id': roomId,
       'sender_npm': senderNpm,
       'sender_name': senderName,
