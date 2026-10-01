@@ -1,8 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import '../constants/api_constants.dart';
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class DosenItem {
   final String nama;
@@ -47,9 +45,6 @@ class DosenScreen extends StatefulWidget {
 }
 
 class _DosenScreenState extends State<DosenScreen> with AutomaticKeepAliveClientMixin {
-  final String _gasUrl = ApiConstants.gasMainUrl;
-
-  // CACHE STATIS: Disimpan di RAM agar saat berpindah menu tidak reload dari nol
   static List<DosenItem>? _cachedDosen;
 
   final TextEditingController _searchController = TextEditingController();
@@ -79,16 +74,6 @@ class _DosenScreenState extends State<DosenScreen> with AutomaticKeepAliveClient
     super.dispose();
   }
 
-  String _extractField(Map item, List<String> possibleKeys) {
-    for (var key in possibleKeys) {
-      if (item.containsKey(key) && item[key] != null) {
-        final val = item[key].toString().trim();
-        if (val.isNotEmpty) return val;
-      }
-    }
-    return '';
-  }
-
   Future<void> _fetchDosen({bool forceRefresh = false}) async {
     if (_daftarDosen.isEmpty || forceRefresh) {
       setState(() {
@@ -97,59 +82,36 @@ class _DosenScreenState extends State<DosenScreen> with AutomaticKeepAliveClient
       });
     }
 
-    final client = http.Client();
     try {
-      final request = http.Request(
-        'GET',
-        Uri.parse(_gasUrl).replace(queryParameters: {'action': 'get_lecturers'}),
-      );
-      request.followRedirects = true;
-      request.maxRedirects = 5;
+      final response = await Supabase.instance.client
+          .from('lecturers')
+          .select()
+          .order('nama', ascending: true);
 
-      final streamedResponse = await client.send(request).timeout(const Duration(seconds: 25));
-      final response = await http.Response.fromStream(streamedResponse);
+      final items = (response as List).map((map) {
+        final m = Map<String, dynamic>.from(map);
+        final nama = (m['nama'] ?? m['name'] ?? '').toString().trim();
+        final nidn = (m['nidn'] ?? m['nip'] ?? '').toString().trim();
+        final email = (m['email'] ?? m['surel'] ?? '').toString().trim();
+        final img = (m['image_url'] ?? m['foto'] ?? '').toString().trim();
 
-      if (response.statusCode == 200) {
-        final dynamic decoded = jsonDecode(response.body);
-        List? rawList;
+        return DosenItem(
+          nama: nama,
+          nidn: nidn.isNotEmpty ? nidn : null,
+          email: email.isNotEmpty ? email : null,
+          imagePathOrUrl: img.isNotEmpty ? img : 'assets/images/depan.png',
+        );
+      }).where((d) => d.nama.isNotEmpty).toList();
 
-        if (decoded is Map<String, dynamic> && decoded['data'] is List) {
-          rawList = decoded['data'];
-        } else if (decoded is List) {
-          rawList = decoded;
-        }
+      _cachedDosen = items;
 
-        if (rawList != null) {
-          final items = rawList.map((item) {
-            final map = item is Map ? item : {};
-
-            final nama = _extractField(map, ['nama', 'a (nama)', 'a(nama)', 'name']);
-            final nidn = _extractField(map, ['nidn', 'b (nidn)', 'b(nidn)', 'nip']);
-            final email = _extractField(map, ['email', 'c (email)', 'c(email)', 'surel']);
-            final img = _extractField(map, ['image_url', 'd (image_url)', 'd(image_url)', 'image', 'foto']);
-
-            return DosenItem(
-              nama: nama,
-              nidn: nidn.isNotEmpty ? nidn : null,
-              email: email.isNotEmpty ? email : null,
-              imagePathOrUrl: img.isNotEmpty ? img : 'assets/images/depan.png',
-            );
-          }).where((d) => d.nama.isNotEmpty).toList();
-
-          _cachedDosen = items;
-
-          if (mounted) {
-            setState(() {
-              _daftarDosen = items;
-              _isLoading = false;
-              _errorMessage = null;
-            });
-          }
-          return;
-        }
+      if (mounted) {
+        setState(() {
+          _daftarDosen = items;
+          _isLoading = false;
+          _errorMessage = null;
+        });
       }
-
-      throw Exception('Status HTTP: ${response.statusCode}');
     } catch (e) {
       if (_cachedDosen != null && _cachedDosen!.isNotEmpty && _daftarDosen.isEmpty) {
         _daftarDosen = List.from(_cachedDosen!);
@@ -157,13 +119,9 @@ class _DosenScreenState extends State<DosenScreen> with AutomaticKeepAliveClient
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = _daftarDosen.isEmpty
-              ? 'Koneksi: ${e.toString().replaceAll("Exception:", "").trim()}'
-              : null;
+          _errorMessage = _daftarDosen.isEmpty ? 'Koneksi: $e' : null;
         });
       }
-    } finally {
-      client.close();
     }
   }
 
@@ -242,14 +200,12 @@ class _DosenScreenState extends State<DosenScreen> with AutomaticKeepAliveClient
                 ),
               ),
             ),
-
             if (_isLoading)
               const LinearProgressIndicator(
                 minHeight: 2.5,
                 backgroundColor: Colors.transparent,
                 valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF0D47A1)),
               ),
-
             if (_errorMessage != null)
               Container(
                 width: double.infinity,
@@ -270,7 +226,6 @@ class _DosenScreenState extends State<DosenScreen> with AutomaticKeepAliveClient
                   ],
                 ),
               ),
-
             Expanded(
               child: filteredDosen.isEmpty
                   ? Center(

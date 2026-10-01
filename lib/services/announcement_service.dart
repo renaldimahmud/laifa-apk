@@ -1,22 +1,8 @@
-import '../constants/api_constants.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/announcement.dart';
 
-class AnnouncementService extends ChangeNotifier {
-  void setAnnouncementsFromDashboard(List<dynamic> rawList) {
-    try {
-      _announcements = rawList.map((item) => Announcement.fromJson(item)).toList();
-      _isLoading = false;
-      notifyListeners();
-    } catch (e) {
-      debugPrint('Error parse announcements: $e');
-    }
-  }
-  static const String apiUrl =
-      ApiConstants.gasMainUrl;
-
+class AnnouncementService with ChangeNotifier {
   List<Announcement> _announcements = [];
   bool _isLoading = false;
   String? _errorMessage;
@@ -25,8 +11,16 @@ class AnnouncementService extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
-  AnnouncementService() {
-    fetchAnnouncements();
+  void setAnnouncementsFromDashboard(dynamic items) {
+    if (items is List<Announcement>) {
+      _announcements = items;
+    } else if (items is List) {
+      _announcements = items.map((e) {
+        if (e is Announcement) return e;
+        return Announcement.fromJson(Map<String, dynamic>.from(e));
+      }).toList();
+    }
+    notifyListeners();
   }
 
   Future<void> fetchAnnouncements() async {
@@ -35,198 +29,98 @@ class AnnouncementService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      debugPrint('🚀 Fetching announcements from $apiUrl');
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'action': 'get_announcements'}),
-      ).timeout(const Duration(seconds: 15));
+      final response = await Supabase.instance.client
+          .from('announcements')
+          .select()
+          .order('created_at', ascending: false);
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
-      }
-
-      debugPrint('✅ Fetch announcements response: ${response.body}');
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          _announcements = (data['data'] as List)
-              .map((item) => Announcement.fromJson(item))
-              .toList();
-        } else {
-          _errorMessage = data['message'] ?? 'Gagal mengambil pengumuman';
-        }
-      } else {
-        _errorMessage = 'Server Error (${response.statusCode})';
-      }
+      _announcements = (response as List)
+          .map((item) => Announcement.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
     } catch (e) {
-      debugPrint('❌ Error fetching announcements: $e');
       _errorMessage = e.toString();
+      debugPrint('Error fetch pengumuman dari Supabase: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-
-    _isLoading = false;
-    notifyListeners();
   }
 
-  Future<bool> addAnnouncement(Announcement item) async {
+  Future<bool> addAnnouncement(Announcement announcement) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      debugPrint('🚀 Adding announcement: ${item.toJson()}');
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'add_announcement',
-          'admin_secret': ApiConstants.adminSecret,
-          ...item.toJson(),
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final data = {
+        'title': announcement.title,
+        'content': announcement.content,
+        'date': announcement.date,
+        'priority': announcement.priority,
+      };
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
-      }
-
-      debugPrint('✅ Add announcement response: ${response.body}');
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          _isLoading = false;
-          notifyListeners();
-          fetchAnnouncements();
-          return true;
-        } else {
-          _errorMessage = data['message'] ?? 'Gagal menambahkan pengumuman';
-        }
-      } else {
-        _errorMessage = 'Server Error (${response.statusCode})';
-      }
+      await Supabase.instance.client.from('announcements').insert(data);
+      await fetchAnnouncements();
+      return true;
     } catch (e) {
-      debugPrint('❌ Error adding announcement: $e');
       _errorMessage = e.toString();
+      debugPrint('Error add announcement: $e');
+      _isLoading = false;
+      notifyListeners();
+      return false;
     }
-
-    _isLoading = false;
-    notifyListeners();
-    return false;
   }
 
-  Future<bool> updateAnnouncement(Announcement item) async {
+  Future<bool> updateAnnouncement(Announcement announcement) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      debugPrint('🚀 Updating announcement: ${item.toJson()}');
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'update_announcement',
-          'admin_secret': ApiConstants.adminSecret,
-          ...item.toJson(),
-        }),
-      ).timeout(const Duration(seconds: 15));
+      final data = {
+        'title': announcement.title,
+        'content': announcement.content,
+        'date': announcement.date,
+        'priority': announcement.priority,
+      };
 
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
-      }
+      await Supabase.instance.client
+          .from('announcements')
+          .update(data)
+          .eq('id', announcement.id);
 
-      debugPrint('✅ Update announcement response: ${response.body}');
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          _isLoading = false;
-          notifyListeners();
-          fetchAnnouncements();
-          return true;
-        } else {
-          _errorMessage = data['message'] ?? 'Gagal meng-update pengumuman';
-        }
-      } else {
-        _errorMessage = 'Server Error (${response.statusCode})';
-      }
+      await fetchAnnouncements();
+      return true;
     } catch (e) {
-      debugPrint('❌ Error updating announcement: $e');
       _errorMessage = e.toString();
+      debugPrint('Error update announcement: $e');
+      _isLoading = false;
+      notifyListeners();
+      return false;
     }
-
-    _isLoading = false;
-    notifyListeners();
-    return false;
   }
 
-  Future<bool> deleteAnnouncement(String id) async {
+  Future<bool> deleteAnnouncement(dynamic idOrItem) async {
+    _isLoading = true;
     _errorMessage = null;
-
-    final previousList = List<Announcement>.from(_announcements);
-    _announcements.removeWhere((item) => item.id == id);
     notifyListeners();
 
     try {
-      debugPrint('🚀 Deleting announcement: $id');
+      final id = idOrItem is Announcement ? idOrItem.id : idOrItem.toString();
+      await Supabase.instance.client
+          .from('announcements')
+          .delete()
+          .eq('id', id);
 
-      var response = await http.post(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'action': 'delete_announcement',
-          'admin_secret': ApiConstants.adminSecret,
-          'id': id,
-        }),
-      ).timeout(const Duration(seconds: 15));
-
-      if (response.statusCode == 302 || response.statusCode == 301) {
-        final location = response.headers['location'];
-        if (location != null) {
-          response = await http.get(Uri.parse(location)).timeout(const Duration(seconds: 15));
-        }
-      }
-
-      debugPrint('✅ Delete announcement response: ${response.body}');
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data['success'] == true) {
-          return true;
-        } else {
-          _errorMessage = data['message'] ?? 'Gagal menghapus pengumuman';
-        }
-      } else {
-        _errorMessage = 'Gagal terhubung ke server (HTTP ${response.statusCode})';
-      }
+      _announcements.removeWhere((item) => item.id == id);
+      return true;
     } catch (e) {
-      debugPrint('❌ Error delete announcement: $e');
-      _errorMessage = 'Terjadi kesalahan: $e';
+      _errorMessage = e.toString();
+      debugPrint('Error delete announcement: $e');
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
-
-    // Rollback jika gagal
-    _announcements = previousList;
-    notifyListeners();
-    return false;
   }
 }
-
-
-
-
-
-
-
-
-
-
