@@ -5,7 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'login_screen.dart';
 import 'my_notes_screen.dart';
 import 'notifications_screen.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'settings_screen.dart';
 import 'feed_screen.dart';
 import 'dosen_screen.dart';
@@ -144,14 +144,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (myId.isNotEmpty)
                     TextButton(
                       onPressed: () async {
-                        final unreadDocs = await FirebaseFirestore.instance
-                            .collection('notifications')
-                            .where('recipient_id', isEqualTo: myId)
-                            .where('is_read', isEqualTo: false)
-                            .get();
-                        for (final doc in unreadDocs.docs) {
-                          doc.reference.update({'is_read': true});
-                        }
+                        try {
+                          await Supabase.instance.client
+                              .from('notifications')
+                              .update({'is_read': true})
+                              .eq('recipient_id', myId)
+                              .eq('is_read', false);
+                        } catch (_) {}
                       },
                       child: const Text(
                         'Tandai Dibaca',
@@ -172,11 +171,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Text('Silakan masuk untuk melihat notifikasi Anda.',
                           style: TextStyle(color: Colors.grey, fontSize: 13)),
                     )
-                  : StreamBuilder<QuerySnapshot>(
-                      stream: FirebaseFirestore.instance
-                          .collection('notifications')
-                          .where('recipient_id', isEqualTo: myId)
-                          .snapshots(),
+                  : StreamBuilder<List<Map<String, dynamic>>>(
+                      stream: ChatService.getNotificationsStream(myId),
                       builder: (context, snapshot) {
                         if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
                           return const Center(
@@ -184,7 +180,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           );
                         }
 
-                        final docs = snapshot.data?.docs ?? [];
+                        final docs = snapshot.data ?? [];
                         if (docs.isEmpty) {
                           return Center(
                             child: Column(
@@ -213,25 +209,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           );
                         }
 
-                        final sortedDocs = List<QueryDocumentSnapshot>.from(docs)
-                          ..sort((a, b) {
-                            final aData = a.data() as Map<String, dynamic>;
-                            final bData = b.data() as Map<String, dynamic>;
-                            final aTime = aData['created_at'] as Timestamp?;
-                            final bTime = bData['created_at'] as Timestamp?;
-                            if (aTime == null && bTime == null) return 0;
-                            if (aTime == null) return 1;
-                            if (bTime == null) return -1;
-                            return bTime.compareTo(aTime);
-                          });
-
                         return ListView.separated(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          itemCount: sortedDocs.length,
+                          itemCount: docs.length,
                           separatorBuilder: (_, __) => const SizedBox(height: 8),
                           itemBuilder: (context, idx) {
-                            final doc = sortedDocs[idx];
-                            final data = doc.data() as Map<String, dynamic>;
+                            final data = docs[idx];
+                            final notifId = data['id'];
                             final sender = (data['sender_name'] ?? 'Seseorang').toString();
                             final comment = (data['comment'] ?? '').toString();
                             final postId = (data['post_id'] ?? '').toString();
@@ -240,19 +224,21 @@ class _HomeScreenState extends State<HomeScreen> {
                             final createdAt = data['created_at'];
 
                             String timeStr = 'Baru saja';
-                            if (createdAt is Timestamp) {
-                              final dt = createdAt.toDate();
-                              final diff = DateTime.now().difference(dt);
-                              if (diff.inSeconds < 60) {
-                                timeStr = 'Baru saja';
-                              } else if (diff.inMinutes < 60) {
-                                timeStr = '${diff.inMinutes} mnt lalu';
-                              } else if (diff.inHours < 24) {
-                                timeStr = '${diff.inHours} jam lalu';
-                              } else if (diff.inDays < 7) {
-                                timeStr = '${diff.inDays} hr lalu';
-                              } else {
-                                timeStr = '${dt.day}/${dt.month}/${dt.year}';
+                            if (createdAt != null) {
+                              final dt = DateTime.tryParse(createdAt.toString())?.toLocal();
+                              if (dt != null) {
+                                final diff = DateTime.now().difference(dt);
+                                if (diff.inSeconds < 60) {
+                                  timeStr = 'Baru saja';
+                                } else if (diff.inMinutes < 60) {
+                                  timeStr = '${diff.inMinutes} mnt lalu';
+                                } else if (diff.inHours < 24) {
+                                  timeStr = '${diff.inHours} jam lalu';
+                                } else if (diff.inDays < 7) {
+                                  timeStr = '${diff.inDays} hr lalu';
+                                } else {
+                                  timeStr = '${dt.day}/${dt.month}/${dt.year}';
+                                }
                               }
                             }
 
@@ -329,8 +315,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                                 trailing: const Icon(Icons.chevron_right_rounded, size: 16, color: Colors.grey),
                                 onTap: () {
-                                  if (!isRead) {
-                                    doc.reference.update({'is_read': true}).catchError((_) {});
+                                  if (!isRead && notifId != null) {
+                                    Supabase.instance.client
+                                        .from('notifications')
+                                        .update({'is_read': true})
+                                        .eq('id', notifId)
+                                        .catchError((_) {});
                                   }
                                   Navigator.pop(sheetCtx);
                                   if (postId.isNotEmpty) {
@@ -389,31 +379,24 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         ),
-        title: Text(
-          pageTitle,
+        title: Text(pageTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             fontWeight: FontWeight.w800,
-            fontSize: 17,
-            letterSpacing: 0.4,
+            fontSize: 13.5,
+            letterSpacing: -0.2,
           ),
         ),
         centerTitle: false,
         backgroundColor: Color(uiSettings.primaryColorValue),
         foregroundColor: Colors.white,
         actions: [
-          StreamBuilder<QuerySnapshot>(
+          StreamBuilder<List<Map<String, dynamic>>>(
             stream: (authService.currentNpm != null && authService.currentNpm!.isNotEmpty)
-                ? FirebaseFirestore.instance
-                    .collection('notifications')
-                    .where('recipient_id', isEqualTo: authService.currentNpm)
-                    .snapshots()
+                ? ChatService.getNotificationsStream(authService.currentNpm!)
                 : const Stream.empty(),
             builder: (context, snapshot) {
               final unreadCount = snapshot.hasData
-                  ? snapshot.data!.docs.where((d) {
-                      final data = d.data() as Map<String, dynamic>;
-                      return data['is_read'] != true;
-                    }).length
+                  ? snapshot.data!.where((d) => d['is_read'] != true).length
                   : 0;
 
               return IconButton(
@@ -1709,7 +1692,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             'Referensi Ilmiah',
                             style: TextStyle(
                               color: Color(0xFFE5C378),
-                              fontSize: 17,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.3,
                             ),
@@ -2069,4 +2052,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
+
+
+
 
