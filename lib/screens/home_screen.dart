@@ -1,6 +1,4 @@
-import '../services/chat_service.dart';
-import 'chat_contacts_sheet.dart';
-
+﻿import '../services/chat_service.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'login_screen.dart';
 import 'my_notes_screen.dart';
@@ -489,65 +487,6 @@ class _HomeScreenState extends State<HomeScreen> {
           _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
         ],
       ),
-        floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
-      floatingActionButton: _selectedMenuIndex == 0
-          ? StreamBuilder<List<Map<String, dynamic>>>(
-              stream: ChatService.getIncomingMessagesStream(authService.currentNpm ?? ''),
-              builder: (context, snapshot) {
-                final incoming = snapshot.data ?? [];
-                final unreadCount = incoming.where((m) => m['is_read'] == false).length;
-
-                return FloatingActionButton(
-                  heroTag: 'chat_civitas_fab',
-                  backgroundColor: const Color(0xFF0D47A1),
-                  tooltip: 'Obrolan Civitas',
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      const Icon(Icons.chat_bubble_outline, color: Colors.white),
-                      if (unreadCount > 0)
-                        Positioned(
-                          top: -6,
-                          right: -7,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEF4444),
-                              shape: unreadCount < 10 ? BoxShape.circle : BoxShape.rectangle,
-                              borderRadius: unreadCount < 10 ? null : BorderRadius.circular(10),
-                              border: Border.all(color: Colors.white, width: 1.5),
-                            ),
-                            constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                            alignment: Alignment.center,
-                            child: Text(
-                              unreadCount > 99 ? '99+' : '$unreadCount',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                height: 1.0,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  onPressed: () {
-                    showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (ctx) => ChatContactsSheet(
-                        myNpm: authService.currentNpm ?? 'guest',
-                        myName: _getCleanNameWithoutDegree(authService.currentNama),
-                        
-                      ),
-                    );
-                  },
-                );
-              },
-            )
-          : null,
     );
   }
   String _extractCoreName(String? fullName) {
