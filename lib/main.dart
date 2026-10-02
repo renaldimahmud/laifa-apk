@@ -21,11 +21,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Alokasi memori cache gambar HP agar 60+ foto linimasa tidak pernah reload saat discroll
+  PaintingBinding.instance.imageCache.maximumSize = 500;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 200 * 1024 * 1024; // 200 MB
   await Supabase.initialize(
     url: 'https://api.perpusstielm.my.id',
     publishableKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJhbm9uIiwKICAgICJpc3MiOiAic3VwYWJhc2UtZGVtbyIsCiAgICAiaWF0IjogMTY0MTc2OTIwMCwKICAgICJleHAiOiAxNzk5NTM1NjAwCn0.dc_X5iR_VP_qT0zsiyj_I_OZ2T9FtRU2BBNWN8Bu4GE',
   );
   WidgetsFlutterBinding.ensureInitialized();
+  // Alokasi memori cache gambar HP agar 60+ foto linimasa tidak pernah reload saat discroll
+  PaintingBinding.instance.imageCache.maximumSize = 500;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 200 * 1024 * 1024; // 200 MB
   await initializeDateFormatting('id_ID', null);
 
   try {
@@ -117,6 +123,7 @@ class _PerpusSTIELMAppState extends State<PerpusSTIELMApp> with WidgetsBindingOb
     );
   }
 }
+
 
 
 

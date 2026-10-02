@@ -474,17 +474,21 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       drawer: _buildDrawer(context),
-      body: _selectedMenuIndex == 0
-          ? FeedScreen(
-                currentUserName: _getCleanNameWithoutDegree(authService.currentNama),
-                currentUserId: authService.currentNpm ?? 'guest',
-                currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
-                    ? 'Admin Perpus'
-                    : (authService.currentRole ?? 'Mahasiswa'),
-                currentUserProdi: authService.currentProdi ?? 'Umum',
-                currentUserAksesPosting: authService.currentAksesPosting ?? '',
-              )
-          : _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
+      body: IndexedStack(
+        index: _selectedMenuIndex == 0 ? 0 : 1,
+        children: [
+          FeedScreen(
+            currentUserName: _getCleanNameWithoutDegree(authService.currentNama),
+            currentUserId: authService.currentNpm ?? 'guest',
+            currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
+                ? 'Admin Perpus'
+                : (authService.currentRole ?? 'Mahasiswa'),
+            currentUserProdi: authService.currentProdi ?? 'Umum',
+            currentUserAksesPosting: authService.currentAksesPosting ?? '',
+          ),
+          _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
+        ],
+      ),
         floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
       floatingActionButton: _selectedMenuIndex == 0
           ? StreamBuilder<List<Map<String, dynamic>>>(
@@ -2052,6 +2056,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
+
 
 
 

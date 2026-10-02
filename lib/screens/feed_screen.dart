@@ -30,7 +30,9 @@ class FeedScreen extends StatefulWidget {
   State<FeedScreen> createState() => _FeedScreenState();
 }
 
-class _FeedScreenState extends State<FeedScreen> {
+class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   bool _isPublishingPost = false;
   double _uploadProgress = 0.0;
   final ImagePicker _picker = ImagePicker();
@@ -1008,6 +1010,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final firstName = _extractFirstName(widget.currentUserName);
 
     return Scaffold(
@@ -2101,10 +2104,13 @@ class _PostImageCarouselState extends State<PostImageCarousel> {
               imageUrl: url,
               width: double.infinity,
               fit: BoxFit.cover,
+              memCacheWidth: 800,
+              maxWidthDiskCache: 1080,
+              fadeInDuration: const Duration(milliseconds: 150),
+              fadeOutDuration: Duration.zero,
               placeholder: (_, __) => Container(
                 height: 230,
                 color: const Color(0xFFE2E8F0),
-                child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
               ),
               errorWidget: (_, __, ___) => Container(
                 height: 140,
@@ -2138,13 +2144,17 @@ class _PostImageCarouselState extends State<PostImageCarousel> {
                       return GestureDetector(
                         onTap: () => widget.onOpenFullscreen?.call(url, widget.imageUrls, i),
                         child: CachedNetworkImage(
-                          imageUrl: url,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          placeholder: (_, __) => Container(
-                            color: const Color(0xFFE2E8F0),
-                            child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                          ),
+              imageUrl: url,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              memCacheWidth: 800,
+              maxWidthDiskCache: 1080,
+              fadeInDuration: const Duration(milliseconds: 150),
+              fadeOutDuration: Duration.zero,
+              placeholder: (_, __) => Container(
+                height: 230,
+                color: const Color(0xFFE2E8F0),
+              ),
                           errorWidget: (_, __, ___) => Container(
                             color: const Color(0xFFE2E8F0),
                             child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40)),
@@ -4398,4 +4408,5 @@ class FeedNotificationHelper {
     }
   }
 }
+
 
