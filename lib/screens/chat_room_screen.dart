@@ -13,7 +13,6 @@ class ChatRoomScreen extends StatefulWidget {
   final String myName;
   final String targetNpm;
   final String targetName;
-  
 
   const ChatRoomScreen({
     super.key,
@@ -21,7 +20,6 @@ class ChatRoomScreen extends StatefulWidget {
     required this.myName,
     required this.targetNpm,
     required this.targetName,
-    
   });
 
   @override
@@ -34,7 +32,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   late final String _roomId;
   bool _isUploading = false;
   bool _isGettingLocation = false;
-  bool _isLocationLocked = false; // Kunci tombol 5 detik
+  bool _isLocationLocked = false;
+
+  // Kontrol auto-scroll & pencarian pesan
+  bool _hasInitialScrolled = false;
+  bool _isSearching = false;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -84,7 +88,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     setState(() => _isUploading = true);
     try {
       await ChatService.sendDriveFileMessage(
-        
         file: File(picked.path),
         fileName: picked.name,
         roomId: _roomId,
@@ -98,7 +101,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal upload ke Drive: $e')),
+          SnackBar(content: Text('Gagal upload gambar: $e')),
         );
       }
     } finally {
@@ -107,7 +110,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _handleShareLocation() async {
-    // 1. Kunci seketika: abaikan jika tombol sedang terkunci
     if (_isLocationLocked || _isGettingLocation || _isUploading) return;
     _isLocationLocked = true;
     setState(() => _isGettingLocation = true);
@@ -171,7 +173,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       }
     } finally {
       if (mounted) setState(() => _isGettingLocation = false);
-      // Biarkan tombol terkunci selama 5 detik setelah proses selesai
       Future.delayed(const Duration(seconds: 5), () {
         _isLocationLocked = false;
         if (mounted) setState(() {});
@@ -194,13 +195,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _showMessageOptions(ChatMessage msg, bool isMe) {
     if (msg.isDeleted) return;
 
+    final isLocation = msg.attachmentType == 'location';
+    final canModify = isMe && msg.canModify;
+    // Lokasi terkini selalu bisa di-unsend kapan saja demi privasi
+    final canUnsend = isMe && (msg.canModify || isLocation);
+
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (ctx) {
-        final canModify = isMe && msg.canModify;
         return Material(
           color: Colors.white,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
@@ -210,7 +215,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 if (msg.content != null && msg.attachmentType != 'image')
                   ListTile(
                     leading: const Icon(Icons.copy),
-                    title: const Text('Salin Koordinat / Teks'),
+                    title: Text(isLocation ? 'Salin Koordinat GPS' : 'Salin Teks'),
                     onTap: () {
                       Clipboard.setData(ClipboardData(text: msg.content ?? ''));
                       Navigator.pop(ctx);
@@ -219,7 +224,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       );
                     },
                   ),
-                if (canModify && msg.attachmentType != 'image' && msg.attachmentType != 'location')
+                if (canModify && msg.attachmentType != 'image' && !isLocation)
                   ListTile(
                     leading: const Icon(Icons.edit, color: Colors.blue),
                     title: const Text('Edit Pesan'),
@@ -229,11 +234,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       _showEditDialog(msg);
                     },
                   ),
-                if (canModify)
+                if (canUnsend)
                   ListTile(
                     leading: const Icon(Icons.delete_outline, color: Colors.red),
-                    title: const Text('Tarik Lokasi / Pesan (Unsend)', style: TextStyle(color: Colors.red)),
-                    subtitle: const Text('Hapus pesan untuk semua orang'),
+                    title: Text(
+                      isLocation ? 'Tarik Lokasi Sekarang (Unsend Kapan Saja)' : 'Tarik Pesan (Unsend)',
+                      style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      isLocation
+                          ? 'Hapus koordinat lokasi demi privasi untuk semua orang'
+                          : 'Hapus pesan untuk semua orang',
+                    ),
                     onTap: () {
                       Navigator.pop(ctx);
                       _confirmUnsend(msg);
@@ -279,11 +291,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _confirmUnsend(ChatMessage msg) {
+    final isLocation = msg.attachmentType == 'location';
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Tarik Pesan?'),
-        content: const Text('Pesan ini akan ditarik untuk semua orang dalam obrolan.'),
+        title: Text(isLocation ? 'Tarik Lokasi Terkini?' : 'Tarik Pesan?'),
+        content: Text(
+          isLocation
+              ? 'Lokasi GPS Anda akan langsung dihapus dan ditarik dari obrolan untuk semua orang demi menjaga privasi.'
+              : 'Pesan ini akan ditarik untuk semua orang dalam obrolan.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -293,7 +310,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () async {
               Navigator.pop(ctx);
-              await ChatService.unsendMessage(messageId: msg.id);
+              await ChatService.unsendMessage(
+                messageId: msg.id,
+                reason: isLocation
+                    ? 'Lokasi telah ditarik oleh pengirim'
+                    : 'Pesan ini telah ditarik',
+              );
             },
             child: const Text('Tarik Pesan', style: TextStyle(color: Colors.white)),
           ),
@@ -306,6 +328,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void dispose() {
     _msgController.dispose();
     _scrollController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -315,13 +338,54 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF0D47A1),
         iconTheme: const IconThemeData(color: Colors.white),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.targetName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-            Text('User ID: ${widget.targetNpm}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
-          ],
-        ),
+        title: _isSearching
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                style: const TextStyle(color: Colors.white, fontSize: 15),
+                cursorColor: Colors.white,
+                decoration: const InputDecoration(
+                  hintText: 'Cari pesan di obrolan...',
+                  hintStyle: TextStyle(color: Colors.white60, fontSize: 13.5),
+                  border: InputBorder.none,
+                ),
+                onChanged: (val) {
+                  setState(() {
+                    _searchQuery = val.trim().toLowerCase();
+                  });
+                },
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(widget.targetName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+                  Text('User ID: ${widget.targetNpm}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                ],
+              ),
+        actions: [
+          if (_isSearching)
+            IconButton(
+              icon: const Icon(Icons.close_rounded, color: Colors.white),
+              tooltip: 'Tutup Pencarian',
+              onPressed: () {
+                setState(() {
+                  _isSearching = false;
+                  _searchQuery = '';
+                  _searchController.clear();
+                });
+              },
+            )
+          else
+            IconButton(
+              icon: const Icon(Icons.search_rounded, color: Colors.white),
+              tooltip: 'Cari Pesan',
+              onPressed: () {
+                setState(() {
+                  _isSearching = true;
+                });
+              },
+            ),
+        ],
       ),
       body: Column(
         children: [
@@ -331,35 +395,83 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               backgroundColor: Colors.grey.shade200,
               color: _isGettingLocation ? Colors.redAccent : Colors.blue,
             ),
+          if (_isSearching && _searchQuery.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              color: const Color(0xFFEFF6FF),
+              child: Row(
+                children: [
+                  const Icon(Icons.search_rounded, size: 16, color: Color(0xFF1D4ED8)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Mencari: "$_searchQuery"',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: StreamBuilder<List<ChatMessage>>(
               stream: ChatService.getMessagesStream(_roomId),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24.0),
-                        child: Text(
-                          'Gagal terhubung ke chat: ${snapshot.error}',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.red, fontSize: 13),
-                        ),
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Text(
+                        'Gagal terhubung ke chat: ${snapshot.error}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.red, fontSize: 13),
                       ),
-                    );
-                  }
+                    ),
+                  );
+                }
 
-                  if (!snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
 
                 final msgs = List<ChatMessage>.from(snapshot.data!)
                   ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
-                WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+                // Otomatis unsend lokasi yang sudah melewati batas waktu 2 jam (120 menit)
+                final nowUtc = DateTime.now().toUtc();
+                for (final m in msgs) {
+                  if (!m.isDeleted && m.attachmentType == 'location') {
+                    if (nowUtc.difference(m.createdAt.toUtc()).inMinutes >= 120) {
+                      ChatService.unsendMessage(
+                        messageId: m.id,
+                        reason: 'Berbagi lokasi telah kedaluwarsa (otomatis ditarik demi privasi)',
+                      );
+                    }
+                  }
+                }
+
+                // Scroll ke bawah hanya saat pertama kali membuka obrolan
+                if (!_hasInitialScrolled && msgs.isNotEmpty) {
+                  _hasInitialScrolled = true;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (_scrollController.hasClients) {
+                      _scrollController.jumpTo(_scrollController.position.maxScrollExtent + 120);
+                    }
+                  });
+                }
+
+                // Filter pesan saat mencari kata kunci
+                final displayMsgs = _searchQuery.isEmpty
+                    ? msgs
+                    : msgs.where((m) => (m.content ?? '').toLowerCase().contains(_searchQuery)).toList();
 
                 ChatMessage? pinnedLocation;
                 for (int i = msgs.length - 1; i >= 0; i--) {
-                  if (!msgs[i].isDeleted && msgs[i].attachmentType == 'location') {
+                  final isLoc = msgs[i].attachmentType == 'location';
+                  final isExpired = isLoc && nowUtc.difference(msgs[i].createdAt.toUtc()).inMinutes >= 120;
+                  if (!msgs[i].isDeleted && isLoc && !isExpired) {
                     pinnedLocation = msgs[i];
                     break;
                   }
@@ -367,23 +479,37 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
                 return Column(
                   children: [
-                    if (pinnedLocation != null)
+                    if (pinnedLocation != null && !_isSearching)
                       _buildPinnedLocationBanner(pinnedLocation),
                     Expanded(
                       child: msgs.isEmpty
                           ? Center(
                               child: Text('Mulai obrolan dengan ${widget.targetName}', style: const TextStyle(color: Colors.grey)),
                             )
-                          : ListView.builder(
-                              controller: _scrollController,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              itemCount: msgs.length,
-                              itemBuilder: (context, i) {
-                                final msg = msgs[i];
-                                final isMe = msg.senderNpm == widget.myNpm;
-                                return _buildChatBubble(msg, isMe);
-                              },
-                            ),
+                          : _searchQuery.isNotEmpty && displayMsgs.isEmpty
+                              ? Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.search_off_rounded, size: 48, color: Colors.grey.shade400),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'Pesan "$_searchQuery" tidak ditemukan',
+                                        style: TextStyle(color: Colors.grey.shade600, fontSize: 13, fontWeight: FontWeight.bold),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : ListView.builder(
+                                  controller: _scrollController,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  itemCount: displayMsgs.length,
+                                  itemBuilder: (context, i) {
+                                    final msg = displayMsgs[i];
+                                    final isMe = msg.senderNpm == widget.myNpm;
+                                    return _buildChatBubble(msg, isMe);
+                                  },
+                                ),
                     ),
                   ],
                 );
@@ -400,6 +526,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final isMe = msg.senderNpm == widget.myNpm;
     final senderLabel = isMe ? 'Anda' : msg.senderName;
     final url = msg.attachmentUrl ?? '';
+
+    // Hitung sisa waktu aktif lokasi (maks 2 jam)
+    final elapsedMinutes = DateTime.now().toUtc().difference(msg.createdAt.toUtc()).inMinutes;
+    final remainingMinutes = (120 - elapsedMinutes).clamp(0, 120);
+    final remainingStr = remainingMinutes >= 60
+        ? '${remainingMinutes ~/ 60}j ${remainingMinutes % 60}m'
+        : '$remainingMinutes mnt';
 
     return Container(
       decoration: BoxDecoration(
@@ -448,12 +581,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         children: [
                           const Icon(Icons.push_pin, size: 11, color: Colors.black45),
                           const SizedBox(width: 4),
-                          Text(
-                            'Lokasi Tersemat ($senderLabel)',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF202124),
+                          Expanded(
+                            child: Text(
+                              'Lokasi Tersemat ($senderLabel) • Sisa $remainingStr',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF202124),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
@@ -496,11 +633,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Widget _buildChatBubble(ChatMessage msg, bool isMe) {
-    final isDeleted = msg.isDeleted;
+    final nowUtc = DateTime.now().toUtc();
+    final isLocation = msg.attachmentType == 'location';
+    final isLocationExpired = isLocation && nowUtc.difference(msg.createdAt.toUtc()).inMinutes >= 120;
+    final isDeleted = msg.isDeleted || isLocationExpired;
     final localTime = msg.createdAt.toLocal();
     final timeStr = '${localTime.hour.toString().padLeft(2, '0')}:${localTime.minute.toString().padLeft(2, '0')}';
 
-    if (!isDeleted && msg.attachmentType == 'location') {
+    if (!isDeleted && isLocation) {
       return Align(
         alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
         child: Container(
@@ -552,14 +692,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.block, size: 14, color: Colors.grey.shade700),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Pesan ini telah ditarik',
-                      style: TextStyle(
-                        fontStyle: FontStyle.italic,
-                        color: Colors.grey.shade700,
-                        fontSize: 13,
+                    Icon(
+                      isLocation ? Icons.timer_off_outlined : Icons.block,
+                      size: 14,
+                      color: Colors.grey.shade700,
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        isLocation
+                            ? (isLocationExpired
+                                ? 'Lokasi kedaluwarsa & ditarik (2 jam)'
+                                : (msg.content?.contains('ditarik') == true || msg.content?.contains('kedaluwarsa') == true
+                                    ? msg.content!
+                                    : 'Lokasi telah ditarik'))
+                            : 'Pesan ini telah ditarik',
+                        style: TextStyle(
+                          fontStyle: FontStyle.italic,
+                          color: Colors.grey.shade700,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                   ],
@@ -646,6 +798,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Widget _buildLocationCard(ChatMessage msg, bool isMe) {
     final url = msg.attachmentUrl ?? '';
     final coords = msg.content ?? '';
+
+    // Hitung sisa waktu aktif lokasi (2 jam)
+    final elapsedMinutes = DateTime.now().toUtc().difference(msg.createdAt.toUtc()).inMinutes;
+    final remainingMinutes = (120 - elapsedMinutes).clamp(0, 120);
+    final remainingStr = remainingMinutes >= 60
+        ? '${remainingMinutes ~/ 60}j ${remainingMinutes % 60}m'
+        : '$remainingMinutes mnt';
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(14),
@@ -743,13 +902,41 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Lokasi Terkini',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF202124),
-                        ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Lokasi Terkini',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF202124),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.amber.shade50,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: Colors.amber.shade300, width: 0.8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.timer_outlined, size: 11, color: Colors.amber.shade900),
+                                const SizedBox(width: 3),
+                                Text(
+                                  remainingStr,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.amber.shade900,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -801,38 +988,62 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       color: Theme.of(context).cardColor,
       child: SafeArea(
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            IconButton(
-              icon: Icon(
-                Icons.photo,
-                color: isLocked ? Colors.grey : Colors.blue,
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: IconButton(
+                icon: Icon(
+                  Icons.photo,
+                  color: isLocked ? Colors.grey : const Color(0xFF0D47A1),
+                ),
+                tooltip: 'Kirim Gambar',
+                onPressed: isLocked ? null : _pickAndSendImage,
               ),
-              tooltip: 'Kirim Gambar',
-              onPressed: isLocked ? null : _pickAndSendImage,
             ),
-            IconButton(
-              icon: Icon(
-                Icons.location_on,
-                color: isLocked ? Colors.grey : Colors.redAccent,
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: IconButton(
+                icon: Icon(
+                  Icons.location_on,
+                  color: isLocked ? Colors.grey : Colors.redAccent,
+                ),
+                tooltip: 'Bagikan Lokasi',
+                onPressed: isLocked ? null : _handleShareLocation,
               ),
-              tooltip: 'Bagikan Lokasi',
-              onPressed: isLocked ? null : _handleShareLocation,
             ),
             Expanded(
-              child: TextField(
-                controller: _msgController,
-                decoration: const InputDecoration(
-                  hintText: 'Tulis pesan...',
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 10),
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: Colors.grey.shade300),
                 ),
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _handleSendText(),
+                child: TextField(
+                  controller: _msgController,
+                  keyboardType: TextInputType.multiline,
+                  minLines: 1,
+                  maxLines: 5,
+                  style: const TextStyle(fontSize: 14),
+                  decoration: const InputDecoration(
+                    hintText: 'Tulis pesan...',
+                    hintStyle: TextStyle(color: Colors.grey, fontSize: 13.5),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 10),
+                  ),
+                ),
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.send, color: Colors.blue),
-              onPressed: _handleSendText,
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: IconButton(
+                icon: const Icon(Icons.send_rounded, color: Color(0xFF0D47A1)),
+                tooltip: 'Kirim',
+                onPressed: _handleSendText,
+              ),
             ),
           ],
         ),
@@ -1053,4 +1264,3 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
     );
   }
 }
-

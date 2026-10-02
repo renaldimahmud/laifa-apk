@@ -139,9 +139,9 @@ class ChatService {
           .from('chat_messages')
           .select()
           .eq('room_id', roomId)
-          .order('created_at', ascending: true)
+          .order('created_at', ascending: false)
           .limit(100);
-      yield (res as List).map((item) => ChatMessage.fromMap(item)).toList();
+      yield (res as List).map((item) => ChatMessage.fromMap(item)).toList().reversed.toList();
     } catch (e) {
       debugPrint('Error getMessages initial: $e');
     }
@@ -153,9 +153,9 @@ class ChatService {
             .from('chat_messages')
             .select()
             .eq('room_id', roomId)
-            .order('created_at', ascending: true)
+            .order('created_at', ascending: false)
             .limit(100);
-        yield (res as List).map((item) => ChatMessage.fromMap(item)).toList();
+        yield (res as List).map((item) => ChatMessage.fromMap(item)).toList().reversed.toList();
       } catch (_) {}
     }
   }
@@ -220,9 +220,10 @@ class ChatService {
 
   static Future<void> unsendMessage({
     required String messageId,
+    String reason = 'Pesan ini telah ditarik',
   }) async {
     await _client.from('chat_messages').update({
-      'content': 'Pesan ini telah ditarik',
+      'content': reason,
       'attachment_url': null,
       'attachment_type': null,
       'is_deleted': true,
@@ -298,3 +299,4 @@ class ChatService {
     });
   }
 }
+
