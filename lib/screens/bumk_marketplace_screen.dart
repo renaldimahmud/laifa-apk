@@ -200,23 +200,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
     return 'Rp $formatted';
   }
 
-  String _formatTimeAgo(dynamic createdAt) {
-    if (createdAt == null) return 'Baru saja';
-    DateTime? dt;
-    if (createdAt is DateTime) {
-      dt = createdAt;
-    } else {
-      dt = DateTime.tryParse(createdAt.toString());
-    }
-    if (dt == null) return 'Baru saja';
-    final diff = DateTime.now().difference(dt.toLocal());
-    if (diff.inSeconds < 60) return 'Baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} menit yang lalu';
-    if (diff.inHours < 24) return '${diff.inHours} jam yang lalu';
-    if (diff.inDays < 7) return '${diff.inDays} hari yang lalu';
-    final local = dt.toLocal();
-    return '${local.day}/${local.month}/${local.year}';
-  }
 
   Future<String?> _uploadProductImage(File file, String userId) async {
     try {
@@ -736,22 +719,423 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
     );
   }
 
-  void showEditProductSheet(Map<String, dynamic> item) {
-    final titleCtrl = TextEditingController(text: item['title'] ?? '');
-    final priceCtrl = TextEditingController(text: (item['price'] ?? 0).toString());
-    final descCtrl = TextEditingController(text: item['description'] ?? '');
-    final waCtrl = TextEditingController(text: (item['wa_number'] ?? '').toString());
+  void _openProductDetail(Map<String, dynamic> item) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BumkProductDetailScreen(
+          item: item,
+          currentUserId: widget.currentUserId,
+          currentUserName: widget.currentUserName,
+          currentUserRole: widget.currentUserRole,
+          categories: _categories,
+          conditions: _conditions,
+          campusLocations: _campusLocations,
+          uploadProductImage: _uploadProductImage,
+          onProductUpdated: (updated) {
+            setState(() {
+              final idx = _products.indexWhere((p) => p['id'].toString() == updated['id'].toString());
+              if (idx != -1) {
+                _products[idx] = updated;
+              }
+            });
+          },
+          onProductDeleted: (deletedId) {
+            setState(() {
+              _products.removeWhere((p) => p['id'].toString() == deletedId.toString());
+            });
+          },
+        ),
+      ),
+    );
+  }
 
-    String cat = _categories.contains(item['category']) ? item['category'] : _categories[1];
-    String condition = _conditions.contains(item['condition']) ? item['condition'] : _conditions[0];
-    String location = _campusLocations.contains(item['location']) ? item['location'] : _campusLocations[0];
+  @override
+  Widget build(BuildContext context) {
+    final products = _filteredProducts;
 
-    final rawUrls = item['image_urls'];
+    return Scaffold(
+      backgroundColor: const Color(0xFFF1F5F9),
+      body: RefreshIndicator(
+        onRefresh: _fetchProducts,
+        color: const Color(0xFF1769FF),
+        child: CustomScrollView(
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Container(
+                color: Colors.white,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: TextField(
+                              controller: _searchCtrl,
+                              decoration: const InputDecoration(
+                                hintText: 'Cari di BUMK Marketplace...',
+                                hintStyle: TextStyle(fontSize: 13, color: Colors.grey),
+                                prefixIcon: Icon(Icons.search, size: 20, color: Colors.grey),
+                                border: InputBorder.none,
+                                contentPadding: EdgeInsets.symmetric(vertical: 11),
+                              ),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        ElevatedButton.icon(
+                          onPressed: showSellProductSheet,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF1769FF),
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                          ),
+                          icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+                          label: const Text(
+                            'Jual',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      child: Row(
+                        children: _categories.map((cat) {
+                          final isSel = _selectedCategory == cat;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: InkWell(
+                              onTap: () => setState(() => _selectedCategory = cat),
+                              borderRadius: BorderRadius.circular(20),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: isSel ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: isSel ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Text(
+                                  cat,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: isSel ? FontWeight.bold : FontWeight.w600,
+                                    color: isSel ? Colors.white : const Color(0xFF334155),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_isLoading)
+              const SliverFillRemaining(
+                child: Center(
+                  child: CircularProgressIndicator(color: Color(0xFF1769FF)),
+                ),
+              )
+            else if (products.isEmpty)
+              SliverFillRemaining(
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.storefront_outlined, size: 54, color: Colors.grey.shade400),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Belum ada produk di kategori ini.',
+                        style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Jadilah yang pertama menjual barang di kampus!',
+                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+                sliver: SliverGrid(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    childAspectRatio: 0.70,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final item = products[index];
+                      final rawUrls = item['image_urls'];
+                      List<String> photos = [];
+                      if (rawUrls is List && rawUrls.isNotEmpty) {
+                        photos = rawUrls.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+                      } else if (item['image_url'] != null && item['image_url'].toString().trim().isNotEmpty) {
+                        photos = [item['image_url'].toString().trim()];
+                      }
+
+                      return InkWell(
+                        onTap: () => _openProductDetail(item),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.04),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 11,
+                                child: Stack(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                                      child: CachedNetworkImage(
+                                        imageUrl: photos.isNotEmpty ? photos.first : (item['image_url'] ?? ''),
+                                        width: double.infinity,
+                                        height: double.infinity,
+                                        fit: BoxFit.cover,
+                                        placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
+                                        errorWidget: (_, __, ___) => Container(
+                                          color: const Color(0xFFF1F5F9),
+                                          child: const Icon(Icons.broken_image_rounded, color: Colors.grey),
+                                        ),
+                                      ),
+                                    ),
+                                    if (photos.length > 1)
+                                      Positioned(
+                                        top: 8,
+                                        right: 8,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(alpha: 0.65),
+                                            borderRadius: BorderRadius.circular(8),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.photo_library_rounded, size: 11, color: Colors.white),
+                                              const SizedBox(width: 3),
+                                              Text(
+                                                '${photos.length}',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    Positioned(
+                                      bottom: 8,
+                                      left: 8,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(alpha: 0.90),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          item['condition'] ?? 'Bagus',
+                                          style: const TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                flex: 8,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10.0),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _formatRupiah(item['price']),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 14.5,
+                                              color: Color(0xFF10B981),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            item['title'],
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFF0F172A),
+                                              height: 1.25,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.location_on_outlined, size: 11, color: Colors.grey),
+                                          const SizedBox(width: 3),
+                                          Expanded(
+                                            child: Text(
+                                              '${item['location'] ?? 'Kampus'}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                color: Colors.grey.shade600,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                    childCount: products.length,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class BumkProductDetailScreen extends StatefulWidget {
+  final Map<String, dynamic> item;
+  final String currentUserId;
+  final String currentUserName;
+  final String currentUserRole;
+  final List<String> categories;
+  final List<String> conditions;
+  final List<String> campusLocations;
+  final Future<String?> Function(File file, String userId) uploadProductImage;
+  final void Function(Map<String, dynamic> updatedProduct) onProductUpdated;
+  final void Function(String deletedId) onProductDeleted;
+
+  const BumkProductDetailScreen({
+    super.key,
+    required this.item,
+    required this.currentUserId,
+    required this.currentUserName,
+    required this.currentUserRole,
+    required this.categories,
+    required this.conditions,
+    required this.campusLocations,
+    required this.uploadProductImage,
+    required this.onProductUpdated,
+    required this.onProductDeleted,
+  });
+
+  @override
+  State<BumkProductDetailScreen> createState() => _BumkProductDetailScreenState();
+}
+
+class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
+  late Map<String, dynamic> _currentItem;
+  final ImagePicker _picker = ImagePicker();
+
+  @override
+  void initState() {
+    super.initState();
+    _currentItem = Map<String, dynamic>.from(widget.item);
+  }
+
+  String _formatRupiah(num value) {
+    final formatted = value.toString().replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (Match m) => '${m[1]}.',
+    );
+    return 'Rp $formatted';
+  }
+
+  String _formatTimeAgo(dynamic createdAt) {
+    if (createdAt == null) return 'Baru saja';
+    DateTime? dt;
+    if (createdAt is DateTime) {
+      dt = createdAt;
+    } else {
+      dt = DateTime.tryParse(createdAt.toString());
+    }
+    if (dt == null) return 'Baru saja';
+    final diff = DateTime.now().difference(dt.toLocal());
+    if (diff.inSeconds < 60) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} menit yang lalu';
+    if (diff.inHours < 24) return '${diff.inHours} jam yang lalu';
+    if (diff.inDays < 7) return '${diff.inDays} hari yang lalu';
+    final local = dt.toLocal();
+    return '${local.day}/${local.month}/${local.year}';
+  }
+
+  void _showEditSheet() {
+    final titleCtrl = TextEditingController(text: _currentItem['title'] ?? '');
+    final priceCtrl = TextEditingController(text: (_currentItem['price'] ?? 0).toString());
+    final descCtrl = TextEditingController(text: _currentItem['description'] ?? '');
+    final waCtrl = TextEditingController(text: (_currentItem['wa_number'] ?? '').toString());
+
+    String cat = widget.categories.contains(_currentItem['category']) ? _currentItem['category'] : widget.categories[1];
+    String condition = widget.conditions.contains(_currentItem['condition']) ? _currentItem['condition'] : widget.conditions[0];
+    String location = widget.campusLocations.contains(_currentItem['location']) ? _currentItem['location'] : widget.campusLocations[0];
+
+    final rawUrls = _currentItem['image_urls'];
     List<String> existingUrls = [];
     if (rawUrls is List && rawUrls.isNotEmpty) {
       existingUrls = rawUrls.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
-    } else if (item['image_url'] != null && item['image_url'].toString().trim().isNotEmpty) {
-      existingUrls = [item['image_url'].toString().trim()];
+    } else if (_currentItem['image_url'] != null && _currentItem['image_url'].toString().trim().isNotEmpty) {
+      existingUrls = [_currentItem['image_url'].toString().trim()];
     }
 
     List<File> newImages = [];
@@ -1094,7 +1478,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
                             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
                           ),
-                          items: _conditions.map((cond) {
+                          items: widget.conditions.map((cond) {
                             return DropdownMenuItem(value: cond, child: Text(cond, style: const TextStyle(fontSize: 12.5)));
                           }).toList(),
                           onChanged: (val) {
@@ -1119,7 +1503,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
                             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
                           ),
-                          items: _categories.where((c) => c != 'Semua').map((c) {
+                          items: widget.categories.where((c) => c != 'Semua').map((c) {
                             return DropdownMenuItem(
                               value: c,
                               child: Text(c, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
@@ -1142,7 +1526,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
                             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
                           ),
-                          items: _campusLocations.map((loc) {
+                          items: widget.campusLocations.map((loc) {
                             return DropdownMenuItem(
                               value: loc,
                               child: Text(loc, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
@@ -1229,7 +1613,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
 
                               List<String> finalUrls = List<String>.from(existingUrls);
                               for (final imgFile in newImages) {
-                                final url = await _uploadProductImage(imgFile, widget.currentUserId);
+                                final url = await widget.uploadProductImage(imgFile, widget.currentUserId);
                                 if (url != null && url.isNotEmpty) {
                                   finalUrls.add(url);
                                 }
@@ -1239,7 +1623,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                 finalUrls.add('https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop');
                               }
 
-                              final updatedProduct = Map<String, dynamic>.from(item);
+                              final updatedProduct = Map<String, dynamic>.from(_currentItem);
                               updatedProduct['title'] = title;
                               updatedProduct['price'] = num.tryParse(priceStr) ?? 0;
                               updatedProduct['category'] = cat;
@@ -1264,18 +1648,17 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                       'image_url': updatedProduct['image_url'],
                                       'image_urls': updatedProduct['image_urls'],
                                     })
-                                    .eq('id', item['id']);
+                                    .eq('id', _currentItem['id']);
                               } catch (e) {
                                 debugPrint('Info: diperbarui di memori lokal: $e');
                               }
 
                               if (!mounted) return;
                               setState(() {
-                                final idx = _products.indexWhere((p) => p['id'].toString() == item['id'].toString());
-                                if (idx != -1) {
-                                  _products[idx] = updatedProduct;
-                                }
+                                _currentItem = updatedProduct;
                               });
+                              widget.onProductUpdated(updatedProduct);
+
                               if (ctx.mounted) {
                                 Navigator.pop(ctx);
                               }
@@ -1446,14 +1829,12 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
       );
     }
 
-    // 5 Foto atau Lebih: Layout Kolase persis Foto Referensi Facebook Marketplace
     final extra = imageUrls.length > 5 ? (imageUrls.length - 4) : 0;
 
     return AspectRatio(
       aspectRatio: 1 / 1,
       child: Column(
         children: [
-          // Baris Atas: 2 Foto Berdampingan (flex 6)
           Expanded(
             flex: 6,
             child: Row(
@@ -1465,7 +1846,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
             ),
           ),
           const SizedBox(height: dividerGap),
-          // Baris Bawah: 3 Foto Berdampingan (flex 4)
           Expanded(
             flex: 4,
             child: Row(
@@ -1488,739 +1868,398 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
     );
   }
 
-  void _showProductDetail(Map<String, dynamic> item) {
-    final rawUrls = item['image_urls'];
+  @override
+  Widget build(BuildContext context) {
+    final rawUrls = _currentItem['image_urls'];
     List<String> imageUrls = [];
     if (rawUrls is List && rawUrls.isNotEmpty) {
       imageUrls = rawUrls.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
-    } else if (item['image_url'] != null && item['image_url'].toString().trim().isNotEmpty) {
-      imageUrls = [item['image_url'].toString().trim()];
+    } else if (_currentItem['image_url'] != null && _currentItem['image_url'].toString().trim().isNotEmpty) {
+      imageUrls = [_currentItem['image_url'].toString().trim()];
     }
 
-    final bool isMyProduct = item['seller_npm'].toString().trim() == widget.currentUserId.trim() ||
+    final bool isMyProduct = _currentItem['seller_npm'].toString().trim() == widget.currentUserId.trim() ||
         widget.currentUserRole.toLowerCase().contains('admin');
-    final String title = (item['title'] ?? 'Barang Tanpa Judul').toString();
-    final num price = item['price'] is num ? item['price'] : (num.tryParse(item['price']?.toString() ?? '0') ?? 0);
-    final String category = (item['category'] ?? 'Umum').toString();
-    final String condition = (item['condition'] ?? 'Bagus').toString();
-    final String location = (item['location'] ?? 'Kampus STIELM').toString();
-    final String description = (item['description'] ?? 'Tidak ada catatan tambahan.').toString();
-    final String sellerName = (item['seller_name'] ?? 'Penjual').toString();
-    final String sellerProdi = (item['seller_prodi'] ?? 'Sivitas STIELM').toString();
-    final String sellerNpm = (item['seller_npm'] ?? '').toString();
-    final String timeAgoStr = _formatTimeAgo(item['created_at']);
+    final String title = (_currentItem['title'] ?? 'Barang Tanpa Judul').toString();
+    final num price = _currentItem['price'] is num ? _currentItem['price'] : (num.tryParse(_currentItem['price']?.toString() ?? '0') ?? 0);
+    final String category = (_currentItem['category'] ?? 'Umum').toString();
+    final String condition = (_currentItem['condition'] ?? 'Bagus').toString();
+    final String location = (_currentItem['location'] ?? 'Kampus STIELM').toString();
+    final String description = (_currentItem['description'] ?? 'Tidak ada catatan tambahan.').toString();
+    final String sellerName = (_currentItem['seller_name'] ?? 'Penjual').toString();
+    final String sellerProdi = (_currentItem['seller_prodi'] ?? 'Sivitas STIELM').toString();
+    final String sellerNpm = (_currentItem['seller_npm'] ?? '').toString();
+    final String timeAgoStr = _formatTimeAgo(_currentItem['created_at']);
 
-    final double topOffset = MediaQuery.of(context).padding.top + kToolbarHeight;
-    final double sheetHeight = MediaQuery.of(context).size.height - topOffset;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
+    return Scaffold(
       backgroundColor: Colors.white,
-      elevation: 0,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.zero,
+      appBar: AppBar(
+        elevation: 0,
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF0F172A),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: Color(0xFF0F172A)),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF0F172A),
+          ),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share_outlined, size: 21, color: Color(0xFF0F172A)),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: '$title - ${_formatRupiah(price)} di BUMK Marketplace'));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Tautan produk berhasil disalin')),
+              );
+            },
+          ),
+        ],
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1.0),
+          child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+        ),
       ),
-      builder: (ctx) => Container(
-        height: sheetHeight,
-        color: Colors.white,
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Top Bar Rapi Pas di Bawah Header Beranda Linimasa (Polos Tanpa Gradien)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                border: Border(
-                  top: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
-                  bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
-                ),
-              ),
-              child: Row(
+            // 1. Kolase Foto Facebook Marketplace (1/1 ratio)
+            _buildPhotoCollage(imageUrls, title),
+
+            // 2. Info Judul, Harga, Waktu & Lokasi
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: Color(0xFF0F172A)),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F172A),
-                      ),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A),
+                      height: 1.3,
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.search_rounded, size: 22, color: Color(0xFF0F172A)),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _searchCtrl.text = title;
-                      setState(() {});
-                    },
+                  const SizedBox(height: 4),
+                  Text(
+                    _formatRupiah(price),
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A),
+                    ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.share_outlined, size: 21, color: Color(0xFF0F172A)),
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: '$title - ${_formatRupiah(price)} di BUMK Marketplace'));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Tautan produk berhasil disalin')),
-                      );
-                    },
+                  const SizedBox(height: 6),
+                  Text(
+                    'Ditawarkan $timeAgoStr di $location',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.grey.shade600,
+                    ),
                   ),
                 ],
               ),
             ),
 
-            // Konten Detail Tunggal yang Rapi
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
+            const SizedBox(height: 16),
+
+            // 3. Card "Kirim pesan ke penjual" (Polos Bersih Tanpa Gradien)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: const Color(0xFFE2E8F0),
+                    width: 1.0,
+                  ),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 1. Kolase Foto Facebook Marketplace
-                    _buildPhotoCollage(imageUrls, title),
-
-                    // 2. Info Judul, Harga, Waktu & Lokasi
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF0F172A),
-                              height: 1.3,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _formatRupiah(price),
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF0F172A),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Ditawarkan $timeAgoStr di $location',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // 3. Card "Kirim pesan ke penjual" (Polos Bersih Tanpa Gradien)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: const Color(0xFFE2E8F0),
-                            width: 1.0,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(5),
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFF0084FF),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(Icons.chat_bubble_rounded, size: 14, color: Colors.white),
-                                ),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  'Kirim pesan ke penjual',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14.5,
-                                    color: Color(0xFF0F172A),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: const Color(0xFFE2E8F0)),
-                              ),
-                              child: const Text(
-                                'Apa ini masih ada? 😊',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  color: Color(0xFF1E293B),
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            SizedBox(
-                              width: double.infinity,
-                              height: 42,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF1769FF),
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                ),
-                                onPressed: () {
-                                  Navigator.pop(ctx);
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => ChatRoomScreen(
-                                        myNpm: widget.currentUserId,
-                                        myName: widget.currentUserName,
-                                        targetNpm: sellerNpm,
-                                        targetName: sellerName,
-                                      ),
-                                    ),
-                                  );
-                                },
-                                child: const Text(
-                                  'Kirim',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
-
-                    // 4. Bagian Keterangan Produk
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Keterangan',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16.5,
-                              color: Color(0xFF0F172A),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            description.trim().isNotEmpty ? description : 'Tidak ada keterangan tambahan.',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              height: 1.55,
-                              color: Color(0xFF1E293B),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
-
-                    // 5. Rincian Tambahan (Kategori, Kondisi, Lokasi)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Rincian Produk',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              color: Color(0xFF0F172A),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text('Kondisi', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
-                              Text(condition, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A))),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text('Kategori', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
-                              Text(category, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF1769FF))),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text('Lokasi COD', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
-                              Text(location, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A))),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
-
-                    // 6. Profil Penjual
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 24,
-                            backgroundColor: const Color(0xFF0D47A1),
-                            child: Text(
-                              sellerName.isNotEmpty ? sellerName[0].toUpperCase() : 'U',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        sellerName,
-                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0F172A)),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    const Icon(Icons.verified_rounded, size: 15, color: Color(0xFF1769FF)),
-                                  ],
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  '$sellerProdi • $location',
-                                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // 7. Opsi Kelola Bagi Pemilik (Edit & Hapus)
-                    if (isMyProduct) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF1769FF),
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                  padding: const EdgeInsets.symmetric(vertical: 11),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
-                                icon: const Icon(Icons.edit_note_rounded, size: 18),
-                                label: const Text('Edit Iklan', style: TextStyle(fontWeight: FontWeight.bold)),
-                                onPressed: () {
-                                  Navigator.pop(ctx);
-                                  showEditProductSheet(item);
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: Colors.redAccent,
-                                  side: const BorderSide(color: Color(0xFFFECACA)),
-                                  backgroundColor: const Color(0xFFFEF2F2),
-                                  padding: const EdgeInsets.symmetric(vertical: 11),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
-                                icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
-                                label: const Text('Hapus Iklan', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.redAccent)),
-                                onPressed: () async {
-                                  final confirm = await showDialog<bool>(
-                                    context: context,
-                                    builder: (dCtx) => AlertDialog(
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                      title: const Text('Hapus Barang?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                      content: const Text('Iklan barang ini akan ditarik dari BUMK Marketplace.'),
-                                      actions: [
-                                        TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('Batal')),
-                                        ElevatedButton(
-                                          style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-                                          onPressed: () => Navigator.pop(dCtx, true),
-                                          child: const Text('Hapus', style: TextStyle(color: Colors.white)),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-
-                                  if (confirm == true) {
-                                    try {
-                                      await Supabase.instance.client
-                                          .from('bumk_products')
-                                          .delete()
-                                          .eq('id', item['id']);
-                                    } catch (_) {}
-
-                                    if (!mounted) return;
-                                    setState(() {
-                                      _products.removeWhere((p) => p['id'] == item['id']);
-                                    });
-                                    if (ctx.mounted) Navigator.pop(ctx);
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final products = _filteredProducts;
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9),
-      body: RefreshIndicator(
-        onRefresh: _fetchProducts,
-        color: const Color(0xFF1769FF),
-        child: CustomScrollView(
-          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-          slivers: [
-            SliverToBoxAdapter(
-              child: Container(
-                color: Colors.white,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                child: Column(
-                  children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: Container(
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(color: const Color(0xFFE2E8F0)),
-                            ),
-                            child: TextField(
-                              controller: _searchCtrl,
-                              decoration: const InputDecoration(
-                                hintText: 'Cari di BUMK Marketplace...',
-                                hintStyle: TextStyle(fontSize: 13, color: Colors.grey),
-                                prefixIcon: Icon(Icons.search, size: 20, color: Colors.grey),
-                                border: InputBorder.none,
-                                contentPadding: EdgeInsets.symmetric(vertical: 11),
-                              ),
-                              onChanged: (_) => setState(() {}),
-                            ),
+                        Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF0084FF),
+                            shape: BoxShape.circle,
                           ),
+                          child: const Icon(Icons.chat_bubble_rounded, size: 14, color: Colors.white),
                         ),
-                        const SizedBox(width: 10),
-                        ElevatedButton.icon(
-                          onPressed: showSellProductSheet,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF1769FF),
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                          ),
-                          icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
-                          label: const Text(
-                            'Jual',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'Kirim pesan ke penjual',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14.5,
+                            color: Color(0xFF0F172A),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      child: Row(
-                        children: _categories.map((cat) {
-                          final isSel = _selectedCategory == cat;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: InkWell(
-                              onTap: () => setState(() => _selectedCategory = cat),
-                              borderRadius: BorderRadius.circular(20),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 200),
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                                decoration: BoxDecoration(
-                                  color: isSel ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: isSel ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
-                                  ),
-                                ),
-                                child: Text(
-                                  cat,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: isSel ? FontWeight.bold : FontWeight.w600,
-                                    color: isSel ? Colors.white : const Color(0xFF334155),
-                                  ),
-                                ),
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: const Text(
+                        'Apa ini masih ada? 😊',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: Color(0xFF1E293B),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 42,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1769FF),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ChatRoomScreen(
+                                myNpm: widget.currentUserId,
+                                myName: widget.currentUserName,
+                                targetNpm: sellerNpm,
+                                targetName: sellerName,
                               ),
                             ),
                           );
-                        }).toList(),
+                        },
+                        child: const Text(
+                          'Kirim',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-            if (_isLoading)
-              const SliverFillRemaining(
-                child: Center(
-                  child: CircularProgressIndicator(color: Color(0xFF1769FF)),
-                ),
-              )
-            else if (products.isEmpty)
-              SliverFillRemaining(
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
+
+            const SizedBox(height: 16),
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+
+            // 4. Bagian Keterangan Produk
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Keterangan',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16.5,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    description.trim().isNotEmpty ? description : 'Tidak ada keterangan tambahan.',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      height: 1.55,
+                      color: Color(0xFF1E293B),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+
+            // 5. Rincian Tambahan (Kategori, Kondisi, Lokasi)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Rincian Produk',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Icon(Icons.storefront_outlined, size: 54, color: Colors.grey.shade400),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Belum ada produk di kategori ini.',
-                        style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold, fontSize: 14),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Jadilah yang pertama menjual barang di kampus!',
-                        style: TextStyle(color: Colors.grey, fontSize: 12),
-                      ),
+                      const Text('Kondisi', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
+                      Text(condition, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A))),
                     ],
                   ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-                sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 10,
-                    mainAxisSpacing: 10,
-                    childAspectRatio: 0.70,
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Kategori', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
+                      Text(category, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF1769FF))),
+                    ],
                   ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final item = products[index];
-                      final rawUrls = item['image_urls'];
-                      List<String> photos = [];
-                      if (rawUrls is List && rawUrls.isNotEmpty) {
-                        photos = rawUrls.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
-                      } else if (item['image_url'] != null && item['image_url'].toString().trim().isNotEmpty) {
-                        photos = [item['image_url'].toString().trim()];
-                      }
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Lokasi COD', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
+                      Text(location, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
 
-                      return InkWell(
-                        onTap: () => _showProductDetail(item),
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.04),
-                                blurRadius: 8,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                flex: 11,
-                                child: Stack(
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                                      child: CachedNetworkImage(
-                                        imageUrl: photos.isNotEmpty ? photos.first : (item['image_url'] ?? ''),
-                                        width: double.infinity,
-                                        height: double.infinity,
-                                        fit: BoxFit.cover,
-                                        placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
-                                        errorWidget: (_, __, ___) => Container(
-                                          color: const Color(0xFFF1F5F9),
-                                          child: const Icon(Icons.broken_image_rounded, color: Colors.grey),
-                                        ),
-                                      ),
-                                    ),
-                                    if (photos.length > 1)
-                                      Positioned(
-                                        top: 8,
-                                        right: 8,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                                          decoration: BoxDecoration(
-                                            color: Colors.black.withValues(alpha: 0.65),
-                                            borderRadius: BorderRadius.circular(8),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(Icons.photo_library_rounded, size: 11, color: Colors.white),
-                                              const SizedBox(width: 3),
-                                              Text(
-                                                '${photos.length}',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    Positioned(
-                                      bottom: 8,
-                                      left: 8,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withValues(alpha: 0.90),
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          item['condition'] ?? 'Bagus',
-                                          style: const TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFF0F172A),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Expanded(
-                                flex: 8,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(10.0),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            _formatRupiah(item['price']),
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w900,
-                                              fontSize: 14.5,
-                                              color: Color(0xFF10B981),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Text(
-                                            item['title'],
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: Color(0xFF0F172A),
-                                              height: 1.25,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      Row(
-                                        children: [
-                                          const Icon(Icons.location_on_outlined, size: 11, color: Colors.grey),
-                                          const SizedBox(width: 3),
-                                          Expanded(
-                                            child: Text(
-                                              '${item['location'] ?? 'Kampus'}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                color: Colors.grey.shade600,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                    childCount: products.length,
+            const Divider(height: 1, color: Color(0xFFE2E8F0)),
+
+            // 6. Profil Penjual
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: const Color(0xFF0D47A1),
+                    child: Text(
+                      sellerName.isNotEmpty ? sellerName[0].toUpperCase() : 'U',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
+                    ),
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                sellerName,
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0F172A)),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.verified_rounded, size: 15, color: Color(0xFF1769FF)),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '$sellerProdi • $location',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // 7. Opsi Kelola Bagi Pemilik (Edit & Hapus)
+            if (isMyProduct) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1769FF),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        icon: const Icon(Icons.edit_note_rounded, size: 18),
+                        label: const Text('Edit Iklan', style: TextStyle(fontWeight: FontWeight.bold)),
+                        onPressed: _showEditSheet,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.redAccent,
+                          side: const BorderSide(color: Color(0xFFFECACA)),
+                          backgroundColor: const Color(0xFFFEF2F2),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
+                        label: const Text('Hapus Iklan', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.redAccent)),
+                        onPressed: () async {
+                          final confirm = await showDialog<bool>(
+                            context: context,
+                            builder: (dCtx) => AlertDialog(
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                              title: const Text('Hapus Barang?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                              content: const Text('Iklan barang ini akan ditarik dari BUMK Marketplace.'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('Batal')),
+                                ElevatedButton(
+                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+                                  onPressed: () => Navigator.pop(dCtx, true),
+                                  child: const Text('Hapus', style: TextStyle(color: Colors.white)),
+                                ),
+                              ],
+                            ),
+                          );
+
+                          if (confirm == true) {
+                            try {
+                              await Supabase.instance.client
+                                  .from('bumk_products')
+                                  .delete()
+                                  .eq('id', _currentItem['id']);
+                            } catch (_) {}
+
+                            widget.onProductDeleted(_currentItem['id'].toString());
+                            if (context.mounted) {
+                              Navigator.pop(context);
+                            }
+                          }
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ),
+            ],
+            const SizedBox(height: 40),
           ],
         ),
       ),
