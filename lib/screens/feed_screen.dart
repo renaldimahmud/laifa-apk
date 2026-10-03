@@ -757,9 +757,18 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                 },
               ),
               IconButton(
-                icon: const Icon(Icons.notifications_none_rounded, color: Color(0xFF334155)),
+                icon: const Icon(Icons.arrow_upward_rounded, color: Color(0xFF334155)),
+                tooltip: 'Ke Postingan Teratas',
                 onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tidak ada notifikasi baru')));
+                  if (_scrollController.hasClients) {
+                    for (final pos in _scrollController.positions) {
+                      pos.animateTo(
+                        0.0,
+                        duration: const Duration(milliseconds: 350),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  }
                 },
               ),
             ],
@@ -1241,7 +1250,19 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
                 _buildBottomNavItem(0, Icons.home_rounded, 'Beranda'),
-                _buildBottomNavItem(1, Icons.chat_bubble_outline_rounded, 'Chat'),
+                StreamBuilder<List<Map<String, dynamic>>>(
+                  stream: ChatService.getIncomingMessagesStream(widget.currentUserId),
+                  builder: (context, snapshot) {
+                    final incoming = snapshot.data ?? [];
+                    final unreadCount = incoming.where((m) => m['is_read'] == false).length;
+                    return _buildBottomNavItem(
+                      1,
+                      Icons.chat_bubble_outline_rounded,
+                      'Chat',
+                      badgeCount: unreadCount,
+                    );
+                  },
+                ),
                 _buildBottomNavItem(2, Icons.share_outlined, 'Shared'),
                 _buildBottomNavItem(3, Icons.groups_outlined, 'Grup'),
                 _buildBottomNavItem(4, Icons.storefront_outlined, 'BUMK'),
@@ -1267,7 +1288,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
     );
   }
 
-  Widget _buildBottomNavItem(int index, IconData icon, String label) {
+  Widget _buildBottomNavItem(int index, IconData icon, String label, {int badgeCount = 0}) {
     final isSelected = _currentNavIndex == index;
     final color = isSelected ? const Color(0xFF1769FF) : const Color(0xFF64748B);
 
@@ -1279,7 +1300,37 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 22),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(icon, color: color, size: 22),
+                if (badgeCount > 0)
+                  Positioned(
+                    top: -5,
+                    right: -8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444),
+                        shape: badgeCount < 10 ? BoxShape.circle : BoxShape.rectangle,
+                        borderRadius: badgeCount < 10 ? null : BorderRadius.circular(10),
+                        border: Border.all(color: Colors.white, width: 1.5),
+                      ),
+                      constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                      alignment: Alignment.center,
+                      child: Text(
+                        badgeCount > 99 ? '99+' : '$badgeCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                          height: 1.0,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 2),
             Text(label, style: TextStyle(fontSize: 10.5, fontWeight: isSelected ? FontWeight.bold : FontWeight.w500, color: color)),
           ],
@@ -1936,6 +1987,7 @@ class FullCommentSheet extends StatefulWidget {
 class _FullCommentSheetState extends State<FullCommentSheet> {
   final TextEditingController _ctrl = TextEditingController();
   final FocusNode _focus = FocusNode();
+  String? _replyingToAuthor;
 
   @override
   void dispose() {
@@ -1944,30 +1996,377 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
     super.dispose();
   }
 
+  String _formatCommentTime(dynamic createdAt) {
+    if (createdAt == null) {
+      return 'Baru saja';
+    }
+    DateTime? dt;
+    if (createdAt is DateTime) {
+      dt = createdAt;
+    } else {
+      dt = DateTime.tryParse(createdAt.toString());
+    }
+    if (dt == null) {
+      return 'Baru saja';
+    }
+    final diff = DateTime.now().difference(dt.toLocal());
+    if (diff.inSeconds < 60) {
+      return 'Baru saja';
+    }
+    if (diff.inMinutes < 60) {
+      return '${diff.inMinutes} mnt';
+    }
+    if (diff.inHours < 24) {
+      return '${diff.inHours} jam';
+    }
+    final local = dt.toLocal();
+    return '${local.day}/${local.month}/${local.year}';
+  }
+
+  void _triggerReply(String authorName) {
+    setState(() {
+      _replyingToAuthor = authorName;
+    });
+    _ctrl.text = '@$authorName ';
+    _ctrl.selection = TextSelection.fromPosition(TextPosition(offset: _ctrl.text.length));
+    _focus.requestFocus();
+  }
+
+  Future<void> _applyReaction(String commentId, String reactionEmoji) async {
+    final client = Supabase.instance.client;
+    final cId = int.tryParse(commentId) ?? commentId;
+    try {
+      final res = await client
+          .from('feed_comments')
+          .select('user_reactions')
+          .eq('id', cId)
+          .maybeSingle();
+      if (res == null) {
+        return;
+      }
+
+      final reactions = Map<String, dynamic>.from(res['user_reactions'] ?? {});
+      if (reactions[widget.currentUserId] == reactionEmoji) {
+        reactions.remove(widget.currentUserId);
+      } else {
+        reactions[widget.currentUserId] = reactionEmoji;
+      }
+
+      await client.from('feed_comments').update({
+        'user_reactions': reactions,
+        'likes_count': reactions.length,
+      }).eq('id', cId);
+    } catch (e) {
+      debugPrint('Error apply comment reaction: $e');
+    }
+  }
+
+  void _showReactionPickerForComment(String commentId) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (bCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Tanggapi Komentar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF334155))),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  for (final emoji in ['👍', '❤️', '🥰', '😆', '😮', '😢', '😡'])
+                    InkWell(
+                      onTap: () {
+                        Navigator.pop(bCtx);
+                        _applyReaction(commentId, emoji);
+                      },
+                      borderRadius: BorderRadius.circular(24),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4.0),
+                        child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showEditCommentDialog(String commentId, String currentText) {
+    final editCtrl = TextEditingController(text: currentText);
+    showDialog(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text('Edit Komentar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        content: TextField(
+          controller: editCtrl,
+          maxLines: 3,
+          autofocus: true,
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: const Color(0xFFF1F5F9),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Batal', style: TextStyle(color: Colors.grey))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1769FF), foregroundColor: Colors.white),
+            onPressed: () async {
+              final newText = editCtrl.text.trim();
+              if (newText.isEmpty) {
+                return;
+              }
+              Navigator.pop(dCtx);
+              await Supabase.instance.client
+                  .from('feed_comments')
+                  .update({'comment': newText})
+                  .eq('id', int.tryParse(commentId) ?? commentId);
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showFbCommentOptions({
+    required String commentId,
+    required String authorName,
+    required String authorId,
+    required String commentText,
+  }) {
+    final bool isMyComment = widget.currentUserId == authorId;
+    final bool canDelete = isMyComment || widget.currentUserRole.toLowerCase().contains('admin');
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (bCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    for (final emoji in ['👍', '❤️', '🥰', '😆', '😮', '😢', '😡'])
+                      InkWell(
+                        onTap: () {
+                          Navigator.pop(bCtx);
+                          _applyReaction(commentId, emoji);
+                        },
+                        borderRadius: BorderRadius.circular(24),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4.0),
+                          child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              if (isMyComment)
+                ListTile(
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.edit, color: Colors.black87, size: 18)),
+                  title: const Text('Edit komentar', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  onTap: () {
+                    Navigator.pop(bCtx);
+                    _showEditCommentDialog(commentId, commentText);
+                  },
+                ),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.reply, color: Colors.black87, size: 18)),
+                title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                onTap: () {
+                  Navigator.pop(bCtx);
+                  _triggerReply(authorName);
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.copy_rounded, color: Colors.black87, size: 18)),
+                title: const Text('Salin', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                onTap: () {
+                  Navigator.pop(bCtx);
+                  Clipboard.setData(ClipboardData(text: commentText));
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Komentar berhasil disalin')));
+                },
+              ),
+              if (canDelete)
+                ListTile(
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFFEE2E2), child: Icon(Icons.delete, color: Colors.redAccent, size: 18)),
+                  title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  onTap: () async {
+                    Navigator.pop(bCtx);
+                    final client = Supabase.instance.client;
+                    final cId = int.tryParse(commentId) ?? commentId;
+                    final pId = int.tryParse(widget.postId) ?? widget.postId;
+
+                    await client.from('feed_comments').delete().eq('id', cId);
+
+                    final postRes = await client
+                        .from('feed_posts')
+                        .select('comments_count')
+                        .eq('id', pId)
+                        .maybeSingle();
+                    final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '1') ?? 1;
+                    await client
+                        .from('feed_posts')
+                        .update({'comments_count': currentCount > 0 ? currentCount - 1 : 0})
+                        .eq('id', pId);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openEmojiSheetForComment() {
+    final List<String> allEmojis = [
+      '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇',
+      '🙂', '🙃', '😉', '😌', '😍', '🥰', '😘', '😗', '😙', '😚',
+      '😋', '😛', '😝', '😜', '🤪', '🤨', '🧐', '🤓', '😎', '🤩',
+      '🥳', '😏', '😒', '😞', '😔', '😟', '😕', '🙁', '😣', '😖',
+      '👍', '👎', '👏', '🙌', '👐', '🤲', '🤝', '🙏', '✌️', '🤞',
+      '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔',
+      '🔥', '✨', '🌟', '⭐', '📚', '🎓', '📝', '📖', '💡', '🎉',
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Container(
+          height: 280,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Pilih Emotikon',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A)),
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: GridView.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 7,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                  ),
+                  itemCount: allEmojis.length,
+                  itemBuilder: (context, idx) {
+                    final emoji = allEmojis[idx];
+                    return InkWell(
+                      onTap: () {
+                        setState(() {
+                          _ctrl.text = _ctrl.text + emoji;
+                          _ctrl.selection = TextSelection.fromPosition(
+                            TextPosition(offset: _ctrl.text.length),
+                          );
+                        });
+                        Navigator.pop(ctx);
+                        _focus.requestFocus();
+                      },
+                      borderRadius: BorderRadius.circular(10),
+                      child: Center(
+                        child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _getReactionLabel(String emoji) {
+    switch (emoji) {
+      case '❤️':
+        return 'Suka';
+      case '🥰':
+        return 'Peduli';
+      case '😆':
+        return 'Haha';
+      case '😮':
+        return 'Wow';
+      case '😢':
+        return 'Sedih';
+      case '😡':
+        return 'Marah';
+      default:
+        return 'Suka';
+    }
+  }
+
+  Color _getReactionColor(String emoji) {
+    switch (emoji) {
+      case '❤️':
+      case '🥰':
+        return const Color(0xFFE11D48);
+      case '😆':
+      case '😮':
+        return const Color(0xFFD97706);
+      case '😢':
+        return const Color(0xFF2563EB);
+      case '😡':
+        return const Color(0xFFDC2626);
+      default:
+        return const Color(0xFF1877F2);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final postIdNum = int.tryParse(widget.postId) ?? widget.postId;
 
     return Container(
-      height: MediaQuery.of(context).size.height * 0.75,
+      height: MediaQuery.of(context).size.height * 0.82,
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.only(
-        left: 16, right: 16, top: 12,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 12,
+        bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: Column(
         children: [
-          Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10))),
           const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Komentar & Diskusi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
-            ],
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Komentar & Diskusi', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF0F172A))),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, color: Colors.black54),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
           ),
           const Divider(height: 1),
           Expanded(
@@ -1978,79 +2377,330 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   .eq('post_id', postIdNum)
                   .order('created_at', ascending: true),
               builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator(color: Color(0xFF1769FF)));
+                }
                 final comments = snapshot.data ?? [];
                 if (comments.isEmpty) {
-                  return const Center(child: Text('Belum ada komentar. Tulis yang pertama!'));
+                  return const Center(
+                    child: Text('Belum ada komentar. Tulis yang pertama!', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                  );
                 }
                 return ListView.separated(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   itemCount: comments.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (ctx, i) {
-                    final c = comments[i];
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CircleAvatar(
-                          radius: 15,
-                          backgroundColor: const Color(0xFF0D47A1),
-                          child: Text((c['author_name'] ?? 'U')[0].toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 11)),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(14)),
+                  separatorBuilder: (_, __) => const SizedBox(height: 14),
+                  itemBuilder: (context, idx) {
+                    final cData = comments[idx];
+                    final cId = (cData['id'] ?? '').toString();
+                    final cAuthor = (cData['author_name'] ?? 'Sivitas').toString();
+                    final cAuthorId = (cData['author_id'] ?? '').toString();
+                    final cText = (cData['comment'] ?? '').toString();
+                    final cTime = _formatCommentTime(cData['created_at']);
+
+                    final userReactions = Map<String, dynamic>.from(cData['user_reactions'] ?? {});
+                    final userReaction = userReactions[widget.currentUserId] as String?;
+                    final hasReacted = userReaction != null;
+                    final totalReactions = userReactions.length;
+                    final reactionEmojis = userReactions.values.toSet().toList();
+                    final bool isReply = RegExp(r'^\s*@').hasMatch(cText);
+
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        left: isReply ? 40.0 : 0.0,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (isReply)
+                            Container(
+                              margin: const EdgeInsets.only(top: 8, right: 6),
+                              child: const Icon(
+                                Icons.subdirectory_arrow_right_rounded,
+                                size: 18,
+                                color: Color(0xFF94A3B8),
+                              ),
+                            ),
+                          CircleAvatar(
+                            radius: isReply ? 14 : 17,
+                            backgroundColor: const Color(0xFF0D47A1),
+                            child: Text(
+                              cAuthor.isNotEmpty ? cAuthor[0].toUpperCase() : 'U',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: isReply ? 11 : 12.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(c['author_name'] ?? 'Sivitas', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                const SizedBox(height: 2),
-                                Text(c['comment'] ?? '', style: const TextStyle(fontSize: 13)),
+                                Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    InkWell(
+                                      onLongPress: () => _showFbCommentOptions(
+                                        commentId: cId,
+                                        authorName: cAuthor,
+                                        authorId: cAuthorId,
+                                        commentText: cText,
+                                      ),
+                                      borderRadius: BorderRadius.circular(18),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF1F5F9),
+                                          borderRadius: BorderRadius.circular(18),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              cAuthor,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 12.5,
+                                                color: Color(0xFF0F172A),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              cText,
+                                              style: const TextStyle(
+                                                fontSize: 13.5,
+                                                color: Color(0xFF1E293B),
+                                                height: 1.35,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    if (totalReactions > 0)
+                                      Positioned(
+                                        right: 6,
+                                        bottom: -10,
+                                        child: InkWell(
+                                          onTap: () => _showReactionPickerForComment(cId),
+                                          borderRadius: BorderRadius.circular(12),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius: BorderRadius.circular(12),
+                                              border: Border.all(color: const Color(0xFFE2E8F0), width: 0.8),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: Colors.black.withValues(alpha: 0.12),
+                                                  blurRadius: 4,
+                                                  offset: const Offset(0, 1),
+                                                ),
+                                              ],
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(reactionEmojis.take(3).join(''), style: const TextStyle(fontSize: 11)),
+                                                if (totalReactions > 1) ...[
+                                                  const SizedBox(width: 3),
+                                                  Text(
+                                                    '$totalReactions',
+                                                    style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.bold),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8, top: 6),
+                                  child: Row(
+                                    children: [
+                                      Text(cTime, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B), fontWeight: FontWeight.w500)),
+                                      const SizedBox(width: 14),
+                                      InkWell(
+                                        onTap: () {
+                                          if (userReactions.containsKey(widget.currentUserId)) {
+                                            _applyReaction(cId, userReactions[widget.currentUserId]);
+                                          } else {
+                                            _applyReaction(cId, '👍');
+                                          }
+                                        },
+                                        onLongPress: () => _showReactionPickerForComment(cId),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(vertical: 2),
+                                          child: Text(
+                                            hasReacted ? '$userReaction ${_getReactionLabel(userReaction)}' : 'Suka',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: hasReacted ? _getReactionColor(userReaction) : const Color(0xFF64748B),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 14),
+                                      InkWell(
+                                        onTap: () => _triggerReply(cAuthor),
+                                        child: const Padding(
+                                          padding: EdgeInsets.symmetric(vertical: 2),
+                                          child: Text(
+                                            'Balas',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF64748B),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ],
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     );
                   },
                 );
               },
             ),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _ctrl,
-                  focusNode: _focus,
-                  decoration: InputDecoration(
-                    hintText: 'Tulis komentar...',
-                    filled: true,
-                    fillColor: const Color(0xFFF1F5F9),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          if (_replyingToAuthor != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              color: const Color(0xFFEFF6FF),
+              child: Row(
+                children: [
+                  const Icon(Icons.reply_rounded, size: 16, color: Color(0xFF1D4ED8)),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Membalas ke $_replyingToAuthor...',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF1E40AF), fontWeight: FontWeight.bold),
+                  ),
+                  const Spacer(),
+                  InkWell(
+                    onTap: () {
+                      setState(() {
+                        _replyingToAuthor = null;
+                        _ctrl.clear();
+                      });
+                    },
+                    child: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF1D4ED8)),
+                  ),
+                ],
+              ),
+            ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+            ),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 16,
+                  backgroundColor: const Color(0xFF0D47A1),
+                  child: Text(
+                    widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'U',
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
                   ),
                 ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.send_rounded, color: Color(0xFF1769FF)),
-                onPressed: () async {
-                  final text = _ctrl.text.trim();
-                  if (text.isEmpty) {
-                    return;
-                  }
-                  _ctrl.clear();
-                  await Supabase.instance.client.from('feed_comments').insert({
-                    'post_id': postIdNum,
-                    'author_name': widget.currentUserName,
-                    'author_role': widget.currentUserRole,
-                    'author_id': widget.currentUserId,
-                    'comment': text,
-                  });
-                },
-              ),
-            ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _ctrl,
+                            focusNode: _focus,
+                            style: const TextStyle(fontSize: 13.5, color: Color(0xFF0F172A)),
+                            decoration: InputDecoration(
+                              hintText: _replyingToAuthor != null ? 'Tulis balasan...' : 'Tulis komentar...',
+                              hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: _openEmojiSheetForComment,
+                          borderRadius: BorderRadius.circular(16),
+                          child: const Padding(
+                            padding: EdgeInsets.all(6),
+                            child: Icon(Icons.sentiment_satisfied_alt_rounded, color: Color(0xFF64748B), size: 20),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: () async {
+                    final text = _ctrl.text.trim();
+                    if (text.isEmpty) {
+                      return;
+                    }
+                    _ctrl.clear();
+                    setState(() {
+                      _replyingToAuthor = null;
+                    });
+
+                    final client = Supabase.instance.client;
+                    try {
+                      await client.from('feed_comments').insert({
+                        'post_id': postIdNum,
+                        'author_name': widget.currentUserName,
+                        'author_role': widget.currentUserRole,
+                        'author_id': widget.currentUserId,
+                        'comment': text,
+                        'user_reactions': <String, dynamic>{},
+                        'likes_count': 0,
+                      });
+
+                      final postRes = await client
+                          .from('feed_posts')
+                          .select('comments_count')
+                          .eq('id', postIdNum)
+                          .maybeSingle();
+                      final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '0') ?? 0;
+                      await client
+                          .from('feed_posts')
+                          .update({'comments_count': currentCount + 1})
+                          .eq('id', postIdNum);
+                    } catch (e) {
+                      debugPrint('Error insert comment: $e');
+                    }
+                  },
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF1769FF),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.send_rounded, color: Colors.white, size: 16),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
