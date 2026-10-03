@@ -711,86 +711,13 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
     );
   }
 
-  Widget _buildTopStoriesRow() {
-    final stories = [
-      {'name': 'Buat Cerita', 'initial': '+', 'isAdd': true, 'color': const Color(0xFF1769FF)},
-      {'name': 'Cerita Anda', 'initial': widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'R', 'color': const Color(0xFF1769FF)},
-      {'name': 'Andi Pratama', 'initial': 'A', 'color': const Color(0xFFFF5722)},
-      {'name': 'Siti Aisyah', 'initial': 'S', 'color': const Color(0xFF009688)},
-      {'name': 'Rizky Maulana', 'initial': 'R', 'color': const Color(0xFF9C27B0)},
-      {'name': 'Dina Maharani', 'initial': 'D', 'color': const Color(0xFFE91E63)},
-    ];
-
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Row(
-          children: stories.map((s) {
-            final isAdd = s['isAdd'] == true;
-            final name = s['name'] as String;
-            final initial = s['initial'] as String;
-            final color = s['color'] as Color;
-
-            return Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: InkWell(
-                onTap: () {
-                  if (isAdd) {
-                    _handleCreatePostTap();
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Cerita dari $name')));
-                  }
-                },
-                borderRadius: BorderRadius.circular(35),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 58, height: 58,
-                      padding: const EdgeInsets.all(2.5),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: color, width: 2.2),
-                      ),
-                      child: CircleAvatar(
-                        backgroundColor: isAdd ? const Color(0xFFEFF6FF) : const Color(0xFF0D47A1),
-                        child: isAdd
-                            ? const Icon(Icons.add, color: Color(0xFF1769FF), size: 24)
-                            : Text(initial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17)),
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    SizedBox(
-                      width: 68,
-                      child: Text(
-                        name,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Color(0xFF334155)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-      ),
-    );
-  }
-
   Widget _buildGreetingAndSearchHeader() {
     final firstName = extractFirstName(widget.currentUserName);
     final initial = widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'R';
 
     return Container(
       color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Column(
         children: [
           Row(
@@ -976,7 +903,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
 
         return ListView.builder(
           controller: _scrollController,
-          padding: const EdgeInsets.only(top: 8, bottom: 90),
+          padding: const EdgeInsets.only(top: 4, bottom: 90),
           itemCount: filteredDocs.length,
           itemBuilder: (context, index) {
             final data = filteredDocs[index];
@@ -1264,7 +1191,6 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                 Column(
                   children: [
                     _buildGreetingAndSearchHeader(),
-                    _buildTopStoriesRow(),
                     _buildCategoryPills(),
                     const Divider(height: 1, color: Color(0xFFE2E8F0)),
                     Expanded(child: _buildBerandaBody(onlySharedLinks: false)),
@@ -1424,7 +1350,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  for (final emoji in ['👍', '❤️️', '🥰', '😆', '😮', '😢', '😡'])
+                  for (final emoji in ['👍', '❤️', '🥰', '😆', '😮', '😢', '😡'])
                     InkWell(
                       onTap: () {
                         Navigator.pop(bCtx);
@@ -1506,14 +1432,13 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     final bool canDelete = widget.currentUserId == authorId || widget.currentUserRole.toLowerCase().contains('admin');
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: const BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 2)),
-        ],
+        border: Border(
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 0.5),
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 0.5),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1571,61 +1496,51 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: ytId != null
-                ? SmartVideoTitleDisplay(content: content, videoId: ytId, fontSize: 14)
-                : tiktokUrl != null
-                    ? SmartTiktokTitleDisplay(content: content, tiktokUrl: tiktokUrl, fontSize: 14)
-                    : Text(content, style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF1E293B))),
-          ),
+          if (content.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+              child: ytId != null
+                  ? SmartVideoTitleDisplay(content: content, videoId: ytId, fontSize: 14)
+                  : tiktokUrl != null
+                      ? SmartTiktokTitleDisplay(content: content, tiktokUrl: tiktokUrl, fontSize: 14)
+                      : Text(content, style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF1E293B))),
+            ),
           if (allImageUrls.isNotEmpty) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 4),
             PostImageCarousel(imageUrls: allImageUrls, onOpenFullscreen: widget.onOpenFullscreenImage),
           ],
           if (ytId != null) ...[
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: InkWell(
-                onTap: () => widget.onOpenYoutube(widget.postId, ytId),
-                borderRadius: BorderRadius.circular(14),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        CachedNetworkImage(
-                          imageUrl: 'https://img.youtube.com/vi/$ytId/hqdefault.jpg',
-                          fit: BoxFit.cover,
-                        ),
-                        Container(color: Colors.black26),
-                        Center(
-                          child: Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: const BoxDecoration(color: Color(0xFFCC0000), shape: BoxShape.circle),
-                            child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
-                          ),
-                        ),
-                      ],
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: () => widget.onOpenYoutube(widget.postId, ytId),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CachedNetworkImage(
+                      imageUrl: 'https://img.youtube.com/vi/$ytId/hqdefault.jpg',
+                      fit: BoxFit.cover,
                     ),
-                  ),
+                    Container(color: Colors.black26),
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: const BoxDecoration(color: Color(0xFFCC0000), shape: BoxShape.circle),
+                        child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ],
           if (tiktokUrl != null && ytId == null) ...[
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: TiktokFeedPreviewCard(tiktokUrl: tiktokUrl, onTap: () => widget.onOpenTiktok(widget.postId, tiktokUrl)),
-            ),
+            const SizedBox(height: 6),
+            TiktokFeedPreviewCard(tiktokUrl: tiktokUrl, onTap: () => widget.onOpenTiktok(widget.postId, tiktokUrl)),
           ],
-          const SizedBox(height: 10),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: Row(
               children: [
                 InkWell(
@@ -1633,28 +1548,28 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                   onLongPress: () => _showReactionPickerSheet(context),
                   child: Row(
                     children: [
-                      Icon(isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded, size: 20, color: isLiked ? Colors.red : const Color(0xFF64748B)),
-                      const SizedBox(width: 5),
-                      Text('$likes', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: isLiked ? Colors.red : const Color(0xFF475569))),
+                      Icon(isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded, size: 22, color: isLiked ? Colors.red : const Color(0xFF64748B)),
+                      const SizedBox(width: 6),
+                      Text('$likes', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isLiked ? Colors.red : const Color(0xFF475569))),
                     ],
                   ),
                 ),
-                const SizedBox(width: 20),
+                const SizedBox(width: 22),
                 InkWell(
                   onTap: () => widget.onOpenComments(widget.postId, authorId, author),
                   child: Row(
                     children: [
-                      const Icon(Icons.chat_bubble_outline_rounded, size: 19, color: Color(0xFF64748B)),
-                      const SizedBox(width: 5),
-                      Text('$commentsCount', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF475569))),
+                      const Icon(Icons.chat_bubble_outline_rounded, size: 21, color: Color(0xFF64748B)),
+                      const SizedBox(width: 6),
+                      Text('$commentsCount', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF475569))),
                     ],
                   ),
                 ),
-                const SizedBox(width: 20),
+                const SizedBox(width: 22),
                 IconButton(
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
-                  icon: const Icon(Icons.share_outlined, size: 20, color: Color(0xFF64748B)),
+                  icon: const Icon(Icons.share_outlined, size: 21, color: Color(0xFF64748B)),
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: content));
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tautan kiriman disalin')));
@@ -1662,11 +1577,11 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                 ),
                 const Spacer(),
                 _isSavingContent
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     : IconButton(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
-                        icon: const Icon(Icons.bookmark_border_rounded, size: 22, color: Color(0xFF64748B)),
+                        icon: const Icon(Icons.bookmark_border_rounded, size: 23, color: Color(0xFF64748B)),
                         onPressed: () => _savePostContentToDevice(imageUrl, content),
                       ),
               ],
@@ -1697,17 +1612,20 @@ class _PostImageCarouselState extends State<PostImageCarousel> {
       return const SizedBox.shrink();
     }
     if (widget.imageUrls.length == 1) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: GestureDetector(
-            onTap: () => widget.onOpenFullscreen?.call(widget.imageUrls.first, widget.imageUrls, 0),
-            child: CachedNetworkImage(
-              imageUrl: widget.imageUrls.first,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              placeholder: (_, __) => Container(height: 200, color: Colors.grey.shade100),
+      return GestureDetector(
+        onTap: () => widget.onOpenFullscreen?.call(widget.imageUrls.first, widget.imageUrls, 0),
+        child: Container(
+          width: double.infinity,
+          color: const Color(0xFF0F172A),
+          child: CachedNetworkImage(
+            imageUrl: widget.imageUrls.first,
+            fit: BoxFit.fitWidth,
+            width: double.infinity,
+            placeholder: (_, __) => Container(height: 280, color: const Color(0xFFF1F5F9)),
+            errorWidget: (_, __, ___) => Container(
+              height: 200,
+              color: const Color(0xFFF1F5F9),
+              child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40)),
             ),
           ),
         ),
@@ -1716,28 +1634,60 @@ class _PostImageCarouselState extends State<PostImageCarousel> {
     return Column(
       children: [
         SizedBox(
-          height: 240,
-          child: PageView.builder(
-            itemCount: widget.imageUrls.length,
-            onPageChanged: (i) => setState(() => _currentIndex = i),
-            itemBuilder: (ctx, i) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: GestureDetector(
+          height: 380,
+          width: double.infinity,
+          child: Stack(
+            children: [
+              PageView.builder(
+                itemCount: widget.imageUrls.length,
+                onPageChanged: (i) => setState(() => _currentIndex = i),
+                itemBuilder: (ctx, i) => GestureDetector(
                   onTap: () => widget.onOpenFullscreen?.call(widget.imageUrls[i], widget.imageUrls, i),
-                  child: CachedNetworkImage(imageUrl: widget.imageUrls[i], fit: BoxFit.cover),
+                  child: Container(
+                    color: const Color(0xFF0F172A),
+                    child: CachedNetworkImage(
+                      imageUrl: widget.imageUrls[i],
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      height: 380,
+                      placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
+                      errorWidget: (_, __, ___) => Container(
+                        color: const Color(0xFFF1F5F9),
+                        child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40)),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
+              Positioned(
+                top: 12,
+                right: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    '${_currentIndex + 1}/${widget.imageUrls.length}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: List.generate(
             widget.imageUrls.length,
-            (idx) => Container(
+            (idx) => AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
               margin: const EdgeInsets.symmetric(horizontal: 2.5),
               width: _currentIndex == idx ? 16 : 6,
               height: 5,
@@ -1801,7 +1751,7 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
 
   @override
   Widget build(BuildContext context) {
-    final textWithoutLink = widget.content.replaceAll(RegExp(r'https?:\/\/[^\s]+'), '').trim();
+    final textWithoutLink = widget.content.replaceAll(RegExp(r'https?:\\/\\/[^\\s]+'), '').trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1862,7 +1812,7 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
 
   @override
   Widget build(BuildContext context) {
-    final textWithoutLink = widget.content.replaceAll(RegExp(r'https?:\/\/[^\s]+'), '').trim();
+    final textWithoutLink = widget.content.replaceAll(RegExp(r'https?:\\/\\/[^\\s]+'), '').trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1895,9 +1845,8 @@ class TiktokFeedPreviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
       child: Container(
-        decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(14)),
+        decoration: const BoxDecoration(color: Colors.black),
         clipBehavior: Clip.antiAlias,
         child: AspectRatio(
           aspectRatio: 16 / 9,
