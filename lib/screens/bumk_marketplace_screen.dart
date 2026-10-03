@@ -334,7 +334,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   ),
                   const Divider(height: 20),
 
-                  // Area Unggah Foto ala Facebook Marketplace
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -646,7 +645,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                 cleanWa = '62${cleanWa.substring(1)}';
                               }
 
-                              // 1. Upload semua foto ke Supabase Storage (campus-media / bumk/)
                               List<String> uploadedUrls = [];
                               for (final imgFile in selectedImages) {
                                 final url = await _uploadProductImage(imgFile, widget.currentUserId);
@@ -655,7 +653,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                 }
                               }
 
-                              // Jika tidak memilih foto, pakai foto default sesuai kategori
                               if (uploadedUrls.isEmpty) {
                                 uploadedUrls.add('https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop');
                               }
@@ -677,7 +674,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                 'created_at': DateTime.now().toIso8601String(),
                               };
 
-                              // 2. Simpan ke database Supabase
                               try {
                                 await Supabase.instance.client.from('bumk_products').insert({
                                   'title': newProduct['title'],
@@ -722,14 +718,580 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
     );
   }
 
+  void showEditProductSheet(Map<String, dynamic> item) {
+    final titleCtrl = TextEditingController(text: item['title'] ?? '');
+    final priceCtrl = TextEditingController(text: (item['price'] ?? 0).toString());
+    final descCtrl = TextEditingController(text: item['description'] ?? '');
+    final waCtrl = TextEditingController(text: (item['wa_number'] ?? '').toString());
+
+    String cat = _categories.contains(item['category']) ? item['category'] : _categories[1];
+    String condition = _conditions.contains(item['condition']) ? item['condition'] : _conditions[0];
+    String location = _campusLocations.contains(item['location']) ? item['location'] : _campusLocations[0];
+
+    final rawUrls = item['image_urls'];
+    List<String> existingUrls = [];
+    if (rawUrls is List && rawUrls.isNotEmpty) {
+      existingUrls = rawUrls.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+    } else if (item['image_url'] != null && item['image_url'].toString().trim().isNotEmpty) {
+      existingUrls = [item['image_url'].toString().trim()];
+    }
+
+    List<File> newImages = [];
+    bool isSubmitting = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final totalPhotos = existingUrls.length + newImages.length;
+
+          Future<void> pickPhotos(ImageSource source) async {
+            if (totalPhotos >= 5) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Maksimal 5 foto per barang')),
+              );
+              return;
+            }
+
+            try {
+              if (source == ImageSource.gallery) {
+                final remaining = 5 - totalPhotos;
+                final picked = await _picker.pickMultiImage(
+                  maxWidth: 1080,
+                  maxHeight: 1080,
+                  imageQuality: 75,
+                );
+                if (picked.isNotEmpty) {
+                  setSheetState(() {
+                    for (final p in picked.take(remaining)) {
+                      newImages.add(File(p.path));
+                    }
+                  });
+                }
+              } else {
+                final picked = await _picker.pickImage(
+                  source: ImageSource.camera,
+                  maxWidth: 1080,
+                  maxHeight: 1080,
+                  imageQuality: 75,
+                );
+                if (picked != null) {
+                  setSheetState(() {
+                    newImages.add(File(picked.path));
+                  });
+                }
+              }
+            } catch (e) {
+              debugPrint('Error pick photo: $e');
+            }
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 14,
+              bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade300,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Edit Iklan BUMK',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Perbarui rincian atau foto barang Anda',
+                            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                          ),
+                        ],
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, color: Colors.grey),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 20),
+
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Foto Barang ($totalPhotos/5)',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      if (totalPhotos > 0)
+                        TextButton(
+                          onPressed: () => setSheetState(() {
+                            existingUrls.clear();
+                            newImages.clear();
+                          }),
+                          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                          child: const Text('Hapus Semua', style: TextStyle(color: Colors.redAccent, fontSize: 11.5)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+
+                  SizedBox(
+                    height: 94,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        for (int i = 0; i < existingUrls.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 10),
+                            child: Stack(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: CachedNetworkImage(
+                                    imageUrl: existingUrls[i],
+                                    width: 90,
+                                    height: 94,
+                                    fit: BoxFit.cover,
+                                    placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
+                                    errorWidget: (_, __, ___) => Container(
+                                      color: const Color(0xFFF1F5F9),
+                                      child: const Icon(Icons.broken_image_rounded, color: Colors.grey),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 4,
+                                  left: 4,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.65),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      i == 0 ? 'Sampul' : '${i + 1}',
+                                      style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 4,
+                                  right: 4,
+                                  child: InkWell(
+                                    onTap: () => setSheetState(() => existingUrls.removeAt(i)),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black87,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.close, color: Colors.white, size: 12),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                        for (int j = 0; j < newImages.length; j++)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 10),
+                            child: Stack(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Image.file(
+                                    newImages[j],
+                                    width: 90,
+                                    height: 94,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 4,
+                                  left: 4,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF10B981).withValues(alpha: 0.85),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text(
+                                      'Baru',
+                                      style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 4,
+                                  right: 4,
+                                  child: InkWell(
+                                    onTap: () => setSheetState(() => newImages.removeAt(j)),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black87,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.close, color: Colors.white, size: 12),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                        if (totalPhotos < 5)
+                          InkWell(
+                            onTap: () {
+                              showModalBottomSheet(
+                                context: context,
+                                backgroundColor: Colors.white,
+                                shape: const RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                                ),
+                                builder: (mCtx) => SafeArea(
+                                  child: Wrap(
+                                    children: [
+                                      ListTile(
+                                        leading: const Icon(Icons.photo_library_rounded, color: Color(0xFF1769FF)),
+                                        title: const Text('Pilih dari Galeri'),
+                                        onTap: () {
+                                          Navigator.pop(mCtx);
+                                          pickPhotos(ImageSource.gallery);
+                                        },
+                                      ),
+                                      ListTile(
+                                        leading: const Icon(Icons.camera_alt_rounded, color: Color(0xFF10B981)),
+                                        title: const Text('Ambil Foto Kamera'),
+                                        onTap: () {
+                                          Navigator.pop(mCtx);
+                                          pickPhotos(ImageSource.camera);
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              width: 90,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: const Color(0xFFCBD5E1), style: BorderStyle.solid),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(6),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF1769FF).withValues(alpha: 0.1),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(Icons.add_a_photo_rounded, size: 20, color: Color(0xFF1769FF)),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  const Text('Tambah', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1769FF))),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Judul Barang / Jasa',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: priceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'Harga (Rp)',
+                            hintText: 'Misal: 50000',
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAFC),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
+                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: condition,
+                          decoration: InputDecoration(
+                            labelText: 'Kondisi',
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAFC),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
+                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                          ),
+                          items: _conditions.map((cond) {
+                            return DropdownMenuItem(value: cond, child: Text(cond, style: const TextStyle(fontSize: 12.5)));
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) setSheetState(() => condition = val);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: cat,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: 'Kategori',
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAFC),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
+                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                          ),
+                          items: _categories.where((c) => c != 'Semua').map((c) {
+                            return DropdownMenuItem(
+                              value: c,
+                              child: Text(c, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) setSheetState(() => cat = val);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: location,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: 'Lokasi COD',
+                            filled: true,
+                            fillColor: const Color(0xFFF8FAFC),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
+                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                          ),
+                          items: _campusLocations.map((loc) {
+                            return DropdownMenuItem(
+                              value: loc,
+                              child: Text(loc, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) setSheetState(() => location = val);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  TextField(
+                    controller: waCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(
+                      labelText: 'Nomor WhatsApp (Opsional)',
+                      hintText: 'Contoh: 081234567890',
+                      prefixIcon: const Icon(Icons.phone_android_rounded, color: Color(0xFF10B981), size: 20),
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  TextField(
+                    controller: descCtrl,
+                    maxLines: 3,
+                    decoration: InputDecoration(
+                      labelText: 'Deskripsi & Detail Barang',
+                      hintText: 'Jelaskan kondisi fisik, minus, kelengkapan, dll...',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1769FF),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      icon: isSubmitting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.check_circle_rounded),
+                      label: Text(
+                        isSubmitting ? 'Menyimpan Perubahan...' : 'Simpan Perubahan Iklan',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      onPressed: isSubmitting
+                          ? null
+                          : () async {
+                              final title = titleCtrl.text.trim();
+                              final priceStr = priceCtrl.text.trim();
+                              if (title.isEmpty || priceStr.isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Judul dan harga wajib diisi!')),
+                                );
+                                return;
+                              }
+
+                              final messenger = ScaffoldMessenger.of(context);
+                              setSheetState(() => isSubmitting = true);
+
+                              String cleanWa = waCtrl.text.trim().replaceAll(RegExp(r'[^0-9]'), '');
+                              if (cleanWa.startsWith('0')) {
+                                cleanWa = '62${cleanWa.substring(1)}';
+                              }
+
+                              List<String> finalUrls = List<String>.from(existingUrls);
+                              for (final imgFile in newImages) {
+                                final url = await _uploadProductImage(imgFile, widget.currentUserId);
+                                if (url != null && url.isNotEmpty) {
+                                  finalUrls.add(url);
+                                }
+                              }
+
+                              if (finalUrls.isEmpty) {
+                                finalUrls.add('https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop');
+                              }
+
+                              final updatedProduct = Map<String, dynamic>.from(item);
+                              updatedProduct['title'] = title;
+                              updatedProduct['price'] = num.tryParse(priceStr) ?? 0;
+                              updatedProduct['category'] = cat;
+                              updatedProduct['condition'] = condition;
+                              updatedProduct['location'] = location;
+                              updatedProduct['wa_number'] = cleanWa;
+                              updatedProduct['description'] = descCtrl.text.trim().isEmpty ? 'Tidak ada catatan tambahan.' : descCtrl.text.trim();
+                              updatedProduct['image_url'] = finalUrls.first;
+                              updatedProduct['image_urls'] = finalUrls;
+
+                              try {
+                                await Supabase.instance.client
+                                    .from('bumk_products')
+                                    .update({
+                                      'title': updatedProduct['title'],
+                                      'price': updatedProduct['price'],
+                                      'category': updatedProduct['category'],
+                                      'condition': updatedProduct['condition'],
+                                      'location': updatedProduct['location'],
+                                      'wa_number': updatedProduct['wa_number'],
+                                      'description': updatedProduct['description'],
+                                      'image_url': updatedProduct['image_url'],
+                                      'image_urls': updatedProduct['image_urls'],
+                                    })
+                                    .eq('id', item['id']);
+                              } catch (e) {
+                                debugPrint('Info: diperbarui di memori lokal: $e');
+                              }
+
+                              if (!mounted) return;
+                              setState(() {
+                                final idx = _products.indexWhere((p) => p['id'].toString() == item['id'].toString());
+                                if (idx != -1) {
+                                  _products[idx] = updatedProduct;
+                                }
+                              });
+                              if (ctx.mounted) {
+                                Navigator.pop(ctx);
+                              }
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text('✅ Iklan barang berhasil diperbarui!'),
+                                  backgroundColor: Color(0xFF10B981),
+                                ),
+                              );
+                            },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   void _showProductDetail(Map<String, dynamic> item) {
     final rawUrls = item['image_urls'];
-    final List<String> imageUrls = rawUrls is List
-        ? rawUrls.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
-        : [item['image_url'] ?? ''];
+    List<String> imageUrls = [];
+    if (rawUrls is List && rawUrls.isNotEmpty) {
+      imageUrls = rawUrls.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+    } else if (item['image_url'] != null && item['image_url'].toString().trim().isNotEmpty) {
+      imageUrls = [item['image_url'].toString().trim()];
+    }
 
     int activePhotoIndex = 0;
     final PageController photoPageCtrl = PageController();
+    final bool isMyProduct = item['seller_npm'].toString().trim() == widget.currentUserId.trim() ||
+        widget.currentUserRole.toLowerCase().contains('admin');
 
     showModalBottomSheet(
       context: context,
@@ -762,7 +1324,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Photo Carousel ala Meta Facebook
                       ClipRRect(
                         borderRadius: BorderRadius.circular(18),
                         child: Stack(
@@ -802,7 +1363,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                               ),
                             ),
 
-                            // Badge Indikator "1/5"
                             if (imageUrls.length > 1)
                               Positioned(
                                 top: 12,
@@ -831,7 +1391,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                 ),
                               ),
 
-                            // Petunjuk Tap Fullscreen
                             Positioned(
                               bottom: 10,
                               right: 12,
@@ -987,7 +1546,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
 
                       const Divider(height: 28),
 
-                      // Kartu Profil Penjual
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -1034,51 +1592,73 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                         ),
                       ),
 
-                      if (item['seller_npm'] == widget.currentUserId) ...[
-                        const SizedBox(height: 16),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.redAccent,
-                              side: const BorderSide(color: Colors.redAccent),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                            icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                            label: const Text('Hapus Iklan Ini', style: TextStyle(fontWeight: FontWeight.bold)),
-                            onPressed: () async {
-                              final confirm = await showDialog<bool>(
-                                context: context,
-                                builder: (dCtx) => AlertDialog(
-                                  title: const Text('Hapus Barang?'),
-                                  content: const Text('Iklan barang ini akan ditarik dari BUMK Marketplace.'),
-                                  actions: [
-                                    TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('Batal')),
-                                    ElevatedButton(
-                                      style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-                                      onPressed: () => Navigator.pop(dCtx, true),
-                                      child: const Text('Hapus', style: TextStyle(color: Colors.white)),
-                                    ),
-                                  ],
+                      if (isMyProduct) ...[
+                        const SizedBox(height: 18),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF1769FF),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                 ),
-                              );
+                                icon: const Icon(Icons.edit_note_rounded, size: 20),
+                                label: const Text('Edit Iklan', style: TextStyle(fontWeight: FontWeight.bold)),
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  showEditProductSheet(item);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.redAccent,
+                                  side: const BorderSide(color: Colors.redAccent),
+                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                                label: const Text('Hapus Iklan', style: TextStyle(fontWeight: FontWeight.bold)),
+                                onPressed: () async {
+                                  final confirm = await showDialog<bool>(
+                                    context: context,
+                                    builder: (dCtx) => AlertDialog(
+                                      title: const Text('Hapus Barang?'),
+                                      content: const Text('Iklan barang ini akan ditarik dari BUMK Marketplace.'),
+                                      actions: [
+                                        TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('Batal')),
+                                        ElevatedButton(
+                                          style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+                                          onPressed: () => Navigator.pop(dCtx, true),
+                                          child: const Text('Hapus', style: TextStyle(color: Colors.white)),
+                                        ),
+                                      ],
+                                    ),
+                                  );
 
-                              if (confirm == true) {
-                                try {
-                                  await Supabase.instance.client
-                                      .from('bumk_products')
-                                      .delete()
-                                      .eq('id', item['id']);
-                                } catch (_) {}
+                                  if (confirm == true) {
+                                    try {
+                                      await Supabase.instance.client
+                                          .from('bumk_products')
+                                          .delete()
+                                          .eq('id', item['id']);
+                                    } catch (_) {}
 
-                                if (!mounted) return;
-                                setState(() {
-                                  _products.removeWhere((p) => p['id'] == item['id']);
-                                });
-                                if (ctx.mounted) Navigator.pop(ctx);
-                              }
-                            },
-                          ),
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _products.removeWhere((p) => p['id'] == item['id']);
+                                    });
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ],
@@ -1087,7 +1667,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
               ),
               const SizedBox(height: 12),
 
-              // Tombol Hubungi Penjual
               Row(
                 children: [
                   Expanded(
@@ -1295,9 +1874,12 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     (context, index) {
                       final item = products[index];
                       final rawUrls = item['image_urls'];
-                      final List<String> photos = rawUrls is List
-                          ? rawUrls.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
-                          : [item['image_url'] ?? ''];
+                      List<String> photos = [];
+                      if (rawUrls is List && rawUrls.isNotEmpty) {
+                        photos = rawUrls.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+                      } else if (item['image_url'] != null && item['image_url'].toString().trim().isNotEmpty) {
+                        photos = [item['image_url'].toString().trim()];
+                      }
 
                       return InkWell(
                         onTap: () => _showProductDetail(item),
