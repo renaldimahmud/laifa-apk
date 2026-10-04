@@ -513,16 +513,16 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                   child: Wrap(
                                     children: [
                                       ListTile(
-                                        leading: const Icon(Icons.photo_library_rounded, color: Color(0xFF1769FF)),
-                                        title: const Text('Pilih dari Galeri'),
+                                        leading: const Icon(Icons.photo_library_rounded, color: Color(0xFF1E40AF)),
+                                        title: const Text('Pilih dari Galeri', style: TextStyle(fontWeight: FontWeight.w600)),
                                         onTap: () {
                                           Navigator.pop(mCtx);
                                           pickPhotos(ImageSource.gallery);
                                         },
                                       ),
                                       ListTile(
-                                        leading: const Icon(Icons.camera_alt_rounded, color: Color(0xFF10B981)),
-                                        title: const Text('Ambil Foto Kamera'),
+                                        leading: const Icon(Icons.camera_alt_rounded, color: Color(0xFFF59E0B)),
+                                        title: const Text('Ambil Foto Kamera', style: TextStyle(fontWeight: FontWeight.w600)),
                                         onTap: () {
                                           Navigator.pop(mCtx);
                                           pickPhotos(ImageSource.camera);
@@ -547,13 +547,13 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                   Container(
                                     padding: const EdgeInsets.all(6),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF1769FF).withValues(alpha: 0.1),
+                                      color: const Color(0xFF1E40AF).withValues(alpha: 0.1),
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(Icons.add_a_photo_rounded, size: 20, color: Color(0xFF1769FF)),
+                                    child: const Icon(Icons.add_a_photo_rounded, size: 20, color: Color(0xFF1E40AF)),
                                   ),
                                   const SizedBox(height: 4),
-                                  const Text('Tambah', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1769FF))),
+                                  const Text('Tambah', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
                                 ],
                               ),
                             ),
@@ -610,145 +610,175 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
 
                   const SizedBox(height: 16),
 
+                  // 1. Kategori (Vertikal penuh)
+                  DropdownButtonFormField<String>(
+                    initialValue: cat,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Kategori',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+                    ),
+                    items: _categories.where((c) => c != 'Semua').map((c) {
+                      return DropdownMenuItem(
+                        value: c,
+                        child: Text(c, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) setSheetState(() => cat = val);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 2. Judul Barang / Jasa (Vertikal penuh)
                   TextField(
                     controller: titleCtrl,
+                    style: const TextStyle(fontSize: 14),
                     decoration: InputDecoration(
                       labelText: 'Judul Barang / Jasa',
                       hintText: 'Misal: Buku Akuntansi Keuangan, Laptop ASUS...',
                       filled: true,
                       fillColor: const Color(0xFFF8FAFC),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 12),
 
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: priceCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: 'Harga (Rp)',
-                            hintText: 'Misal: 50000',
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: condition,
-                          decoration: InputDecoration(
-                            labelText: 'Kondisi',
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
-                          ),
-                          items: _conditions.map((cond) {
-                            return DropdownMenuItem(value: cond, child: Text(cond, style: const TextStyle(fontSize: 12.5)));
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) setSheetState(() => condition = val);
-                          },
-                        ),
-                      ),
-                    ],
+                  // 3. Harga (Rp) (Vertikal penuh)
+                  TextField(
+                    controller: priceCtrl,
+                    keyboardType: TextInputType.number,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                    decoration: InputDecoration(
+                      labelText: 'Harga (Rp)',
+                      hintText: 'Misal: 50000',
+                      prefixText: 'Rp ',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+                    ),
                   ),
                   const SizedBox(height: 12),
 
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: cat,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Kategori',
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
-                          ),
-                          items: _categories.where((c) => c != 'Semua').map((c) {
-                            return DropdownMenuItem(
-                              value: c,
-                              child: Text(c, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-                            );
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) setSheetState(() => cat = val);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: location,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Lokasi COD',
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
-                          ),
-                          items: _campusLocations.map((loc) {
-                            return DropdownMenuItem(
-                              value: loc,
-                              child: Text(loc, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-                            );
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) setSheetState(() => location = val);
-                          },
-                        ),
-                      ),
-                    ],
+                  // 4. Kondisi (Vertikal penuh)
+                  DropdownButtonFormField<String>(
+                    initialValue: condition,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Kondisi',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+                    ),
+                    items: _conditions.map((cond) {
+                      return DropdownMenuItem(value: cond, child: Text(cond, style: const TextStyle(fontSize: 13.5)));
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) setSheetState(() => condition = val);
+                    },
                   ),
                   const SizedBox(height: 12),
 
+                  // 5. Lokasi COD (Vertikal penuh, tidak terpotong)
+                  DropdownButtonFormField<String>(
+                    initialValue: location,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Lokasi COD / Serah Terima',
+                      prefixIcon: const Icon(Icons.location_on_outlined, color: Color(0xFF64748B), size: 20),
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+                    ),
+                    items: _campusLocations.map((loc) {
+                      return DropdownMenuItem(
+                        value: loc,
+                        child: Text(loc, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) setSheetState(() => location = val);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 6. Nomor WhatsApp (Vertikal penuh)
                   TextField(
                     controller: waCtrl,
                     keyboardType: TextInputType.phone,
+                    style: const TextStyle(fontSize: 14),
                     decoration: InputDecoration(
                       labelText: 'Nomor WhatsApp (Opsional)',
                       hintText: 'Contoh: 081234567890',
                       prefixIcon: const Icon(Icons.phone_android_rounded, color: Color(0xFF10B981), size: 20),
                       filled: true,
                       fillColor: const Color(0xFFF8FAFC),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 12),
 
+                  // 7. Deskripsi & Detail Barang (Vertikal penuh)
                   TextField(
                     controller: descCtrl,
                     maxLines: 3,
+                    style: const TextStyle(fontSize: 13.5),
                     decoration: InputDecoration(
                       labelText: 'Deskripsi & Detail Barang',
                       hintText: 'Jelaskan kondisi fisik, minus, kelengkapan, dll...',
                       filled: true,
                       fillColor: const Color(0xFFF8FAFC),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 20),
 
-                  SizedBox(
+                  // 8. Tombol Tayangkan Iklan Sekarang (Gradasi Blue - Yellow)
+                  Container(
                     width: double.infinity,
                     height: 48,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF1E40AF), Color(0xFFF59E0B)],
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.3),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1769FF),
-                        foregroundColor: Colors.white,
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
                         elevation: 0,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
@@ -758,10 +788,10 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                               height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                             )
-                          : const Icon(Icons.check_circle_rounded),
+                          : const Icon(Icons.check_circle_rounded, color: Colors.white),
                       label: Text(
                         isSubmitting ? 'Mengunggah Foto & Iklan...' : 'Tayangkan Iklan Sekarang',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: Colors.white),
                       ),
                       onPressed: isSubmitting
                           ? null
@@ -784,10 +814,11 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                               }
 
                               List<String> uploadedUrls = [];
-                              if (selectedImages.isNotEmpty) {
-                                final uploadTasks = selectedImages.map((img) => _uploadProductImage(img, widget.currentUserId));
-                                final results = await Future.wait(uploadTasks);
-                                uploadedUrls = results.whereType<String>().toList();
+                              for (final imgFile in selectedImages) {
+                                final url = await _uploadProductImage(imgFile, widget.currentUserId);
+                                if (url != null && url.isNotEmpty) {
+                                  uploadedUrls.add(url);
+                                }
                               }
 
                               if (uploadedUrls.isEmpty) {
@@ -1065,7 +1096,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
             const SizedBox(height: 6),
             const Divider(height: 1, color: Color(0xFFE2E8F0)),
 
-            // 3. Sub-header: "Pilihan hari ini" & "Tasikmalaya · Kampus STIELM"
+            // 3. Sub-header: "Pilihan hari ini" & "Tasikmalaya • Kampus STIELM"
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
               child: Row(
@@ -1090,7 +1121,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                           const Icon(Icons.location_on_rounded, size: 15, color: Color(0xFF2563EB)),
                           const SizedBox(width: 4),
                           Text(
-                            _selectedLocation == 'Semua Lokasi' ? 'Tasikmalaya · Kampus STIELM' : _selectedLocation,
+                            _selectedLocation == 'Semua Lokasi' ? 'Tasikmalaya • Kampus STIELM' : _selectedLocation,
                             style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
@@ -1664,16 +1695,16 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                   child: Wrap(
                                     children: [
                                       ListTile(
-                                        leading: const Icon(Icons.photo_library_rounded, color: Color(0xFF1769FF)),
-                                        title: const Text('Pilih dari Galeri'),
+                                        leading: const Icon(Icons.photo_library_rounded, color: Color(0xFF1E40AF)),
+                                        title: const Text('Pilih dari Galeri', style: TextStyle(fontWeight: FontWeight.w600)),
                                         onTap: () {
                                           Navigator.pop(mCtx);
                                           pickPhotos(ImageSource.gallery);
                                         },
                                       ),
                                       ListTile(
-                                        leading: const Icon(Icons.camera_alt_rounded, color: Color(0xFF10B981)),
-                                        title: const Text('Ambil Foto Kamera'),
+                                        leading: const Icon(Icons.camera_alt_rounded, color: Color(0xFFF59E0B)),
+                                        title: const Text('Ambil Foto Kamera', style: TextStyle(fontWeight: FontWeight.w600)),
                                         onTap: () {
                                           Navigator.pop(mCtx);
                                           pickPhotos(ImageSource.camera);
@@ -1698,13 +1729,13 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                   Container(
                                     padding: const EdgeInsets.all(6),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF1769FF).withValues(alpha: 0.1),
+                                      color: const Color(0xFF1E40AF).withValues(alpha: 0.1),
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(Icons.add_a_photo_rounded, size: 20, color: Color(0xFF1769FF)),
+                                    child: const Icon(Icons.add_a_photo_rounded, size: 20, color: Color(0xFF1E40AF)),
                                   ),
                                   const SizedBox(height: 4),
-                                  const Text('Tambah', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1769FF))),
+                                  const Text('Tambah', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
                                 ],
                               ),
                             ),
@@ -1715,145 +1746,175 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
 
                   const SizedBox(height: 16),
 
+                  // 1. Kategori (Vertikal penuh)
+                  DropdownButtonFormField<String>(
+                    initialValue: cat,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Kategori',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+                    ),
+                    items: widget.categories.where((c) => c != 'Semua').map((c) {
+                      return DropdownMenuItem(
+                        value: c,
+                        child: Text(c, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) setSheetState(() => cat = val);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 2. Judul Barang / Jasa (Vertikal penuh)
                   TextField(
                     controller: titleCtrl,
+                    style: const TextStyle(fontSize: 14),
                     decoration: InputDecoration(
                       labelText: 'Judul Barang / Jasa',
                       hintText: 'Misal: Buku Akuntansi Keuangan, Laptop ASUS...',
                       filled: true,
                       fillColor: const Color(0xFFF8FAFC),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 12),
 
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: priceCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: 'Harga (Rp)',
-                            hintText: 'Misal: 50000',
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: condition,
-                          decoration: InputDecoration(
-                            labelText: 'Kondisi',
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
-                          ),
-                          items: widget.conditions.map((cond) {
-                            return DropdownMenuItem(value: cond, child: Text(cond, style: const TextStyle(fontSize: 12.5)));
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) setSheetState(() => condition = val);
-                          },
-                        ),
-                      ),
-                    ],
+                  // 3. Harga (Rp) (Vertikal penuh)
+                  TextField(
+                    controller: priceCtrl,
+                    keyboardType: TextInputType.number,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                    decoration: InputDecoration(
+                      labelText: 'Harga (Rp)',
+                      hintText: 'Misal: 50000',
+                      prefixText: 'Rp ',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+                    ),
                   ),
                   const SizedBox(height: 12),
 
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: cat,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Kategori',
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
-                          ),
-                          items: widget.categories.where((c) => c != 'Semua').map((c) {
-                            return DropdownMenuItem(
-                              value: c,
-                              child: Text(c, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-                            );
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) setSheetState(() => cat = val);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: location,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Lokasi COD',
-                            filled: true,
-                            fillColor: const Color(0xFFF8FAFC),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
-                          ),
-                          items: widget.campusLocations.map((loc) {
-                            return DropdownMenuItem(
-                              value: loc,
-                              child: Text(loc, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-                            );
-                          }).toList(),
-                          onChanged: (val) {
-                            if (val != null) setSheetState(() => location = val);
-                          },
-                        ),
-                      ),
-                    ],
+                  // 4. Kondisi (Vertikal penuh)
+                  DropdownButtonFormField<String>(
+                    initialValue: condition,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Kondisi',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+                    ),
+                    items: widget.conditions.map((cond) {
+                      return DropdownMenuItem(value: cond, child: Text(cond, style: const TextStyle(fontSize: 13.5)));
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) setSheetState(() => condition = val);
+                    },
                   ),
                   const SizedBox(height: 12),
 
+                  // 5. Lokasi COD (Vertikal penuh, tidak terpotong)
+                  DropdownButtonFormField<String>(
+                    initialValue: location,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Lokasi COD / Serah Terima',
+                      prefixIcon: const Icon(Icons.location_on_outlined, color: Color(0xFF64748B), size: 20),
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+                    ),
+                    items: widget.campusLocations.map((loc) {
+                      return DropdownMenuItem(
+                        value: loc,
+                        child: Text(loc, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) setSheetState(() => location = val);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 6. Nomor WhatsApp (Vertikal penuh)
                   TextField(
                     controller: waCtrl,
                     keyboardType: TextInputType.phone,
+                    style: const TextStyle(fontSize: 14),
                     decoration: InputDecoration(
                       labelText: 'Nomor WhatsApp (Opsional)',
                       hintText: 'Contoh: 081234567890',
                       prefixIcon: const Icon(Icons.phone_android_rounded, color: Color(0xFF10B981), size: 20),
                       filled: true,
                       fillColor: const Color(0xFFF8FAFC),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 12),
 
+                  // 7. Deskripsi & Detail Barang (Vertikal penuh)
                   TextField(
                     controller: descCtrl,
                     maxLines: 3,
+                    style: const TextStyle(fontSize: 13.5),
                     decoration: InputDecoration(
                       labelText: 'Deskripsi & Detail Barang',
                       hintText: 'Jelaskan kondisi fisik, minus, kelengkapan, dll...',
                       filled: true,
                       fillColor: const Color(0xFFF8FAFC),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade300)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 20),
 
-                  SizedBox(
+                  // 8. Tombol Simpan Perubahan (Gradasi Blue - Yellow)
+                  Container(
                     width: double.infinity,
                     height: 48,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF1E40AF), Color(0xFFF59E0B)],
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.3),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1769FF),
-                        foregroundColor: Colors.white,
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
                         elevation: 0,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
@@ -1863,10 +1924,10 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                               height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                             )
-                          : const Icon(Icons.check_circle_rounded),
+                          : const Icon(Icons.check_circle_rounded, color: Colors.white),
                       label: Text(
                         isSubmitting ? 'Menyimpan Perubahan...' : 'Simpan Perubahan Iklan',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: Colors.white),
                       ),
                       onPressed: isSubmitting
                           ? null
@@ -2208,7 +2269,6 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
           ),
           const SizedBox(width: 4),
         ],
-        // Garis batas abu tua tebal (4.0 dp) persis seperti bilah pembatas Meta/Facebook
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(4.0),
           child: Container(
