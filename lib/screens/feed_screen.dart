@@ -42,15 +42,26 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
   bool get wantKeepAlive => true;
 
   int _currentNavIndex = 0;
+  final Set<int> _visitedTabs = {0}; // Lazy loading tab agar server tidak terbebani saat buka awal
+
   bool _isPublishingPost = false;
   double _uploadProgress = 0.0;
   final ImagePicker _picker = ImagePicker();
 
   Stream<List<Map<String, dynamic>>>? _feedStream;
-  final ScrollController _scrollController = ScrollController();
+  List<Map<String, dynamic>> _cachedFeedDocs = []; // Cache lokal agar tidak flicker/reload saat koneksi berkedip
+
+  // Controller terpisah agar posisi scroll Beranda dan Shared tidak berbenturan
+  final ScrollController _berandaScrollController = ScrollController();
+  final ScrollController _sharedScrollController = ScrollController();
+
   final TextEditingController _searchPostCtrl = TextEditingController();
   bool _isSearchingPost = false;
   String _searchPostQuery = '';
+
+  // Cache Future & Stream Chat agar stabil dan tidak reconnect terus menerus
+  Future<List<Map<String, dynamic>>>? _contactsFuture;
+  Stream<List<Map<String, dynamic>>>? _incomingMessagesStream;
 
   final List<String> _mainGroups = const [
     'Umum',
@@ -70,13 +81,27 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
       _selectedGroup = widget.initialGroup!;
     }
     _updateFeedStream();
+    _initChatResources();
   }
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _berandaScrollController.dispose();
+    _sharedScrollController.dispose();
     _searchPostCtrl.dispose();
     super.dispose();
+  }
+
+  void _initChatResources() {
+    ChatService.syncUserProfile(npm: widget.currentUserId, name: widget.currentUserName);
+    _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
+    _incomingMessagesStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
+  }
+
+  void _refreshContacts() {
+    setState(() {
+      _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
+    });
   }
 
   void _updateFeedStream() {
@@ -84,13 +109,12 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
         .from('feed_posts')
         .stream(primaryKey: ['id'])
         .order('created_at', ascending: false)
-        .limit(60);
+        .limit(60)
+        .asBroadcastStream();
   }
 
   static String extractFirstName(String fullName) {
-    if (fullName.trim().isEmpty) {
-      return 'Sivitas';
-    }
+    if (fullName.trim().isEmpty) return 'Sivitas';
     String clean = fullName.split(',').first.trim();
     final prefixTitles = <String>{
       'dr', 'dra', 'drs', 'drg', 'drh', 'prof', 'ir', 'h', 'hj',
@@ -109,15 +133,9 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
 
   String _getGreeting() {
     final hour = DateTime.now().hour;
-    if (hour >= 4 && hour < 11) {
-      return 'Selamat pagi';
-    }
-    if (hour >= 11 && hour < 15) {
-      return 'Selamat siang';
-    }
-    if (hour >= 15 && hour < 18) {
-      return 'Selamat sore';
-    }
+    if (hour >= 4 && hour < 11) return 'Selamat pagi';
+    if (hour >= 11 && hour < 15) return 'Selamat siang';
+    if (hour >= 15 && hour < 18) return 'Selamat sore';
     return 'Selamat malam';
   }
 
@@ -141,56 +159,32 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
 
   String _resolveRole(String role, String authorId) {
     final cleanId = authorId.trim().replaceAll(RegExp(r'\D'), '');
-    if (cleanId.length == 4 || cleanId.length >= 10) {
-      return 'Dosen';
-    }
-    if (cleanId.length == 5) {
-      return 'Staf';
-    }
-    if (cleanId.length == 7) {
-      return 'Mahasiswa';
-    }
+    if (cleanId.length == 4 || cleanId.length >= 10) return 'Dosen';
+    if (cleanId.length == 5) return 'Staf';
+    if (cleanId.length == 7) return 'Mahasiswa';
 
     final lower = role.toLowerCase();
-    if (lower.contains('dosen')) {
-      return 'Dosen';
-    }
-    if (lower.contains('staf') || lower.contains('staff')) {
-      return 'Staf';
-    }
-    if (lower.contains('admin')) {
-      return 'Admin';
-    }
+    if (lower.contains('dosen')) return 'Dosen';
+    if (lower.contains('staf') || lower.contains('staff')) return 'Staf';
+    if (lower.contains('admin')) return 'Admin';
     return 'Mahasiswa';
   }
 
   String _formatTimeAgo(dynamic createdAt) {
-    if (createdAt == null) {
-      return 'Baru saja';
-    }
+    if (createdAt == null) return 'Baru saja';
     DateTime? postTime;
     if (createdAt is DateTime) {
       postTime = createdAt;
     } else {
       postTime = DateTime.tryParse(createdAt.toString());
     }
-    if (postTime == null) {
-      return 'Baru saja';
-    }
+    if (postTime == null) return 'Baru saja';
 
     final diff = DateTime.now().difference(postTime.toLocal());
-    if (diff.inSeconds < 60) {
-      return 'Baru saja';
-    }
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes} jam lalu';
-    }
-    if (diff.inHours < 24) {
-      return '${diff.inHours} jam lalu';
-    }
-    if (diff.inDays < 7) {
-      return '${diff.inDays} hari lalu';
-    }
+    if (diff.inSeconds < 60) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
+    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+    if (diff.inDays < 7) return '${diff.inDays} hari lalu';
     final local = postTime.toLocal();
     return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
   }
@@ -216,9 +210,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
     return allCats.where((cat) {
       final lowerCat = cat.toLowerCase();
       if (lowerCat == 'prodi') {
-        if (isOfficial) {
-          return true;
-        }
+        if (isOfficial) return true;
         if (customAccess.contains('prodi') || customAccess.contains('kaprodi') || customAccess.contains('sekprodi')) {
           return true;
         }
@@ -233,9 +225,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
     if (_selectedCategory != 'Semua' && available.contains(_selectedCategory)) {
       return _selectedCategory;
     }
-    if (available.contains('Akademik')) {
-      return 'Akademik';
-    }
+    if (available.contains('Akademik')) return 'Akademik';
     return available.isNotEmpty ? available.first : 'Umum';
   }
 
@@ -243,50 +233,34 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
     if (widget.isGroupLocked != null) {
       try {
         if (widget.isGroupLocked is bool Function(String)) {
-          if ((widget.isGroupLocked as bool Function(String))(group)) {
-            return false;
-          }
+          if ((widget.isGroupLocked as bool Function(String))(group)) return false;
         } else if (widget.isGroupLocked is Function) {
           final dynamic res = (widget.isGroupLocked as Function)(group);
-          if (res == true) {
-            return false;
-          }
+          if (res == true) return false;
         } else if (widget.isGroupLocked is bool) {
-          if (widget.isGroupLocked == true && group != 'Umum') {
-            return false;
-          }
+          if (widget.isGroupLocked == true && group != 'Umum') return false;
         }
       } catch (_) {}
     }
 
     final role = _resolveRole(widget.currentUserRole, widget.currentUserId);
-    if (role == 'Admin' || role == 'Dosen' || role == 'Staf') {
-      return true;
-    }
-    if (group.toLowerCase() == 'umum') {
-      return true;
-    }
+    if (role == 'Admin' || role == 'Dosen' || role == 'Staf') return true;
+    if (group.toLowerCase() == 'umum') return true;
 
     final normUser = widget.currentUserProdi.toLowerCase();
     final normGroup = group.toLowerCase();
 
-    if (normGroup.contains('s1') && normUser.contains('s1')) {
-      return true;
-    }
+    if (normGroup.contains('s1') && normUser.contains('s1')) return true;
     if ((normGroup.contains('d3') || normGroup.contains('kp')) &&
         (normUser.contains('d3') || normUser.contains('kp'))) {
       return true;
     }
-    if (normGroup.contains('s2') && normUser.contains('s2')) {
-      return true;
-    }
+    if (normGroup.contains('s2') && normUser.contains('s2')) return true;
 
     return false;
   }
 
-  bool get _canPostInCurrentGroup {
-    return _isGroupAccessible(_selectedGroup);
-  }
+  bool get _canPostInCurrentGroup => _isGroupAccessible(_selectedGroup);
 
   Future<String?> _uploadImageToDrive(File imageFile) async {
     try {
@@ -331,9 +305,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
           Future<void> pickImage(ImageSource source) async {
             if (source == ImageSource.gallery) {
               final remaining = 5 - selectedImages.length;
-              if (remaining <= 0) {
-                return;
-              }
+              if (remaining <= 0) return;
               final pickedList = await _picker.pickMultiImage(imageQuality: 70, maxWidth: 1080);
               if (pickedList.isNotEmpty) {
                 setModalState(() {
@@ -343,9 +315,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                 });
               }
             } else {
-              if (selectedImages.length >= 5) {
-                return;
-              }
+              if (selectedImages.length >= 5) return;
               final picked = await _picker.pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1080);
               if (picked != null) {
                 setModalState(() {
@@ -481,9 +451,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                         onPressed: () {
                           final text = contentController.text.trim();
                           final imgs = List<File>.from(selectedImages);
-                          if (text.isEmpty && imgs.isEmpty) {
-                            return;
-                          }
+                          if (text.isEmpty && imgs.isEmpty) return;
 
                           final messenger = ScaffoldMessenger.of(context);
                           Navigator.pop(ctx);
@@ -498,9 +466,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                               final List<String> urls = [];
                               for (int i = 0; i < imgs.length; i++) {
                                 final u = await _uploadImageToDrive(imgs[i]);
-                                if (u != null) {
-                                  urls.add(u);
-                                }
+                                if (u != null) urls.add(u);
                                 if (mounted) {
                                   setState(() {
                                     _uploadProgress = 0.2 + (0.7 * ((i + 1) / imgs.length));
@@ -574,9 +540,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
     final client = Supabase.instance.client;
     try {
       final res = await client.from('feed_posts').select('liked_by, user_reactions').eq('id', int.tryParse(postId) ?? postId).maybeSingle();
-      if (res == null) {
-        return;
-      }
+      if (res == null) return;
       final likedBy = List<dynamic>.from(res['liked_by'] ?? []);
       final userReactions = Map<String, dynamic>.from(res['user_reactions'] ?? {});
       if (userReactions[widget.currentUserId] == emoji) {
@@ -614,9 +578,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
           ElevatedButton(
             onPressed: () async {
               final newText = editController.text.trim();
-              if (newText.isEmpty) {
-                return;
-              }
+              if (newText.isEmpty) return;
               Navigator.pop(ctx);
               await Supabase.instance.client.from('feed_posts').update({'content': newText, 'is_edited': true}).eq('id', int.tryParse(postId) ?? postId);
             },
@@ -760,14 +722,12 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                 icon: const Icon(Icons.arrow_upward_rounded, color: Color(0xFF334155)),
                 tooltip: 'Ke Postingan Teratas',
                 onPressed: () {
-                  if (_scrollController.hasClients) {
-                    for (final pos in _scrollController.positions) {
-                      pos.animateTo(
-                        0.0,
-                        duration: const Duration(milliseconds: 350),
-                        curve: Curves.easeOutCubic,
-                      );
-                    }
+                  if (_berandaScrollController.hasClients) {
+                    _berandaScrollController.animateTo(
+                      0.0,
+                      duration: const Duration(milliseconds: 350),
+                      curve: Curves.easeOutCubic,
+                    );
                   }
                 },
               ),
@@ -840,11 +800,16 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
     return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _feedStream ?? const Stream.empty(),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+        if (snapshot.hasData) {
+          _cachedFeedDocs = snapshot.data!;
+        }
+
+        // Tampilkan cache lokal saat stream reconnecting agar tidak berkedip putih
+        if (snapshot.connectionState == ConnectionState.waiting && _cachedFeedDocs.isEmpty) {
           return const Center(child: CircularProgressIndicator(color: Color(0xFF1769FF)));
         }
 
-        final rawDocs = snapshot.data ?? [];
+        final rawDocs = _cachedFeedDocs;
         final filteredDocs = rawDocs.where((data) {
           final content = (data['content'] ?? '').toString();
           final postGroup = (data['group'] ?? 'Umum').toString();
@@ -854,9 +819,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
             final yt = extractYoutubeId(content);
             final tt = extractTiktokUrl(content);
             final hasLink = content.contains('http://') || content.contains('https://') || content.contains('www.');
-            if (yt == null && tt == null && !hasLink) {
-              return false;
-            }
+            if (yt == null && tt == null && !hasLink) return false;
           }
 
           if (_searchPostQuery.isNotEmpty) {
@@ -869,15 +832,9 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
           if (!onlySharedLinks) {
             String norm(String g) {
               final l = g.toLowerCase();
-              if (l.contains('s1')) {
-                return 's1';
-              }
-              if (l.contains('d3') || l.contains('kp')) {
-                return 'd3';
-              }
-              if (l.contains('s2')) {
-                return 's2';
-              }
+              if (l.contains('s1')) return 's1';
+              if (l.contains('d3') || l.contains('kp')) return 'd3';
+              if (l.contains('s2')) return 's2';
               return 'umum';
             }
             if (_selectedGroup != 'Umum' && norm(postGroup) != norm(_selectedGroup)) {
@@ -911,7 +868,8 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
         }
 
         return ListView.builder(
-          controller: _scrollController,
+          key: PageStorageKey<String>(onlySharedLinks ? 'feed_shared_list' : 'feed_beranda_list'),
+          controller: onlySharedLinks ? _sharedScrollController : _berandaScrollController,
           padding: const EdgeInsets.only(top: 4, bottom: 90),
           itemCount: filteredDocs.length,
           itemBuilder: (context, index) {
@@ -1096,7 +1054,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                 const Spacer(),
                 IconButton(
                   icon: const Icon(Icons.sync_rounded),
-                  onPressed: () => setState(() {}),
+                  onPressed: _refreshContacts,
                   tooltip: 'Sinkronkan',
                 ),
               ],
@@ -1105,10 +1063,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
           const Divider(height: 1),
           Expanded(
             child: FutureBuilder<List<Map<String, dynamic>>>(
-              future: () async {
-                await ChatService.syncUserProfile(npm: widget.currentUserId, name: widget.currentUserName);
-                return await ChatService.getRegisteredContacts(widget.currentUserId);
-              }(),
+              future: _contactsFuture, // Cache stabil, tidak pernah re-fetch saat sekadar ganti tab
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator(color: Color(0xFF0D47A1)));
@@ -1121,7 +1076,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                 }
 
                 return StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: ChatService.getIncomingMessagesStream(widget.currentUserId),
+                  stream: _incomingMessagesStream,
                   builder: (context, msgSnap) {
                     final incoming = msgSnap.data ?? [];
                     final unreadCounts = <String, int>{};
@@ -1197,6 +1152,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
             child: IndexedStack(
               index: _currentNavIndex,
               children: [
+                // Tab 0: Beranda
                 Column(
                   children: [
                     _buildGreetingAndSearchHeader(),
@@ -1205,31 +1161,39 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                     Expanded(child: _buildBerandaBody(onlySharedLinks: false)),
                   ],
                 ),
-                _buildChatTabView(),
-                Column(
-                  children: [
-                    Container(
-                      color: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      child: const Row(
+                // Tab 1: Chat (Hanya dibangun saat dikunjungi)
+                _visitedTabs.contains(1) ? _buildChatTabView() : const SizedBox.shrink(),
+                // Tab 2: Shared
+                _visitedTabs.contains(2)
+                    ? Column(
                         children: [
-                          Icon(Icons.share_outlined, color: Color(0xFF1769FF)),
-                          SizedBox(width: 8),
-                          Text('Linimasa Tautan & Video Bersama', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          Container(
+                            color: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.share_outlined, color: Color(0xFF1769FF)),
+                                SizedBox(width: 8),
+                                Text('Linimasa Tautan & Video Bersama', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                              ],
+                            ),
+                          ),
+                          const Divider(height: 1),
+                          Expanded(child: _buildBerandaBody(onlySharedLinks: true)),
                         ],
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    Expanded(child: _buildBerandaBody(onlySharedLinks: true)),
-                  ],
-                ),
-                _buildGrupTabView(),
-                BumkMarketplaceScreen(
-                  key: _bumkKey,
-                  currentUserId: widget.currentUserId,
-                  currentUserName: widget.currentUserName,
-                  currentUserRole: widget.currentUserRole,
-                ),
+                      )
+                    : const SizedBox.shrink(),
+                // Tab 3: Grup
+                _visitedTabs.contains(3) ? _buildGrupTabView() : const SizedBox.shrink(),
+                // Tab 4: BUMK
+                _visitedTabs.contains(4)
+                    ? BumkMarketplaceScreen(
+                        key: _bumkKey,
+                        currentUserId: widget.currentUserId,
+                        currentUserName: widget.currentUserName,
+                        currentUserRole: widget.currentUserRole,
+                      )
+                    : const SizedBox.shrink(),
               ],
             ),
           ),
@@ -1251,7 +1215,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
               children: [
                 _buildBottomNavItem(0, Icons.home_rounded, 'Beranda'),
                 StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: ChatService.getIncomingMessagesStream(widget.currentUserId),
+                  stream: _incomingMessagesStream,
                   builder: (context, snapshot) {
                     final incoming = snapshot.data ?? [];
                     final unreadCount = incoming.where((m) => m['is_read'] == false).length;
@@ -1293,7 +1257,12 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
     final color = isSelected ? const Color(0xFF1769FF) : const Color(0xFF64748B);
 
     return InkWell(
-      onTap: () => setState(() => _currentNavIndex = index),
+      onTap: () {
+        setState(() {
+          _currentNavIndex = index;
+          _visitedTabs.add(index);
+        });
+      },
       borderRadius: BorderRadius.circular(12),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1475,8 +1444,8 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     final ytId = _FeedScreenState.extractYoutubeId(content);
     final tiktokUrl = _FeedScreenState.extractTiktokUrl(content);
 
-    final likes = (widget.data['likes_count'] ?? 0) as int;
-    final commentsCount = (widget.data['comments_count'] ?? 0) as int;
+    final likes = int.tryParse(widget.data['likes_count']?.toString() ?? '0') ?? 0;
+    final commentsCount = int.tryParse(widget.data['comments_count']?.toString() ?? '0') ?? 0;
     final likedBy = (widget.data['liked_by'] as List<dynamic>?) ?? [];
     final isLiked = likedBy.contains(widget.currentUserId);
     final timeAgo = widget.formatTimeAgo(widget.data['created_at']);
@@ -1572,6 +1541,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                     CachedNetworkImage(
                       imageUrl: 'https://img.youtube.com/vi/$ytId/hqdefault.jpg',
                       fit: BoxFit.cover,
+                      memCacheWidth: 720,
                     ),
                     Container(color: Colors.black26),
                     Center(
@@ -1659,9 +1629,8 @@ class _PostImageCarouselState extends State<PostImageCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.imageUrls.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (widget.imageUrls.isEmpty) return const SizedBox.shrink();
+
     if (widget.imageUrls.length == 1) {
       return GestureDetector(
         onTap: () => widget.onOpenFullscreen?.call(widget.imageUrls.first, widget.imageUrls, 0),
@@ -1672,6 +1641,7 @@ class _PostImageCarouselState extends State<PostImageCarousel> {
             imageUrl: widget.imageUrls.first,
             fit: BoxFit.fitWidth,
             width: double.infinity,
+            memCacheWidth: 720,
             placeholder: (_, __) => Container(height: 280, color: const Color(0xFFF1F5F9)),
             errorWidget: (_, __, ___) => Container(
               height: 200,
@@ -1682,6 +1652,7 @@ class _PostImageCarouselState extends State<PostImageCarousel> {
         ),
       );
     }
+
     return Column(
       children: [
         SizedBox(
@@ -1701,6 +1672,7 @@ class _PostImageCarouselState extends State<PostImageCarousel> {
                       fit: BoxFit.cover,
                       width: double.infinity,
                       height: 380,
+                      memCacheWidth: 720,
                       placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
                       errorWidget: (_, __, ___) => Container(
                         color: const Color(0xFFF1F5F9),
@@ -1774,15 +1746,19 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
     _fetchTitle();
   }
 
-  void _fetchTitle() async {
-    if (widget.videoId == null) {
-      return;
+  @override
+  void didUpdateWidget(covariant SmartVideoTitleDisplay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.videoId != widget.videoId) {
+      _fetchTitle();
     }
+  }
+
+  void _fetchTitle() async {
+    if (widget.videoId == null) return;
     final vId = widget.videoId!;
     if (_titleCache.containsKey(vId)) {
-      if (mounted) {
-        setState(() => _videoTitle = _titleCache[vId]);
-      }
+      if (mounted) setState(() => _videoTitle = _titleCache[vId]);
       return;
     }
     try {
@@ -1792,9 +1768,7 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
         final title = data['title'] as String?;
         if (title != null && title.isNotEmpty) {
           _titleCache[vId] = title;
-          if (mounted) {
-            setState(() => _videoTitle = title);
-          }
+          if (mounted) setState(() => _videoTitle = title);
         }
       }
     } catch (_) {}
@@ -1802,7 +1776,7 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
 
   @override
   Widget build(BuildContext context) {
-    final textWithoutLink = widget.content.replaceAll(RegExp(r'https?:\\/\\/[^\\s]+'), '').trim();
+    final textWithoutLink = widget.content.replaceAll(RegExp(r'https?://\S+'), '').trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1849,21 +1823,27 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
     _fetch();
   }
 
+  @override
+  void didUpdateWidget(covariant SmartTiktokTitleDisplay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tiktokUrl != widget.tiktokUrl) {
+      _fetch();
+    }
+  }
+
   void _fetch() async {
     try {
       final res = await http.get(Uri.parse('https://www.tiktok.com/oembed?url=${Uri.encodeComponent(widget.tiktokUrl)}'));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
-        if (mounted) {
-          setState(() => _title = data['title'] as String?);
-        }
+        if (mounted) setState(() => _title = data['title'] as String?);
       }
     } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
-    final textWithoutLink = widget.content.replaceAll(RegExp(r'https?:\\/\\/[^\\s]+'), '').trim();
+    final textWithoutLink = widget.content.replaceAll(RegExp(r'https?://\S+'), '').trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1956,7 +1936,13 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
         itemCount: _urls.length,
         onPageChanged: (i) => setState(() => _curr = i),
         itemBuilder: (ctx, i) => InteractiveViewer(
-          child: Center(child: CachedNetworkImage(imageUrl: _urls[i], fit: BoxFit.contain)),
+          child: Center(
+            child: CachedNetworkImage(
+              imageUrl: _urls[i],
+              fit: BoxFit.contain,
+              memCacheWidth: 1080,
+            ),
+          ),
         ),
       ),
     );
@@ -1997,28 +1983,18 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
   }
 
   String _formatCommentTime(dynamic createdAt) {
-    if (createdAt == null) {
-      return 'Baru saja';
-    }
+    if (createdAt == null) return 'Baru saja';
     DateTime? dt;
     if (createdAt is DateTime) {
       dt = createdAt;
     } else {
       dt = DateTime.tryParse(createdAt.toString());
     }
-    if (dt == null) {
-      return 'Baru saja';
-    }
+    if (dt == null) return 'Baru saja';
     final diff = DateTime.now().difference(dt.toLocal());
-    if (diff.inSeconds < 60) {
-      return 'Baru saja';
-    }
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes} mnt';
-    }
-    if (diff.inHours < 24) {
-      return '${diff.inHours} jam';
-    }
+    if (diff.inSeconds < 60) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} mnt';
+    if (diff.inHours < 24) return '${diff.inHours} jam';
     final local = dt.toLocal();
     return '${local.day}/${local.month}/${local.year}';
   }
@@ -2041,9 +2017,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
           .select('user_reactions')
           .eq('id', cId)
           .maybeSingle();
-      if (res == null) {
-        return;
-      }
+      if (res == null) return;
 
       final reactions = Map<String, dynamic>.from(res['user_reactions'] ?? {});
       if (reactions[widget.currentUserId] == reactionEmoji) {
@@ -2120,9 +2094,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1769FF), foregroundColor: Colors.white),
             onPressed: () async {
               final newText = editCtrl.text.trim();
-              if (newText.isEmpty) {
-                return;
-              }
+              if (newText.isEmpty) return;
               Navigator.pop(dCtx);
               await Supabase.instance.client
                   .from('feed_comments')
@@ -2204,7 +2176,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
               ),
               if (canDelete)
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFFEE2E2), child: Icon(Icons.delete, color: Colors.redAccent, size: 18)),
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFFEE2E8), child: Icon(Icons.delete, color: Colors.redAccent, size: 18)),
                   title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () async {
                     Navigator.pop(bCtx);
@@ -2298,37 +2270,25 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
 
   String _getReactionLabel(String emoji) {
     switch (emoji) {
-      case '❤️':
-        return 'Suka';
-      case '🥰':
-        return 'Peduli';
-      case '😆':
-        return 'Haha';
-      case '😮':
-        return 'Wow';
-      case '😢':
-        return 'Sedih';
-      case '😡':
-        return 'Marah';
-      default:
-        return 'Suka';
+      case '❤️': return 'Suka';
+      case '🥰': return 'Peduli';
+      case '😆': return 'Haha';
+      case '😮': return 'Wow';
+      case '😢': return 'Sedih';
+      case '😡': return 'Marah';
+      default: return 'Suka';
     }
   }
 
   Color _getReactionColor(String emoji) {
     switch (emoji) {
       case '❤️':
-      case '🥰':
-        return const Color(0xFFE11D48);
+      case '🥰': return const Color(0xFFE11D48);
       case '😆':
-      case '😮':
-        return const Color(0xFFD97706);
-      case '😢':
-        return const Color(0xFF2563EB);
-      case '😡':
-        return const Color(0xFFDC2626);
-      default:
-        return const Color(0xFF1877F2);
+      case '😮': return const Color(0xFFD97706);
+      case '😢': return const Color(0xFF2563EB);
+      case '😡': return const Color(0xFFDC2626);
+      default: return const Color(0xFF1877F2);
     }
   }
 
@@ -2655,9 +2615,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                 InkWell(
                   onTap: () async {
                     final text = _ctrl.text.trim();
-                    if (text.isEmpty) {
-                      return;
-                    }
+                    if (text.isEmpty) return;
                     _ctrl.clear();
                     setState(() {
                       _replyingToAuthor = null;
@@ -2706,6 +2664,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
       ),
     );
   }
+
 }
 
 class DedicatedVideoPage extends StatefulWidget {
