@@ -61,7 +61,8 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
 
   // Cache Future & Stream Chat agar stabil dan tidak reconnect terus menerus
   Future<List<Map<String, dynamic>>>? _contactsFuture;
-  Stream<List<Map<String, dynamic>>>? _incomingMessagesStream;
+  Stream<List<Map<String, dynamic>>>? _navChatStream;
+  Stream<List<Map<String, dynamic>>>? _tabChatStream;
 
   final List<String> _mainGroups = const [
     'Umum',
@@ -95,12 +96,15 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
   void _initChatResources() {
     ChatService.syncUserProfile(npm: widget.currentUserId, name: widget.currentUserName);
     _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
-    _incomingMessagesStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
+      _tabChatStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
+    _navChatStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
+    _tabChatStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
   }
 
   void _refreshContacts() {
     setState(() {
       _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
+      _tabChatStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
     });
   }
 
@@ -1076,7 +1080,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                 }
 
                 return StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _incomingMessagesStream,
+                  stream: _tabChatStream,
                   builder: (context, msgSnap) {
                     final incoming = msgSnap.data ?? [];
                     final unreadCounts = <String, int>{};
@@ -1215,7 +1219,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
               children: [
                 _buildBottomNavItem(0, Icons.home_rounded, 'Beranda'),
                 StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _incomingMessagesStream,
+                  stream: _navChatStream,
                   builder: (context, snapshot) {
                     final incoming = snapshot.data ?? [];
                     final unreadCount = incoming.where((m) => m['is_read'] == false).length;
