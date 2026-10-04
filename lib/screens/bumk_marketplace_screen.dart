@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -60,6 +60,35 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
     'Area Parkir Kampus',
     'Sekitar Kampus Suryalaya',
   ];
+
+  // Daftar kata kunci terlarang untuk filter keamanan BUMK
+  static const List<String> _prohibitedKeywords = [
+    // Narkoba & Obat Terlarang / Keras / Psikotropika
+    'narkoba', 'ganja', 'sabu', 'ekstasi', 'tembakau gorila', 'sinte', 'tramadol',
+    'trihex', 'trihexyphenidyl', 'alprazolam', 'dumolid', 'pil koplo', 'obat kuat', 
+    'viagra', 'perangsang', 'obat bius', 'miras', 'alkohol', 'ciu', 'arak', 'vodka',
+    'whiskey', 'aborsi', 'cytotec', 'gastrul', 'obat penenang', 'psikotropika',
+    // Alat Seksualitas & Dewasa / Pornografi
+    'sex toy', 'sextoy', 'dildo', 'vibrator', 'alat bantu seks', 'alat seksual',
+    'alat seks', 'kondom', 'obat perangsang', 'pembesar mr p', 'pembesar payudara',
+    'vcs', 'open bo', 'pornografi', 'bokep', 'lendir', 'sensual 18+',
+    // Senjata & Bahan Berbahaya
+    'senjata api', 'senpi', 'pistol', 'senapan', 'peluru', 'airsoft', 'airgun',
+    'bom', 'peledak', 'petasan', 'celurit tawuran', 'clurit tawuran', 'senjata tajam',
+    // Judi & Dokumen Ilegal
+    'judi', 'slot gacor', 'chip higgs', 'ijazah palsu', 'ktp palsu', 'rekening bodong',
+  ];
+
+  static String? checkProhibitedContent(String text) {
+    final lower = text.toLowerCase();
+    for (final word in _prohibitedKeywords) {
+      final regex = RegExp('\\b\\b', caseSensitive: false);
+      if (regex.hasMatch(lower)) {
+        return word;
+      }
+    }
+    return null;
+  }
 
   List<Map<String, dynamic>> _products = [];
   bool _isLoading = false;
@@ -610,7 +639,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
 
                   const SizedBox(height: 16),
 
-                  // 1. Kategori (Vertikal penuh)
+                  // 1. Kategori (Vertikal)
                   DropdownButtonFormField<String>(
                     initialValue: cat,
                     isExpanded: true,
@@ -635,7 +664,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 2. Judul Barang / Jasa (Vertikal penuh)
+                  // 2. Judul Barang / Jasa (Vertikal)
                   TextField(
                     controller: titleCtrl,
                     style: const TextStyle(fontSize: 14),
@@ -652,7 +681,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 3. Harga (Rp) (Vertikal penuh)
+                  // 3. Harga (Rp) (Vertikal)
                   TextField(
                     controller: priceCtrl,
                     keyboardType: TextInputType.number,
@@ -671,7 +700,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 4. Kondisi (Vertikal penuh)
+                  // 4. Kondisi (Vertikal)
                   DropdownButtonFormField<String>(
                     initialValue: condition,
                     isExpanded: true,
@@ -693,7 +722,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 5. Lokasi COD (Vertikal penuh, tidak terpotong)
+                  // 5. Lokasi COD (Vertikal Penuh, tidak terpotong)
                   DropdownButtonFormField<String>(
                     initialValue: location,
                     isExpanded: true,
@@ -719,7 +748,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 6. Nomor WhatsApp (Vertikal penuh)
+                  // 6. Nomor WhatsApp (Vertikal)
                   TextField(
                     controller: waCtrl,
                     keyboardType: TextInputType.phone,
@@ -738,7 +767,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 7. Deskripsi & Detail Barang (Vertikal penuh)
+                  // 7. Deskripsi & Detail Barang (Vertikal)
                   TextField(
                     controller: descCtrl,
                     maxLines: 3,
@@ -798,9 +827,43 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                           : () async {
                               final title = titleCtrl.text.trim();
                               final priceStr = priceCtrl.text.trim();
+                              final description = descCtrl.text.trim();
+
                               if (title.isEmpty || priceStr.isEmpty) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(content: Text('Judul dan harga wajib diisi!')),
+                                );
+                                return;
+                              }
+
+                              // Filter Validasi Konten Terlarang (Obat Terlarang, Seksualitas, Senjata, dll)
+                              final badWordInTitle = checkProhibitedContent(title);
+                              final badWordInDesc = checkProhibitedContent(description);
+                              final badWord = badWordInTitle ?? badWordInDesc;
+
+                              if (badWord != null) {
+                                showDialog(
+                                  context: context,
+                                  builder: (dCtx) => AlertDialog(
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                    title: const Row(
+                                      children: [
+                                        Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 24),
+                                        SizedBox(width: 8),
+                                        Text('Barang Dilarang', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                      ],
+                                    ),
+                                    content: Text(
+                                      'Iklan tidak dapat ditayangkan karena mengandung kata/kategori terlarang: "$badWord".\n\nBUMK STIELM melarang keras penjualan obat-obatan terlarang/keras, alat seksualitas/konten dewasa, senjata, dan barang terlarang lainnya.',
+                                      style: const TextStyle(fontSize: 13.5, height: 1.45),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(dCtx),
+                                        child: const Text('Mengerti', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
+                                      ),
+                                    ],
+                                  ),
                                 );
                                 return;
                               }
@@ -835,7 +898,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                 'seller_prodi': widget.currentUserRole == 'Dosen' ? 'Dosen STIELM' : 'Sivitas STIELM',
                                 'wa_number': cleanWa,
                                 'condition': condition,
-                                'description': descCtrl.text.trim().isEmpty ? 'Tidak ada catatan tambahan.' : descCtrl.text.trim(),
+                                'description': description.isEmpty ? 'Tidak ada catatan tambahan.' : description,
                                 'image_url': uploadedUrls.first,
                                 'image_urls': uploadedUrls,
                                 'location': location,
@@ -1746,7 +1809,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
 
                   const SizedBox(height: 16),
 
-                  // 1. Kategori (Vertikal penuh)
+                  // 1. Kategori (Vertikal)
                   DropdownButtonFormField<String>(
                     initialValue: cat,
                     isExpanded: true,
@@ -1771,7 +1834,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 2. Judul Barang / Jasa (Vertikal penuh)
+                  // 2. Judul Barang / Jasa (Vertikal)
                   TextField(
                     controller: titleCtrl,
                     style: const TextStyle(fontSize: 14),
@@ -1788,7 +1851,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 3. Harga (Rp) (Vertikal penuh)
+                  // 3. Harga (Rp) (Vertikal)
                   TextField(
                     controller: priceCtrl,
                     keyboardType: TextInputType.number,
@@ -1807,7 +1870,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 4. Kondisi (Vertikal penuh)
+                  // 4. Kondisi (Vertikal)
                   DropdownButtonFormField<String>(
                     initialValue: condition,
                     isExpanded: true,
@@ -1829,7 +1892,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 5. Lokasi COD (Vertikal penuh, tidak terpotong)
+                  // 5. Lokasi COD (Vertikal Penuh, tidak terpotong)
                   DropdownButtonFormField<String>(
                     initialValue: location,
                     isExpanded: true,
@@ -1855,7 +1918,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 6. Nomor WhatsApp (Vertikal penuh)
+                  // 6. Nomor WhatsApp (Vertikal)
                   TextField(
                     controller: waCtrl,
                     keyboardType: TextInputType.phone,
@@ -1874,7 +1937,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 7. Deskripsi & Detail Barang (Vertikal penuh)
+                  // 7. Deskripsi & Detail Barang (Vertikal)
                   TextField(
                     controller: descCtrl,
                     maxLines: 3,
@@ -1934,9 +1997,43 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                           : () async {
                               final title = titleCtrl.text.trim();
                               final priceStr = priceCtrl.text.trim();
+                              final description = descCtrl.text.trim();
+
                               if (title.isEmpty || priceStr.isEmpty) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(content: Text('Judul dan harga wajib diisi!')),
+                                );
+                                return;
+                              }
+
+                              // Filter Validasi Konten Terlarang
+                              final badWordInTitle = BumkMarketplaceScreenState.checkProhibitedContent(title);
+                              final badWordInDesc = BumkMarketplaceScreenState.checkProhibitedContent(description);
+                              final badWord = badWordInTitle ?? badWordInDesc;
+
+                              if (badWord != null) {
+                                showDialog(
+                                  context: context,
+                                  builder: (dCtx) => AlertDialog(
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                    title: const Row(
+                                      children: [
+                                        Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 24),
+                                        SizedBox(width: 8),
+                                        Text('Barang Dilarang', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                      ],
+                                    ),
+                                    content: Text(
+                                      'Iklan tidak dapat disimpan karena mengandung kata/kategori terlarang: "$badWord".\n\nBUMK STIELM melarang keras penjualan obat-obatan terlarang/keras, alat seksualitas/konten dewasa, senjata, dan barang terlarang lainnya.',
+                                      style: const TextStyle(fontSize: 13.5, height: 1.45),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(dCtx),
+                                        child: const Text('Mengerti', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
+                                      ),
+                                    ],
+                                  ),
                                 );
                                 return;
                               }
@@ -1967,7 +2064,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                               updatedProduct['condition'] = condition;
                               updatedProduct['location'] = location;
                               updatedProduct['wa_number'] = cleanWa;
-                              updatedProduct['description'] = descCtrl.text.trim().isEmpty ? 'Tidak ada catatan tambahan.' : descCtrl.text.trim();
+                              updatedProduct['description'] = description.isEmpty ? 'Tidak ada catatan tambahan.' : description;
                               updatedProduct['image_url'] = finalUrls.first;
                               updatedProduct['image_urls'] = finalUrls;
 
@@ -2226,6 +2323,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
     final String sellerName = (_currentItem['seller_name'] ?? 'Penjual').toString();
     final String sellerProdi = (_currentItem['seller_prodi'] ?? 'Sivitas STIELM').toString();
     final String sellerNpm = (_currentItem['seller_npm'] ?? '').toString();
+    final String waNumber = (_currentItem['wa_number'] ?? '').toString().trim();
     final String timeAgoStr = _formatTimeAgo(_currentItem['created_at']);
 
     return Scaffold(
@@ -2324,7 +2422,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
 
             const SizedBox(height: 16),
 
-            // 3. Card "Kirim pesan ke penjual" (Gradien Blue-Yellow Elegan)
+            // 3. Card "Kirim pesan ke penjual" (Gradien Blue-Yellow Elegan + Opsi WhatsApp)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
@@ -2385,7 +2483,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                     ),
                     const SizedBox(height: 12),
 
-                    // Tombol Kirim Bergradien Blue - Yellow
+                    // Tombol Kirim Chat Internal (Gradien Blue - Yellow)
                     Container(
                       width: double.infinity,
                       height: 44,
@@ -2437,6 +2535,43 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                         ),
                       ),
                     ),
+
+                    // Tombol WhatsApp Langsung (Jika Penjual Mengisi Nomor WA)
+                    if (waNumber.isNotEmpty) ...[
+                      const SizedBox(height: 9),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 42,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF059669),
+                            backgroundColor: const Color(0xFFECFDF5),
+                            side: const BorderSide(color: Color(0xFFA7F3D0), width: 1.2),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: const Icon(Icons.phone_android_rounded, size: 18, color: Color(0xFF10B981)),
+                          label: Text(
+                            'Hubungi WhatsApp: $waNumber',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: Color(0xFF047857),
+                            ),
+                          ),
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: waNumber));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Nomor WhatsApp $waNumber berhasil disalin ke papan klip!'),
+                                backgroundColor: const Color(0xFF10B981),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -2474,7 +2609,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
 
             const Divider(height: 1, thickness: 1, color: Color(0xFFCBD5E1)),
 
-            // 5. Rincian Produk
+            // 5. Rincian Produk (Kondisi, Kategori, Lokasi, WhatsApp)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
               child: Column(
@@ -2512,6 +2647,49 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                       Text(location, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A))),
                     ],
                   ),
+                  if (waNumber.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Nomor WhatsApp', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
+                        InkWell(
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: waNumber));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Nomor WhatsApp $waNumber disalin!'),
+                                backgroundColor: const Color(0xFF10B981),
+                              ),
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: const Color(0xFFA7F3D0)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.phone_android_rounded, size: 14, color: Color(0xFF059669)),
+                                const SizedBox(width: 4),
+                                Text(
+                                  waNumber,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: Color(0xFF059669),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
