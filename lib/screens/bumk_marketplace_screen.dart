@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -7,6 +7,31 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'chat_room_screen.dart';
+
+// Formatter otomatis untuk pemisah ribuan titik (contoh: 50000 -> 50.000)
+class ThousandSeparatorInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.text.isEmpty) {
+      return newValue.copyWith(text: '');
+    }
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      return newValue.copyWith(text: '');
+    }
+    final formatted = digits.replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (Match m) => '${m[1]}.',
+    );
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
 
 class BumkMarketplaceScreen extends StatefulWidget {
   final String currentUserId;
@@ -453,6 +478,37 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
             }
           }
 
+          // Gaya teks input dan label seragam, selaras, dan elegan
+          const inputTextStyle = TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: Color(0xFF0F172A),
+          );
+
+          InputDecoration uniformDecoration({
+            required String labelText,
+            String? hintText,
+            Widget? prefixIcon,
+            String? prefixText,
+          }) {
+            return InputDecoration(
+              labelText: labelText,
+              labelStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+              floatingLabelStyle: const TextStyle(fontSize: 13, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+              hintText: hintText,
+              hintStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF94A3B8)),
+              prefixIcon: prefixIcon,
+              prefixText: prefixText,
+              prefixStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+              filled: true,
+              fillColor: const Color(0xFFF8FAFC),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+            );
+          }
+
           return Padding(
             padding: EdgeInsets.only(
               left: 20,
@@ -647,19 +703,12 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   DropdownButtonFormField<String>(
                     initialValue: cat,
                     isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Kategori',
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
-                    ),
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(labelText: 'Kategori'),
                     items: _categories.where((c) => c != 'Semua').map((c) {
                       return DropdownMenuItem(
                         value: c,
-                        child: Text(c, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
+                        child: Text(c, overflow: TextOverflow.ellipsis, style: inputTextStyle),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -671,35 +720,26 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   // 2. Judul Barang / Jasa (Vertikal)
                   TextField(
                     controller: titleCtrl,
-                    style: const TextStyle(fontSize: 14),
-                    decoration: InputDecoration(
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(
                       labelText: 'Judul Barang / Jasa',
                       hintText: 'Misal: Buku Akuntansi Keuangan, Laptop ASUS...',
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 12),
 
-                  // 3. Harga (Rp) (Vertikal)
+                  // 3. Harga (Rp) (Format titik otomatis saat diketik)
                   TextField(
                     controller: priceCtrl,
                     keyboardType: TextInputType.number,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                    decoration: InputDecoration(
+                    inputFormatters: [
+                      ThousandSeparatorInputFormatter(),
+                    ],
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                    decoration: uniformDecoration(
                       labelText: 'Harga (Rp)',
-                      hintText: 'Misal: 50000',
+                      hintText: 'Misal: 50.000',
                       prefixText: 'Rp ',
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -708,17 +748,10 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   DropdownButtonFormField<String>(
                     initialValue: condition,
                     isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Kondisi',
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
-                    ),
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(labelText: 'Kondisi'),
                     items: _conditions.map((cond) {
-                      return DropdownMenuItem(value: cond, child: Text(cond, style: const TextStyle(fontSize: 13.5)));
+                      return DropdownMenuItem(value: cond, child: Text(cond, style: inputTextStyle));
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) setSheetState(() => condition = val);
@@ -730,20 +763,15 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   DropdownButtonFormField<String>(
                     initialValue: location,
                     isExpanded: true,
-                    decoration: InputDecoration(
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(
                       labelText: 'Lokasi COD / Serah Terima',
                       prefixIcon: const Icon(Icons.location_on_outlined, color: Color(0xFF64748B), size: 20),
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                     items: _campusLocations.map((loc) {
                       return DropdownMenuItem(
                         value: loc,
-                        child: Text(loc, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
+                        child: Text(loc, overflow: TextOverflow.ellipsis, style: inputTextStyle),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -756,17 +784,11 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   TextField(
                     controller: waCtrl,
                     keyboardType: TextInputType.phone,
-                    style: const TextStyle(fontSize: 14),
-                    decoration: InputDecoration(
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(
                       labelText: 'Nomor WhatsApp (Opsional)',
                       hintText: 'Contoh: 081234567890',
                       prefixIcon: const Icon(Icons.phone_android_rounded, color: Color(0xFF10B981), size: 20),
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -775,16 +797,10 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   TextField(
                     controller: descCtrl,
                     maxLines: 3,
-                    style: const TextStyle(fontSize: 13.5),
-                    decoration: InputDecoration(
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(
                       labelText: 'Deskripsi & Detail Barang',
                       hintText: 'Jelaskan kondisi fisik, minus, kelengkapan, dll...',
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -830,10 +846,10 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                           ? null
                           : () async {
                               final title = titleCtrl.text.trim();
-                              final priceStr = priceCtrl.text.trim();
+                              final priceRaw = priceCtrl.text.replaceAll('.', '').trim();
                               final description = descCtrl.text.trim();
 
-                              if (title.isEmpty || priceStr.isEmpty) {
+                              if (title.isEmpty || priceRaw.isEmpty) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(content: Text('Judul dan harga wajib diisi!')),
                                 );
@@ -895,7 +911,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                               final newProduct = {
                                 'id': DateTime.now().millisecondsSinceEpoch.toString(),
                                 'title': title,
-                                'price': num.tryParse(priceStr) ?? 0,
+                                'price': num.tryParse(priceRaw) ?? 0,
                                 'category': cat,
                                 'seller_name': widget.currentUserName,
                                 'seller_npm': widget.currentUserId,
@@ -1495,8 +1511,14 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
   }
 
   void _showEditSheet() {
+    final rawPrice = (_currentItem['price'] ?? 0);
+    final formattedPrice = rawPrice.toString().replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (Match m) => '${m[1]}.',
+    );
+
     final titleCtrl = TextEditingController(text: _currentItem['title'] ?? '');
-    final priceCtrl = TextEditingController(text: (_currentItem['price'] ?? 0).toString());
+    final priceCtrl = TextEditingController(text: formattedPrice);
     final descCtrl = TextEditingController(text: _currentItem['description'] ?? '');
     final waCtrl = TextEditingController(text: (_currentItem['wa_number'] ?? '').toString());
 
@@ -1565,6 +1587,36 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
             } catch (e) {
               debugPrint('Error pick photo: $e');
             }
+          }
+
+          const inputTextStyle = TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: Color(0xFF0F172A),
+          );
+
+          InputDecoration uniformDecoration({
+            required String labelText,
+            String? hintText,
+            Widget? prefixIcon,
+            String? prefixText,
+          }) {
+            return InputDecoration(
+              labelText: labelText,
+              labelStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+              floatingLabelStyle: const TextStyle(fontSize: 13, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+              hintText: hintText,
+              hintStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF94A3B8)),
+              prefixIcon: prefixIcon,
+              prefixText: prefixText,
+              prefixStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+              filled: true,
+              fillColor: const Color(0xFFF8FAFC),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+            );
           }
 
           return Padding(
@@ -1817,19 +1869,12 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   DropdownButtonFormField<String>(
                     initialValue: cat,
                     isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Kategori',
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
-                    ),
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(labelText: 'Kategori'),
                     items: widget.categories.where((c) => c != 'Semua').map((c) {
                       return DropdownMenuItem(
                         value: c,
-                        child: Text(c, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
+                        child: Text(c, overflow: TextOverflow.ellipsis, style: inputTextStyle),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -1841,35 +1886,26 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   // 2. Judul Barang / Jasa (Vertikal)
                   TextField(
                     controller: titleCtrl,
-                    style: const TextStyle(fontSize: 14),
-                    decoration: InputDecoration(
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(
                       labelText: 'Judul Barang / Jasa',
                       hintText: 'Misal: Buku Akuntansi Keuangan, Laptop ASUS...',
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 12),
 
-                  // 3. Harga (Rp) (Vertikal)
+                  // 3. Harga (Rp) (Format titik otomatis saat diketik)
                   TextField(
                     controller: priceCtrl,
                     keyboardType: TextInputType.number,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                    decoration: InputDecoration(
+                    inputFormatters: [
+                      ThousandSeparatorInputFormatter(),
+                    ],
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                    decoration: uniformDecoration(
                       labelText: 'Harga (Rp)',
-                      hintText: 'Misal: 50000',
+                      hintText: 'Misal: 50.000',
                       prefixText: 'Rp ',
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1878,17 +1914,10 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   DropdownButtonFormField<String>(
                     initialValue: condition,
                     isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Kondisi',
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
-                    ),
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(labelText: 'Kondisi'),
                     items: widget.conditions.map((cond) {
-                      return DropdownMenuItem(value: cond, child: Text(cond, style: const TextStyle(fontSize: 13.5)));
+                      return DropdownMenuItem(value: cond, child: Text(cond, style: inputTextStyle));
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) setSheetState(() => condition = val);
@@ -1900,20 +1929,15 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   DropdownButtonFormField<String>(
                     initialValue: location,
                     isExpanded: true,
-                    decoration: InputDecoration(
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(
                       labelText: 'Lokasi COD / Serah Terima',
                       prefixIcon: const Icon(Icons.location_on_outlined, color: Color(0xFF64748B), size: 20),
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                     items: widget.campusLocations.map((loc) {
                       return DropdownMenuItem(
                         value: loc,
-                        child: Text(loc, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
+                        child: Text(loc, overflow: TextOverflow.ellipsis, style: inputTextStyle),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -1926,17 +1950,11 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   TextField(
                     controller: waCtrl,
                     keyboardType: TextInputType.phone,
-                    style: const TextStyle(fontSize: 14),
-                    decoration: InputDecoration(
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(
                       labelText: 'Nomor WhatsApp (Opsional)',
                       hintText: 'Contoh: 081234567890',
                       prefixIcon: const Icon(Icons.phone_android_rounded, color: Color(0xFF10B981), size: 20),
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1945,16 +1963,10 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   TextField(
                     controller: descCtrl,
                     maxLines: 3,
-                    style: const TextStyle(fontSize: 13.5),
-                    decoration: InputDecoration(
+                    style: inputTextStyle,
+                    decoration: uniformDecoration(
                       labelText: 'Deskripsi & Detail Barang',
                       hintText: 'Jelaskan kondisi fisik, minus, kelengkapan, dll...',
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -2000,10 +2012,10 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                           ? null
                           : () async {
                               final title = titleCtrl.text.trim();
-                              final priceStr = priceCtrl.text.trim();
+                              final priceRaw = priceCtrl.text.replaceAll('.', '').trim();
                               final description = descCtrl.text.trim();
 
-                              if (title.isEmpty || priceStr.isEmpty) {
+                              if (title.isEmpty || priceRaw.isEmpty) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(content: Text('Judul dan harga wajib diisi!')),
                                 );
@@ -2063,7 +2075,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
 
                               final updatedProduct = Map<String, dynamic>.from(_currentItem);
                               updatedProduct['title'] = title;
-                              updatedProduct['price'] = num.tryParse(priceStr) ?? 0;
+                              updatedProduct['price'] = num.tryParse(priceRaw) ?? 0;
                               updatedProduct['category'] = cat;
                               updatedProduct['condition'] = condition;
                               updatedProduct['location'] = location;
@@ -2426,7 +2438,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
 
             const SizedBox(height: 16),
 
-            // 3. Card "Kirim pesan ke penjual" (Gradien Blue-Yellow Elegan + Opsi WhatsApp)
+            // 3. Card "Kirim pesan ke penjual" (Gradien Blue-Yellow Elegan Tanpa Tombol WA Ekstra)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
@@ -2539,43 +2551,6 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                         ),
                       ),
                     ),
-
-                    // Tombol WhatsApp Langsung (Jika Penjual Mengisi Nomor WA)
-                    if (waNumber.isNotEmpty) ...[
-                      const SizedBox(height: 9),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 42,
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF059669),
-                            backgroundColor: const Color(0xFFECFDF5),
-                            side: const BorderSide(color: Color(0xFFA7F3D0), width: 1.2),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          icon: const Icon(Icons.phone_android_rounded, size: 18, color: Color(0xFF10B981)),
-                          label: Text(
-                            'Hubungi WhatsApp: $waNumber',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              color: Color(0xFF047857),
-                            ),
-                          ),
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: waNumber));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Nomor WhatsApp $waNumber berhasil disalin ke papan klip!'),
-                                backgroundColor: const Color(0xFF10B981),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -2613,7 +2588,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
 
             const Divider(height: 1, thickness: 1, color: Color(0xFFCBD5E1)),
 
-            // 5. Rincian Produk (Kondisi, Kategori, Lokasi, WhatsApp)
+            // 5. Rincian Produk (Kondisi, Kategori, Lokasi, Nomor WhatsApp Polos Hitam Elegan)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
               child: Column(
@@ -2663,31 +2638,16 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text('Nomor WhatsApp $waNumber disalin!'),
-                                backgroundColor: const Color(0xFF10B981),
+                                duration: const Duration(seconds: 1),
                               ),
                             );
                           },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFECFDF5),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: const Color(0xFFA7F3D0)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.phone_android_rounded, size: 14, color: Color(0xFF059669)),
-                                const SizedBox(width: 4),
-                                Text(
-                                  waNumber,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: Color(0xFF059669),
-                                  ),
-                                ),
-                              ],
+                          child: Text(
+                            waNumber,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: Color(0xFF0F172A),
                             ),
                           ),
                         ),
