@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -2619,6 +2619,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                 InkWell(
                   onTap: () async {
                     final text = _ctrl.text.trim();
+                    final replyTarget = _replyingToAuthor;
                     if (text.isEmpty) return;
                     _ctrl.clear();
                     setState(() {
@@ -2647,6 +2648,128 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                           .from('feed_posts')
                           .update({'comments_count': currentCount + 1})
                           .eq('id', postIdNum);
+                      // --- LOGIKA NOTIFIKASI ALA FACEBOOK (SESUAI SKEMA DATABASE STIELM) ---
+                      try {
+                        String targetOwnerId = widget.postAuthorId.trim();
+                        String targetOwnerName = widget.postAuthorName.trim();
+
+                        if (targetOwnerId.isEmpty) {
+                          final p = await client
+                              .from('feed_posts')
+                              .select('author_id, author_name')
+                              .eq('id', postIdNum)
+                              .maybeSingle();
+                          if (p != null) {
+                            targetOwnerId = (p['author_id'] ?? '').toString().trim();
+                            targetOwnerName = (p['author_name'] ?? '').toString().trim();
+                          }
+                        }
+
+                        final List<Map<String, dynamic>> notifs = [];
+                        final Set<String> sentRecipients = {};
+
+                        // 1. Notifikasi ke pemilik postingan (jika orang lain yang berkomentar)
+                        if (targetOwnerId.isNotEmpty && targetOwnerId != widget.currentUserId) {
+                          final bool isOwnerTagged = text.contains('@') &&
+                              ((targetOwnerName.isNotEmpty && text.toLowerCase().contains('@${targetOwnerName.toLowerCase()}')) ||
+                               (replyTarget != null && replyTarget.toLowerCase() == targetOwnerName.toLowerCase()));
+
+                          notifs.add({
+                            'recipient_id': targetOwnerId,
+                            'sender_id': widget.currentUserId,
+                            'sender_name': widget.currentUserName,
+                            'type': isOwnerTagged ? 'mention' : 'comment',
+                            'post_id': widget.postId.toString(),
+                            'comment': text,
+                            'is_read': false,
+                            'created_at': DateTime.now().toIso8601String(),
+                          });
+                          sentRecipients.add(targetOwnerId);
+                        }
+
+                        // 2. Deteksi mention @Nama atau reply ke orang lain
+                        if (text.contains('@') || (replyTarget != null && replyTarget.isNotEmpty)) {
+                          // Prioritas A: Cek riwayat komentar postingan ini
+                          final commentsRes = await client
+                              .from('feed_comments')
+                              .select('author_id, author_name')
+                              .eq('post_id', postIdNum)
+                              .limit(50);
+
+                          for (final c in (commentsRes as List)) {
+                            final cId = (c['author_id'] ?? '').toString().trim();
+                            final cName = (c['author_name'] ?? '').toString().trim();
+
+                            if (cId.isNotEmpty &&
+                                cId != widget.currentUserId &&
+                                !sentRecipients.contains(cId)) {
+                              bool isMentioned = false;
+                              if (replyTarget != null && replyTarget.toLowerCase() == cName.toLowerCase()) {
+                                isMentioned = true;
+                              } else if (cName.isNotEmpty && text.toLowerCase().contains('@${cName.toLowerCase()}')) {
+                                isMentioned = true;
+                              }
+
+                              if (isMentioned) {
+                                notifs.add({
+                                  'recipient_id': cId,
+                                  'sender_id': widget.currentUserId,
+                                  'sender_name': widget.currentUserName,
+                                  'type': 'mention',
+                                  'post_id': widget.postId.toString(),
+                                  'comment': text,
+                                  'is_read': false,
+                                  'created_at': DateTime.now().toIso8601String(),
+                                });
+                                sentRecipients.add(cId);
+                              }
+                            }
+                          }
+
+                          // Prioritas B: Cek ke seluruh civitas kampus (chat_profiles)
+                          if (text.contains('@')) {
+                            try {
+                              final profilesRes = await client
+                                  .from('chat_profiles')
+                                  .select('npm, name')
+                                  .neq('npm', widget.currentUserId)
+                                  .limit(100);
+
+                              for (final prof in (profilesRes as List)) {
+                                final pId = (prof['npm'] ?? '').toString().trim();
+                                final pName = (prof['name'] ?? '').toString().trim();
+
+                                if (pId.isNotEmpty &&
+                                    pId != widget.currentUserId &&
+                                    !sentRecipients.contains(pId) &&
+                                    pName.isNotEmpty &&
+                                    text.toLowerCase().contains('@${pName.toLowerCase()}')) {
+                                  notifs.add({
+                                    'recipient_id': pId,
+                                    'sender_id': widget.currentUserId,
+                                    'sender_name': widget.currentUserName,
+                                    'type': 'mention',
+                                    'post_id': widget.postId.toString(),
+                                    'comment': text,
+                                    'is_read': false,
+                                    'created_at': DateTime.now().toIso8601String(),
+                                  });
+                                  sentRecipients.add(pId);
+                                }
+                              }
+                            } catch (_) {}
+                          }
+                        }
+
+                        if (notifs.isNotEmpty) {
+                          debugPrint('🚀 [NOTIFIKASI] Mengirim ${notifs.length} data: $notifs');
+                          await client.from('notifications').insert(notifs);
+                          debugPrint('🎉 [NOTIFIKASI BERHASIL DISIMPAN KE SUPABASE]');
+                        }
+                      } catch (err, stack) {
+                        debugPrint('❌ [NOTIFIKASI GAGAL]: $err');
+                        debugPrint('$stack');
+                      }
                     } catch (e) {
                       debugPrint('Error insert comment: $e');
                     }
