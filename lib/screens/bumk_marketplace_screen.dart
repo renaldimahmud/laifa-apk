@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -61,29 +61,33 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
     'Sekitar Kampus Suryalaya',
   ];
 
-  // Daftar kata kunci terlarang untuk filter keamanan BUMK
+  // Daftar kata kunci terlarang (Seksualitas, Narkoba/Obat Keras, Rokok/Vape/Miras)
   static const List<String> _prohibitedKeywords = [
-    // Narkoba & Obat Terlarang / Keras / Psikotropika
-    'narkoba', 'ganja', 'sabu', 'ekstasi', 'tembakau gorila', 'sinte', 'tramadol',
-    'trihex', 'trihexyphenidyl', 'alprazolam', 'dumolid', 'pil koplo', 'obat kuat', 
-    'viagra', 'perangsang', 'obat bius', 'miras', 'alkohol', 'ciu', 'arak', 'vodka',
-    'whiskey', 'aborsi', 'cytotec', 'gastrul', 'obat penenang', 'psikotropika',
-    // Alat Seksualitas & Dewasa / Pornografi
+    // 1. Narkoba, Obat Keras & Terlarang
+    'narkoba', 'narkotika', 'ganja', 'sabu', 'shabu', 'ekstasi', 'inex',
+    'tembakau gorila', 'sinte', 'tramadol', 'trihex', 'trihexyphenidyl',
+    'alprazolam', 'dumolid', 'pil koplo', 'obat bius', 'aborsi', 'cytotec',
+    'gastrul', 'obat penenang', 'psikotropika',
+
+    // 2. Rokok, Vape & Minuman Keras
+    'rokok', 'cerutu', 'tembakau', 'liquid vape', 'pod vape', 'vape',
+    'miras', 'alkohol', 'ciu', 'arak', 'vodka', 'whiskey', 'whisky', 'tuak',
+
+    // 3. Seksualitas, Konten Dewasa & Pornografi
     'sex toy', 'sextoy', 'dildo', 'vibrator', 'alat bantu seks', 'alat seksual',
-    'alat seks', 'kondom', 'obat perangsang', 'pembesar mr p', 'pembesar payudara',
-    'vcs', 'open bo', 'pornografi', 'bokep', 'lendir', 'sensual 18+',
-    // Senjata & Bahan Berbahaya
-    'senjata api', 'senpi', 'pistol', 'senapan', 'peluru', 'airsoft', 'airgun',
-    'bom', 'peledak', 'petasan', 'celurit tawuran', 'clurit tawuran', 'senjata tajam',
-    // Judi & Dokumen Ilegal
-    'judi', 'slot gacor', 'chip higgs', 'ijazah palsu', 'ktp palsu', 'rekening bodong',
+    'alat seks', 'kondom', 'obat perangsang', 'perangsang', 'obat kuat',
+    'viagra', 'pembesar mr p', 'pembesar payudara', 'vcs', 'open bo',
+    'pornografi', 'bokep', 'lendir', 'sensual 18+',
   ];
 
+  // Fungsi validasi kata terlarang berbasis token spasi (bebas false positive)
   static String? checkProhibitedContent(String text) {
-    final lower = text.toLowerCase();
+    if (text.trim().isEmpty) return null;
+    final lower = ' ${text.toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9]'), ' ').replaceAll(RegExp(r'\s+'), ' ')} ';
     for (final word in _prohibitedKeywords) {
-      final regex = RegExp('\\b\\b', caseSensitive: false);
-      if (regex.hasMatch(lower)) {
+      final cleanWord = word.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (cleanWord.isEmpty) continue;
+      if (lower.contains(' $cleanWord ')) {
         return word;
       }
     }
@@ -836,7 +840,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                 return;
                               }
 
-                              // Filter Validasi Konten Terlarang (Obat Terlarang, Seksualitas, Senjata, dll)
+                              // Filter Validasi Konten Terlarang (Obat Terlarang, Seksualitas, Rokok/Vape/Miras)
                               final badWordInTitle = checkProhibitedContent(title);
                               final badWordInDesc = checkProhibitedContent(description);
                               final badWord = badWordInTitle ?? badWordInDesc;
@@ -854,7 +858,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                       ],
                                     ),
                                     content: Text(
-                                      'Iklan tidak dapat ditayangkan karena mengandung kata/kategori terlarang: "$badWord".\n\nBUMK STIELM melarang keras penjualan obat-obatan terlarang/keras, alat seksualitas/konten dewasa, senjata, dan barang terlarang lainnya.',
+                                      'Iklan tidak dapat ditayangkan karena mengandung kata/kategori terlarang: "$badWord".\n\nBUMK STIELM melarang keras penjualan obat-obatan terlarang/keras, rokok/vape/miras, dan alat seksualitas/konten dewasa.',
                                       style: const TextStyle(fontSize: 13.5, height: 1.45),
                                     ),
                                     actions: [
@@ -2024,7 +2028,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                       ],
                                     ),
                                     content: Text(
-                                      'Iklan tidak dapat disimpan karena mengandung kata/kategori terlarang: "$badWord".\n\nBUMK STIELM melarang keras penjualan obat-obatan terlarang/keras, alat seksualitas/konten dewasa, senjata, dan barang terlarang lainnya.',
+                                      'Iklan tidak dapat disimpan karena mengandung kata/kategori terlarang: "$badWord".\n\nBUMK STIELM melarang keras penjualan obat-obatan terlarang/keras, rokok/vape/miras, dan alat seksualitas/konten dewasa.',
                                       style: const TextStyle(fontSize: 13.5, height: 1.45),
                                     ),
                                     actions: [
