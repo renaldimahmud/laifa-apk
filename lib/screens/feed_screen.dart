@@ -48,7 +48,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
   double _uploadProgress = 0.0;
   final ImagePicker _picker = ImagePicker();
 
-  Stream<List<Map<String, dynamic>>>? _feedStream;
+  bool _isLoadingPosts = false;
   List<Map<String, dynamic>> _cachedFeedDocs = []; // Cache lokal agar tidak flicker/reload saat koneksi berkedip
 
   // Controller terpisah agar posisi scroll Beranda dan Shared tidak berbenturan
@@ -81,7 +81,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
     if (widget.initialGroup != null && widget.initialGroup!.isNotEmpty) {
       _selectedGroup = widget.initialGroup!;
     }
-    _updateFeedStream();
+    _fetchPosts();
     _initChatResources();
   }
 
@@ -108,13 +108,27 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
     });
   }
 
-  void _updateFeedStream() {
-    _feedStream = Supabase.instance.client
-        .from('feed_posts')
-        .stream(primaryKey: ['id'])
-        .order('created_at', ascending: false)
-        .limit(60)
-        .asBroadcastStream();
+  Future<void> _fetchPosts({bool isRefresh = false}) async {
+    if (_isLoadingPosts) return;
+    if (_cachedFeedDocs.isEmpty || isRefresh) {
+      setState(() => _isLoadingPosts = true);
+    }
+    try {
+      final res = await Supabase.instance.client
+          .from('feed_posts')
+          .select()
+          .order('created_at', ascending: false)
+          .limit(50);
+      if (mounted) {
+        setState(() {
+          _cachedFeedDocs = List<Map<String, dynamic>>.from(res);
+          _isLoadingPosts = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetch feed: $e');
+      if (mounted) setState(() => _isLoadingPosts = false);
+    }
   }
 
   static String extractFirstName(String fullName) {
@@ -491,6 +505,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
                                 'user_reactions': <String, dynamic>{},
                                 'comments_count': 0,
                               });
+                              _fetchPosts(isRefresh: true);
                             } catch (e) {
                               if (mounted) {
                                 messenger.showSnackBar(SnackBar(content: Text('Gagal kirim: $e')));
@@ -520,15 +535,38 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
   Future<void> _toggleLike(String postId, List<dynamic> likedBy) async {
     final client = Supabase.instance.client;
     final updatedLikedBy = List<dynamic>.from(likedBy);
+    final isLiked = updatedLikedBy.contains(widget.currentUserId);
+    if (isLiked) {
+      updatedLikedBy.remove(widget.currentUserId);
+    } else {
+      updatedLikedBy.add(widget.currentUserId);
+    }
+
+    // Update tampilan instan 0 milidetik di memori
+    setState(() {
+      final idx = _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
+      if (idx != -1) {
+        final post = Map<String, dynamic>.from(_cachedFeedDocs[idx]);
+        final reactions = Map<String, dynamic>.from(post['user_reactions'] ?? {});
+        if (isLiked) {
+          reactions.remove(widget.currentUserId);
+        } else {
+          reactions[widget.currentUserId] = '❤️️';
+        }
+        post['liked_by'] = updatedLikedBy;
+        post['likes_count'] = updatedLikedBy.length;
+        post['user_reactions'] = reactions;
+        _cachedFeedDocs[idx] = post;
+      }
+    });
+
     try {
       final res = await client.from('feed_posts').select('user_reactions').eq('id', int.tryParse(postId) ?? postId).maybeSingle();
       final userReactions = Map<String, dynamic>.from(res?['user_reactions'] ?? {});
-      if (updatedLikedBy.contains(widget.currentUserId)) {
-        updatedLikedBy.remove(widget.currentUserId);
+      if (isLiked) {
         userReactions.remove(widget.currentUserId);
       } else {
-        updatedLikedBy.add(widget.currentUserId);
-        userReactions[widget.currentUserId] = '❤️';
+        userReactions[widget.currentUserId] = '❤️️';
       }
       await client.from('feed_posts').update({
         'likes_count': updatedLikedBy.length,
@@ -539,7 +577,6 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
       debugPrint('Error like: $e');
     }
   }
-
   Future<void> _applyPostReaction(String postId, String emoji) async {
     final client = Supabase.instance.client;
     try {
@@ -605,6 +642,7 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () async {
               Navigator.pop(ctx);
+              setState(() { _cachedFeedDocs.removeWhere((p) => (p['id'] ?? '').toString() == postId); });
               await Supabase.instance.client.from('feed_posts').delete().eq('id', int.tryParse(postId) ?? postId);
             },
             child: const Text('Hapus', style: TextStyle(color: Colors.white)),
@@ -801,108 +839,111 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
   }
 
   Widget _buildBerandaBody({bool onlySharedLinks = false}) {
-    return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: _feedStream ?? const Stream.empty(),
-      builder: (context, snapshot) {
-        if (snapshot.hasData) {
-          _cachedFeedDocs = snapshot.data!;
+    if (_isLoadingPosts && _cachedFeedDocs.isEmpty) {
+      return const Center(child: CircularProgressIndicator(color: Color(0xFF1769FF)));
+    }
+
+    final rawDocs = _cachedFeedDocs;
+    final filteredDocs = rawDocs.where((data) {
+      final content = (data['content'] ?? '').toString();
+      final postGroup = (data['group'] ?? 'Umum').toString();
+      final postCat = (data['category'] ?? 'Umum').toString();
+
+      if (onlySharedLinks) {
+        final yt = extractYoutubeId(content);
+        final tt = extractTiktokUrl(content);
+        final hasLink = content.contains('http://') || content.contains('https://') || content.contains('www.');
+        if (yt == null && tt == null && !hasLink) return false;
+      }
+
+      if (_searchPostQuery.isNotEmpty) {
+        final auth = (data['author_name'] ?? '').toString().toLowerCase();
+        if (!content.toLowerCase().contains(_searchPostQuery) && !auth.contains(_searchPostQuery)) {
+          return false;
         }
+      }
 
-        // Tampilkan cache lokal saat stream reconnecting agar tidak berkedip putih
-        if (snapshot.connectionState == ConnectionState.waiting && _cachedFeedDocs.isEmpty) {
-          return const Center(child: CircularProgressIndicator(color: Color(0xFF1769FF)));
+      if (!onlySharedLinks) {
+        String norm(String g) {
+          final l = g.toLowerCase();
+          if (l.contains('s1')) return 's1';
+          if (l.contains('d3') || l.contains('kp')) return 'd3';
+          if (l.contains('s2')) return 's2';
+          return 'umum';
         }
+        if (_selectedGroup != 'Umum' && norm(postGroup) != norm(_selectedGroup)) {
+          return false;
+        }
+        if (_selectedCategory != 'Semua' && postCat.toLowerCase() != _selectedCategory.toLowerCase()) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
 
-        final rawDocs = _cachedFeedDocs;
-        final filteredDocs = rawDocs.where((data) {
-          final content = (data['content'] ?? '').toString();
-          final postGroup = (data['group'] ?? 'Umum').toString();
-          final postCat = (data['category'] ?? 'Umum').toString();
-
-          if (onlySharedLinks) {
-            final yt = extractYoutubeId(content);
-            final tt = extractTiktokUrl(content);
-            final hasLink = content.contains('http://') || content.contains('https://') || content.contains('www.');
-            if (yt == null && tt == null && !hasLink) return false;
-          }
-
-          if (_searchPostQuery.isNotEmpty) {
-            final auth = (data['author_name'] ?? '').toString().toLowerCase();
-            if (!content.toLowerCase().contains(_searchPostQuery) && !auth.contains(_searchPostQuery)) {
-              return false;
-            }
-          }
-
-          if (!onlySharedLinks) {
-            String norm(String g) {
-              final l = g.toLowerCase();
-              if (l.contains('s1')) return 's1';
-              if (l.contains('d3') || l.contains('kp')) return 'd3';
-              if (l.contains('s2')) return 's2';
-              return 'umum';
-            }
-            if (_selectedGroup != 'Umum' && norm(postGroup) != norm(_selectedGroup)) {
-              return false;
-            }
-            if (_selectedCategory != 'Semua' && postCat.toLowerCase() != _selectedCategory.toLowerCase()) {
-              return false;
-            }
-          }
-          return true;
-        }).toList();
-
-        if (filteredDocs.isEmpty) {
-          return ListView(
-            children: [
-              const SizedBox(height: 60),
-              Center(
-                child: Column(
-                  children: [
-                    Icon(onlySharedLinks ? Icons.link_off_rounded : Icons.forum_outlined, size: 54, color: Colors.grey.shade400),
-                    const SizedBox(height: 10),
-                    Text(
-                      onlySharedLinks ? 'Belum ada postingan yang membagikan tautan/video' : 'Belum ada postingan di kategori ini',
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey),
-                    ),
-                  ],
+    Widget body;
+    if (filteredDocs.isEmpty) {
+      body = ListView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        children: [
+          const SizedBox(height: 60),
+          Center(
+            child: Column(
+              children: [
+                Icon(onlySharedLinks ? Icons.link_off_rounded : Icons.forum_outlined, size: 54, color: Colors.grey.shade400),
+                const SizedBox(height: 10),
+                Text(
+                  onlySharedLinks ? 'Belum ada postingan yang membagikan tautan/video' : 'Belum ada postingan di kategori ini',
+                  style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey),
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+        ],
+      );
+    } else {
+      body = ListView.builder(
+        key: PageStorageKey<String>(onlySharedLinks ? 'feed_shared_list' : 'feed_beranda_list'),
+        controller: onlySharedLinks ? _sharedScrollController : _berandaScrollController,
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        // ignore: deprecated_member_use
+        cacheExtent: 2500,
+        addAutomaticKeepAlives: true,
+        addRepaintBoundaries: true,
+        padding: const EdgeInsets.only(top: 4, bottom: 90),
+        itemCount: filteredDocs.length,
+        itemBuilder: (context, index) {
+          final data = filteredDocs[index];
+          final postId = (data['id'] ?? index).toString();
+          return FeedPostCard(
+            key: ValueKey<String>('post_$postId'),
+            postId: postId,
+            data: data,
+            currentUserId: widget.currentUserId,
+            currentUserRole: widget.currentUserRole,
+            currentUserName: widget.currentUserName,
+            formatTimeAgo: _formatTimeAgo,
+            resolveRole: _resolveRole,
+            onToggleLike: _toggleLike,
+            onApplyReaction: _applyPostReaction,
+            onDeletePost: _confirmDeletePost,
+            onEditPost: _showEditPostDialog,
+            onOpenComments: (pId, pAuthId, pAuthName) => _openCommentsModal(pId, pAuthId, pAuthName),
+            onOpenFullscreenImage: _openFullscreenImage,
+            onOpenYoutube: (pId, vId) => _openDedicatedVideoPage(data, pId, vId),
+            onOpenTiktok: (pId, tUrl) => _openTiktokPage(data, pId, tUrl),
           );
-        }
+        },
+      );
+    }
 
-        return ListView.builder(
-          key: PageStorageKey<String>(onlySharedLinks ? 'feed_shared_list' : 'feed_beranda_list'),
-          controller: onlySharedLinks ? _sharedScrollController : _berandaScrollController,
-          padding: const EdgeInsets.only(top: 4, bottom: 90),
-          itemCount: filteredDocs.length,
-          itemBuilder: (context, index) {
-            final data = filteredDocs[index];
-            final postId = (data['id'] ?? index).toString();
-            return FeedPostCard(
-              key: ValueKey<String>(postId),
-              postId: postId,
-              data: data,
-              currentUserId: widget.currentUserId,
-              currentUserRole: widget.currentUserRole,
-              currentUserName: widget.currentUserName,
-              formatTimeAgo: _formatTimeAgo,
-              resolveRole: _resolveRole,
-              onToggleLike: _toggleLike,
-              onApplyReaction: _applyPostReaction,
-              onDeletePost: _confirmDeletePost,
-              onEditPost: _showEditPostDialog,
-              onOpenComments: (pId, pAuthId, pAuthName) => _openCommentsModal(pId, pAuthId, pAuthName),
-              onOpenFullscreenImage: _openFullscreenImage,
-              onOpenYoutube: (pId, vId) => _openDedicatedVideoPage(data, pId, vId),
-              onOpenTiktok: (pId, tUrl) => _openTiktokPage(data, pId, tUrl),
-            );
-          },
-        );
-      },
+    return RefreshIndicator(
+      onRefresh: () => _fetchPosts(isRefresh: true),
+      color: const Color(0xFF1769FF),
+      backgroundColor: Colors.white,
+      child: body,
     );
   }
-
   Widget _buildGrupTabView() {
     final groupsInfo = [
       {
@@ -1819,6 +1860,7 @@ class SmartTiktokTitleDisplay extends StatefulWidget {
 }
 
 class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
+  static final Map<String, String> _tiktokTitleCache = {};
   String? _title;
 
   @override
@@ -1836,11 +1878,19 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
   }
 
   void _fetch() async {
+    if (_tiktokTitleCache.containsKey(widget.tiktokUrl)) {
+      if (mounted) setState(() => _title = _tiktokTitleCache[widget.tiktokUrl]);
+      return;
+    }
     try {
       final res = await http.get(Uri.parse('https://www.tiktok.com/oembed?url=${Uri.encodeComponent(widget.tiktokUrl)}'));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
-        if (mounted) setState(() => _title = data['title'] as String?);
+        final t = data['title'] as String?;
+        if (t != null && t.isNotEmpty) {
+          _tiktokTitleCache[widget.tiktokUrl] = t;
+          if (mounted) setState(() => _title = t);
+        }
       }
     } catch (_) {}
   }
