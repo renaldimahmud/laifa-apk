@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -223,9 +223,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                     backgroundColor: Colors.white,
                                     child: ClipOval(
                                       child: Image.asset(
-                                        'assets/images/depan.png',
-                                        height: 52,
-                                        width: 52,
+                                        'assets/images/Ikon APK/latifah36.png',
+                                        height: 56,
+                                        width: 56,
                                         fit: BoxFit.contain,
                                         errorBuilder: (_, __, ___) => const Icon(
                                           Icons.school_rounded,

@@ -108,9 +108,9 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                   ScaleTransition(
                     scale: _heartbeatAnimation,
                     child: Image.asset(
-                      'assets/images/depan.png',
-                      width: 155,
-                      height: 155,
+                      'assets/images/Ikon APK/latifah36.png',
+                      width: 220,
+                      height: 220,
                       fit: BoxFit.contain,
                       errorBuilder: (context, error, stackTrace) {
                         return const Icon(
