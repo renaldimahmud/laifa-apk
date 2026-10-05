@@ -51,7 +51,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
       final auth = Provider.of<AuthService>(context, listen: false);
       Future.wait([
         auth.checkSession().catchError((_) => false),
-        Future.delayed(const Duration(milliseconds: 700)), // Cukup untuk transisi fade halus
+        Future.delayed(const Duration(milliseconds: 3000)), // Cukup untuk transisi fade halus
       ]).then((_) {
         if (!mounted) return;
         Navigator.pushReplacement(
@@ -112,6 +112,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                       width: 220,
                       height: 220,
                       fit: BoxFit.contain,
+                      filterQuality: FilterQuality.high,
                       errorBuilder: (context, error, stackTrace) {
                         return const Icon(
                           Icons.school_rounded,

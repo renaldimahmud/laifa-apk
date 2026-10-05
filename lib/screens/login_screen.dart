@@ -204,29 +204,31 @@ class _LoginScreenState extends State<LoginScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // Logo dengan Glow Biru
-                              Center(
-                                child: Container(
-                                  padding: const EdgeInsets.all(4),
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: const Color(0xFF38BDF8).withValues(alpha: 0.75),
-                                        blurRadius: 28,
-                                        spreadRadius: 6,
-                                      ),
-                                    ],
-                                  ),
-                                  child: CircleAvatar(
-                                    radius: 36,
-                                    backgroundColor: Colors.white,
-                                    child: ClipOval(
-                                      child: Image.asset(
-                                        'assets/images/Ikon APK/latifah36.png',
-                                        height: 56,
-                                        width: 56,
-                                        fit: BoxFit.contain,
+                              // Logo dengan Glow Biru & Background Hitam Elegan
+                                Center(
+                                  child: Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black,
+                                      shape: BoxShape.circle,
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: const Color(0xFF0284C7).withOpacity(0.3),
+                                          blurRadius: 16,
+                                          spreadRadius: 2,
+                                        ),
+                                      ],
+                                    ),
+                                    child: CircleAvatar(
+                                      radius: 42,
+                                      backgroundColor: Colors.black,
+                                      child: ClipOval(
+                                        child: Image.asset(
+                                          'assets/images/Ikon APK/latifah36.png',
+                                          height: 72,
+                                          width: 72,
+                                          fit: BoxFit.contain,
+                                          filterQuality: FilterQuality.high,
                                         errorBuilder: (_, __, ___) => const Icon(
                                           Icons.school_rounded,
                                           size: 40,
