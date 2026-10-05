@@ -34,10 +34,21 @@ class FeedScreen extends StatefulWidget {
   final dynamic isGroupLocked;
 
   @override
-  State<FeedScreen> createState() => _FeedScreenState();
+  State<FeedScreen> createState() => FeedScreenState();
 }
 
-class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMixin {
+class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMixin {
+  int get currentNavIndex => _currentNavIndex;
+
+  bool resetToBerandaTab() {
+    if (_currentNavIndex != 0) {
+      setState(() {
+        _currentNavIndex = 0;
+      });
+      return true;
+    }
+    return false;
+  }
   @override
   bool get wantKeepAlive => true;
 
@@ -1187,8 +1198,18 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
   Widget build(BuildContext context) {
     super.build(context);
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9),
+    return PopScope(
+      canPop: _currentNavIndex == 0,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (didPop) return;
+        if (_currentNavIndex != 0) {
+          setState(() {
+            _currentNavIndex = 0;
+          });
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF1F5F9),
       body: Column(
         children: [
           if (_isPublishingPost)
@@ -1294,7 +1315,8 @@ class _FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMi
         shape: const CircleBorder(),
         child: const Icon(Icons.add, size: 28),
       ),
-    );
+    ),
+  );
   }
 
   Widget _buildBottomNavItem(int index, IconData icon, String label, {int badgeCount = 0}) {
@@ -1486,8 +1508,8 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
         ? rawImageUrls.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
         : (imageUrl != null && imageUrl.isNotEmpty ? [imageUrl] : []);
 
-    final ytId = _FeedScreenState.extractYoutubeId(content);
-    final tiktokUrl = _FeedScreenState.extractTiktokUrl(content);
+    final ytId = FeedScreenState.extractYoutubeId(content);
+    final tiktokUrl = FeedScreenState.extractTiktokUrl(content);
 
     final likes = int.tryParse(widget.data['likes_count']?.toString() ?? '0') ?? 0;
     final commentsCount = int.tryParse(widget.data['comments_count']?.toString() ?? '0') ?? 0;

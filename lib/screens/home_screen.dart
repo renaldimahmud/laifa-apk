@@ -1,4 +1,5 @@
-﻿import '../services/chat_service.dart';
+import 'package:flutter/services.dart';
+import '../services/chat_service.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'login_screen.dart';
 import 'my_notes_screen.dart';
@@ -35,6 +36,17 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static const MethodChannel _nativeChannel = MethodChannel('app.perpusstielm/native');
+  final GlobalKey<FeedScreenState> _feedScreenKey = GlobalKey<FeedScreenState>();
+  DateTime? _lastBackPressTime;
+
+  Future<void> _minimizeApp() async {
+    try {
+      await _nativeChannel.invokeMethod('minimizeApp');
+    } catch (_) {
+      SystemNavigator.pop();
+    }
+  }
   int _selectedMenuIndex = 0;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
@@ -359,7 +371,56 @@ class _HomeScreenState extends State<HomeScreen> {
     // Judul AppBar dinamis sesuai halaman aktif
     final String pageTitle = _selectedMenuIndex == 0 ? 'Beranda Linimasa' : 'Buku Kita';
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, dynamic result) async {
+        if (didPop) return;
+
+        // A. Jika sedang di menu selain Beranda (misal Buku Kita / Katalog), kembali ke Beranda Linimasa
+        if (_selectedMenuIndex != 0) {
+          setState(() {
+            _selectedMenuIndex = 0;
+          });
+          return;
+        }
+
+        // B. Jika sedang di tab selain Beranda di Linimasa (Chat / Shared / Grup / BUMK), kembali ke tab 0
+        if (_feedScreenKey.currentState != null && _feedScreenKey.currentState!.currentNavIndex != 0) {
+          _feedScreenKey.currentState!.resetToBerandaTab();
+          return;
+        }
+
+        // C. Jika sudah di Beranda Linimasa: Cek Double Back Press
+        final now = DateTime.now();
+        if (_lastBackPressTime == null || now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+          _lastBackPressTime = now;
+          ScaffoldMessenger.of(context).clearSnackBars();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Row(
+                children: [
+                  Icon(Icons.info_outline, color: Colors.white, size: 20),
+                  SizedBox(width: 10),
+                  Text(
+                    'Tekan sekali lagi untuk keluar',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                ],
+              ),
+              backgroundColor: const Color(0xFF1E293B),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 2),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              margin: const EdgeInsets.only(bottom: 24, left: 24, right: 24),
+            ),
+          );
+          return;
+        }
+
+        // D. Tekan kedua kali: minimize ke background (tetap hidup di RAM ala FB)
+        await _minimizeApp();
+      },
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         leading: Builder(
@@ -476,6 +537,7 @@ class _HomeScreenState extends State<HomeScreen> {
         index: _selectedMenuIndex == 0 ? 0 : 1,
         children: [
           FeedScreen(
+            key: _feedScreenKey,
             currentUserName: _getCleanNameWithoutDegree(authService.currentNama),
             currentUserId: authService.currentNpm ?? 'guest',
             currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
@@ -487,7 +549,8 @@ class _HomeScreenState extends State<HomeScreen> {
           _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
         ],
       ),
-    );
+    ),
+  );
   }
   String _extractCoreName(String? fullName) {
     if (fullName == null || fullName.trim().isEmpty) return 'Civitas';

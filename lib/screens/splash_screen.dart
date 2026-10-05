@@ -46,23 +46,24 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
       }
     });
 
-    // Navigasi Sesi Auth
-    Timer(const Duration(milliseconds: 2800), () {
-      if (!mounted) return;
+    // Navigasi Sesi Auth Cepat & Paralel ala FB (Tanpa Freeze Delay 2.8 Detik)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = Provider.of<AuthService>(context, listen: false);
-      auth.checkSession().then((_) {
+      Future.wait([
+        auth.checkSession().catchError((_) => false),
+        Future.delayed(const Duration(milliseconds: 700)), // Cukup untuk transisi fade halus
+      ]).then((_) {
         if (!mounted) return;
-        if (auth.isLoggedIn) {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (context) => const HomeScreen()),
-          );
-        } else {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (context) => const LoginScreen()),
-          );
-        }
+        Navigator.pushReplacement(
+          context,
+          PageRouteBuilder(
+            pageBuilder: (context, anim, secAnim) =>
+                auth.isLoggedIn ? const HomeScreen() : const LoginScreen(),
+            transitionsBuilder: (context, anim, secAnim, child) =>
+                FadeTransition(opacity: anim, child: child),
+            transitionDuration: const Duration(milliseconds: 250),
+          ),
+        );
       });
     });
   }
