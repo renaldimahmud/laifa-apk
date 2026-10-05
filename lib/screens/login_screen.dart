@@ -72,7 +72,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (result['success'] == true) {
       if (result['isAdmin'] == true) {
-        Navigator.pushReplacement(
+        Navigator.push(
           context,
           MaterialPageRoute(
             builder: (context) => AdminLoginScreen(npm: npm),
@@ -213,20 +213,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                       shape: BoxShape.circle,
                                       boxShadow: [
                                         BoxShadow(
-                                          color: const Color(0xFF0284C7).withOpacity(0.3),
+                                          color: const Color(0xFF0284C7).withValues(alpha: 0.3),
                                           blurRadius: 16,
                                           spreadRadius: 2,
                                         ),
                                       ],
                                     ),
                                     child: CircleAvatar(
-                                      radius: 42,
+                                      radius: 52,
                                       backgroundColor: Colors.black,
-                                      child: ClipOval(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(6),
                                         child: Image.asset(
                                           'assets/images/Ikon APK/latifah36.png',
-                                          height: 72,
-                                          width: 72,
+                                          height: 80,
+                                          width: 80,
                                           fit: BoxFit.contain,
                                           filterQuality: FilterQuality.high,
                                         errorBuilder: (_, __, ___) => const Icon(

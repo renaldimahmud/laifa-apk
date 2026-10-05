@@ -49,8 +49,18 @@ class AuthService extends ChangeNotifier {
   // ========== LOGIN WITH ROLE ==========
   Future<Map<String, dynamic>> loginWithRole(String npm, String password) async {
     final cleanNpm = npm.trim();
+    final cleanPass = password.trim();
+
     if (cleanNpm.toLowerCase() == 'admin') {
-      return {'success': true, 'isAdmin': true};
+      if (cleanPass == '0882000256222') {
+        return {'success': true, 'isAdmin': true};
+      } else {
+        return {
+          'success': false,
+          'isAdmin': false,
+          'message': 'Password admin salah!'
+        };
+      }
     }
 
     final success = await login(cleanNpm, password);
