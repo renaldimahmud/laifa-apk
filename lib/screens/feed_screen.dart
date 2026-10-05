@@ -1979,8 +1979,128 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
   final FocusNode _focus = FocusNode();
   String? _replyingToAuthor;
 
+  List<Map<String, dynamic>> _allCivitas = [];
+  List<Map<String, dynamic>> _mentionSuggestions = [];
+  bool _showMentionSuggestions = false;
+  int _mentionStartIndex = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(_handleMentionDetection);
+    _loadCivitasList();
+  }
+
+  Future<void> _loadCivitasList() async {
+    try {
+      final client = Supabase.instance.client;
+      final res = await client
+          .from('chat_profiles')
+          .select('npm, name, role')
+          .order('name', ascending: true)
+          .limit(250);
+      if (mounted) {
+        final list = List<Map<String, dynamic>>.from(res);
+        if (widget.postAuthorName.isNotEmpty &&
+            !list.any((u) => u['npm'] == widget.postAuthorId || u['name'] == widget.postAuthorName)) {
+          list.insert(0, {
+            'npm': widget.postAuthorId,
+            'name': widget.postAuthorName,
+            'role': 'Pemilik Post',
+          });
+        }
+        setState(() {
+          _allCivitas = list;
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _handleMentionDetection() {
+    final text = _ctrl.text;
+    final cursor = _ctrl.selection.baseOffset;
+    final textBeforeCursor = cursor >= 0 && cursor <= text.length
+        ? text.substring(0, cursor)
+        : text;
+
+    final atIndex = textBeforeCursor.lastIndexOf('@');
+    if (atIndex == -1) {
+      if (_showMentionSuggestions) {
+        setState(() {
+          _showMentionSuggestions = false;
+          _mentionSuggestions.clear();
+        });
+      }
+      return;
+    }
+
+    // Hanya aktif jika @ berada di awal kalimat atau diawali spasi
+    if (atIndex > 0 && !RegExp(r'\s').hasMatch(textBeforeCursor[atIndex - 1])) {
+      if (_showMentionSuggestions) {
+        setState(() {
+          _showMentionSuggestions = false;
+          _mentionSuggestions.clear();
+        });
+      }
+      return;
+    }
+
+    final query = textBeforeCursor.substring(atIndex + 1);
+    // Sembunyikan jika ada enter atau lebih dari 1 spasi (sudah selesai mention)
+    if (query.contains('\n') || query.split(' ').length > 2 || query.length > 25) {
+      if (_showMentionSuggestions) {
+        setState(() {
+          _showMentionSuggestions = false;
+          _mentionSuggestions.clear();
+        });
+      }
+      return;
+    }
+
+    final qClean = query.trim().toLowerCase();
+    final matches = _allCivitas.where((u) {
+      final name = (u['name'] ?? '').toString().toLowerCase();
+      final npm = (u['npm'] ?? '').toString().toLowerCase();
+      if (qClean.isEmpty) return true;
+      return name.contains(qClean) || npm.contains(qClean);
+    }).take(6).toList();
+
+    setState(() {
+      _mentionStartIndex = atIndex;
+      _mentionSuggestions = matches;
+      _showMentionSuggestions = matches.isNotEmpty;
+    });
+  }
+
+  void _selectMention(Map<String, dynamic> user) {
+    final name = (user['name'] ?? '').toString().trim();
+    if (name.isEmpty || _mentionStartIndex == -1) return;
+
+    final text = _ctrl.text;
+    final cursor = _ctrl.selection.baseOffset;
+    final end = (cursor >= _mentionStartIndex && cursor <= text.length) ? cursor : text.length;
+
+    final prefix = text.substring(0, _mentionStartIndex);
+    final suffix = text.substring(end);
+    final replacement = '@$name ';
+
+    final newText = '$prefix$replacement$suffix';
+    _ctrl.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: prefix.length + replacement.length),
+    );
+
+    setState(() {
+      _showMentionSuggestions = false;
+      _mentionSuggestions.clear();
+      _mentionStartIndex = -1;
+    });
+    _focus.requestFocus();
+  }
+
   @override
   void dispose() {
+    _ctrl.removeListener(_handleMentionDetection);
     _ctrl.dispose();
     _focus.dispose();
     super.dispose();
@@ -2538,6 +2658,82 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
               },
             ),
           ),
+          if (_showMentionSuggestions && _mentionSuggestions.isNotEmpty)
+            Container(
+              constraints: const BoxConstraints(maxHeight: 185),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(
+                  top: BorderSide(color: Color(0xFFE2E8F0)),
+                  bottom: BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                itemCount: _mentionSuggestions.length,
+                separatorBuilder: (_, __) => const Divider(height: 1, indent: 50),
+                itemBuilder: (context, idx) {
+                  final u = _mentionSuggestions[idx];
+                  final name = (u['name'] ?? 'Civitas').toString();
+                  final npm = (u['npm'] ?? '').toString();
+                  final role = (u['role'] ?? 'Mahasiswa').toString();
+                  final initial = name.isNotEmpty ? name[0].toUpperCase() : 'U';
+
+                  return InkWell(
+                    onTap: () => _selectMention(u),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 15,
+                            backgroundColor: const Color(0xFF0D47A1),
+                            child: Text(
+                              initial,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                ),
+                                if (npm.isNotEmpty)
+                                  Text(
+                                    '$npm • $role',
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const Icon(
+                            Icons.alternate_email_rounded,
+                            size: 15,
+                            color: Color(0xFF1769FF),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           if (_replyingToAuthor != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -2624,6 +2820,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                     _ctrl.clear();
                     setState(() {
                       _replyingToAuthor = null;
+                      _showMentionSuggestions = false;
+                      _mentionSuggestions.clear();
                     });
 
                     final client = Supabase.instance.client;

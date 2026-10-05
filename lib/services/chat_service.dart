@@ -161,32 +161,16 @@ class ChatService {
   }
 
   // Stream lonceng & drawer notifikasi
-  static Stream<List<Map<String, dynamic>>> getNotificationsStream(String myNpm) async* {
+  static Stream<List<Map<String, dynamic>>> getNotificationsStream(String myNpm) {
     final cleanNpm = myNpm.trim();
-    if (cleanNpm.isEmpty) return;
+    if (cleanNpm.isEmpty) return const Stream.empty();
 
-    try {
-      final res = await _client
-          .from('notifications')
-          .select()
-          .eq('recipient_id', cleanNpm)
-          .order('created_at', ascending: false)
-          .limit(50);
-      yield List<Map<String, dynamic>>.from(res);
-    } catch (_) {}
-
-    while (true) {
-      await Future.delayed(const Duration(seconds: 4));
-      try {
-        final res = await _client
-            .from('notifications')
-            .select()
-            .eq('recipient_id', cleanNpm)
-            .order('created_at', ascending: false)
-            .limit(50);
-        yield List<Map<String, dynamic>>.from(res);
-      } catch (_) {}
-    }
+    return _client
+        .from('notifications')
+        .stream(primaryKey: ['id'])
+        .eq('recipient_id', cleanNpm)
+        .order('created_at', ascending: false)
+        .limit(50);
   }
 
   static Future<void> sendTextMessage({
