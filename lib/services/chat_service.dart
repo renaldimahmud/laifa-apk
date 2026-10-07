@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -69,14 +69,19 @@ class ChatService {
     required String npm,
     required String name,
     String role = 'Mahasiswa',
+    String? avatarUrl,
   }) async {
     try {
-      await _client.from('chat_profiles').upsert({
+      final payload = <String, dynamic>{
         'npm': npm.trim(),
         'name': name.trim(),
         'role': role,
         'last_seen': DateTime.now().toUtc().toIso8601String(),
-      });
+      };
+      if (avatarUrl != null && avatarUrl.isNotEmpty) {
+        payload['avatar_url'] = avatarUrl.trim();
+      }
+      await _client.from('chat_profiles').upsert(payload);
     } catch (e) {
       debugPrint('Sync user profile error: $e');
     }

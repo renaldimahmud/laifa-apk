@@ -1,3 +1,5 @@
+﻿import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
 import '../services/chat_service.dart';
@@ -1210,6 +1212,58 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+    Future<void> _pickDrawerPhoto(BuildContext context, AuthService authService) async {
+    final picker = ImagePicker();
+    // Kompresi native: ukuran maksimal 512x512 dan kualitas 70% (~50-80 KB)
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 512,
+      maxHeight: 512,
+      imageQuality: 70,
+    );
+    if (picked == null) return;
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+            SizedBox(width: 12),
+            Text('Mengompresi & mengunggah foto profil...'),
+          ],
+        ),
+        duration: Duration(seconds: 4),
+      ),
+    );
+
+    final success = await authService.uploadProfilePhoto(File(picked.path));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Foto profil berhasil diperbarui!'),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(authService.errorMessage ?? 'Gagal mengunggah foto'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
   Widget _buildDrawer(BuildContext context) { return SafeArea(top: false, bottom: true, child: _buildRawDrawer(context)); } Widget _buildRawDrawer(BuildContext context) {
     final authService = Provider.of<AuthService>(context);
     final String currentNama = _getCleanNameWithoutDegree(authService.currentNama);
@@ -1276,23 +1330,60 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ],
                             ),
-                            child: CircleAvatar(
-                              radius: 28,
-                              backgroundColor: Colors.white,
-                              child: ClipOval(
-                                child: Image.asset(
-                                  'assets/images/depan.png',
-                                  height: 40,
-                                  width: 40,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => const Icon(
-                                    Icons.school_rounded,
-                                    size: 32,
-                                    color: Color(0xFF0D5322),
-                                  ),
+                            child: GestureDetector(
+                                onTap: () => _pickDrawerPhoto(context, authService),
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 28,
+                                      backgroundColor: Colors.white,
+                                      child: ClipOval(
+                                        child: (authService.currentPhotoUrl != null && authService.currentPhotoUrl!.isNotEmpty)
+                                            ? Image.network(
+                                                authService.currentPhotoUrl!,
+                                                height: 56,
+                                                width: 56,
+                                                fit: BoxFit.cover,
+                                                errorBuilder: (_, __, ___) => Image.asset(
+                                                  'assets/images/depan.png',
+                                                  height: 40,
+                                                  width: 40,
+                                                  fit: BoxFit.contain,
+                                                ),
+                                              )
+                                            : Image.asset(
+                                                'assets/images/depan.png',
+                                                height: 40,
+                                                width: 40,
+                                                fit: BoxFit.contain,
+                                                errorBuilder: (_, __, ___) => const Icon(
+                                                  Icons.school_rounded,
+                                                  size: 32,
+                                                  color: Color(0xFF0D5322),
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      bottom: -2,
+                                      right: -2,
+                                      child: Container(
+                                        padding: const EdgeInsets.all(4),
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFF0D47A1),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.camera_alt_rounded,
+                                          size: 13,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
                           ),
                           const Spacer(),
                           Container(

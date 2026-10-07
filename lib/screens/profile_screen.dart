@@ -1,3 +1,5 @@
+﻿import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
@@ -53,6 +55,58 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _pickAndUploadPhoto(BuildContext context, AuthService authService) async {
+    final picker = ImagePicker();
+    // Kompresi native: resolusi maksimal 512x512 dan kualitas 70% (~50-80 KB)
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 512,
+      maxHeight: 512,
+      imageQuality: 70,
+    );
+    if (picked == null) return;
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+            SizedBox(width: 12),
+            Text('Mengompresi & mengunggah foto profil...'),
+          ],
+        ),
+        duration: Duration(seconds: 4),
+      ),
+    );
+
+    final success = await authService.uploadProfilePhoto(File(picked.path));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Foto profil berhasil diperbarui!'),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(authService.errorMessage ?? 'Gagal mengunggah foto'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final authService = Provider.of<AuthService>(context);
@@ -85,17 +139,43 @@ class ProfileScreen extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  CircleAvatar(
-                    radius: 40,
-                    backgroundColor: Colors.white,
-                    child: CircleAvatar(
-                      radius: 37,
-                      backgroundColor: const Color(0xFF0D47A1),
-                      child: Text(
-                        nama.isNotEmpty ? nama[0].toUpperCase() : 'U',
-                        style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white),
+                  Stack(
+                    children: [
+                      CircleAvatar(
+                        radius: 44,
+                        backgroundColor: Colors.white,
+                        child: CircleAvatar(
+                          radius: 41,
+                          backgroundColor: const Color(0xFF0D47A1),
+                          backgroundImage: (authService.currentPhotoUrl != null && authService.currentPhotoUrl!.isNotEmpty)
+                              ? NetworkImage(authService.currentPhotoUrl!)
+                              : null,
+                          child: (authService.currentPhotoUrl == null || authService.currentPhotoUrl!.isEmpty)
+                              ? Text(
+                                  nama.isNotEmpty ? nama[0].toUpperCase() : 'U',
+                                  style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white),
+                                )
+                              : null,
+                        ),
                       ),
-                    ),
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: Material(
+                          color: const Color(0xFF0D47A1),
+                          shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 2)),
+                          elevation: 3,
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () => _pickAndUploadPhoto(context, authService),
+                            child: const Padding(
+                              padding: EdgeInsets.all(7),
+                              child: Icon(Icons.camera_alt_rounded, size: 16, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 14),
                   Text(

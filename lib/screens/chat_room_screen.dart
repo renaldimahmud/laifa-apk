@@ -13,6 +13,7 @@ class ChatRoomScreen extends StatefulWidget {
   final String myName;
   final String targetNpm;
   final String targetName;
+  final String? targetAvatar;
 
   const ChatRoomScreen({
     super.key,
@@ -20,6 +21,7 @@ class ChatRoomScreen extends StatefulWidget {
     required this.myName,
     required this.targetNpm,
     required this.targetName,
+    this.targetAvatar,
   });
 
   @override
@@ -221,7 +223,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       Clipboard.setData(ClipboardData(text: msg.content ?? ''));
                       Navigator.pop(ctx);
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Teks disalin'), duration: Duration(seconds: 1)),
+                        SnackBar(content: const Text('Teks disalin'), duration: const Duration(seconds: 1)),
                       );
                     },
                   ),
@@ -396,7 +398,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       await ChatService.clearRoomMessages(_roomId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Riwayat obrolan telah dibersihkan'), duration: const Duration(seconds: 2)),
+          const SnackBar(content: Text('Riwayat obrolan telah dibersihkan'), duration: Duration(seconds: 2)),
         );
       }
     }
@@ -424,7 +426,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               if (singleMsg.content != null) {
                 Clipboard.setData(ClipboardData(text: singleMsg.content!));
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Teks disalin'), duration: Duration(seconds: 1)),
+                  SnackBar(content: const Text('Teks disalin'), duration: const Duration(seconds: 1)),
                 );
               }
               setState(() => _selectedMessages.clear());

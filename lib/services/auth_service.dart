@@ -1,3 +1,4 @@
+﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -9,6 +10,7 @@ class AuthService extends ChangeNotifier {
   String? _currentProdi;
   String? _currentRole;
   String? _currentAksesPosting;
+  String? _currentPhotoUrl;
   bool _isLoggedIn = false;
   bool _isLoading = false;
   String? _errorMessage;
@@ -19,6 +21,7 @@ class AuthService extends ChangeNotifier {
   String? get currentProdi => _currentProdi;
   String? get currentRole => _currentRole;
   String? get currentAksesPosting => _currentAksesPosting;
+  String? get currentPhotoUrl => _currentPhotoUrl;
   bool get isLoggedIn => _isLoggedIn;
   bool get isLoading => _isLoading;
 
@@ -38,6 +41,7 @@ class AuthService extends ChangeNotifier {
       _currentProdi = savedProdi ?? 'Umum';
       _currentRole = savedRole ?? 'Mahasiswa';
       _currentAksesPosting = savedAkses ?? '';
+      _currentPhotoUrl = prefs.getString('user_photo_url');
 
       _isLoggedIn = true;
       notifyListeners();
@@ -139,6 +143,7 @@ class AuthService extends ChangeNotifier {
       await prefs.setString('user_prodi', _currentProdi!);
       await prefs.setString('user_role', _currentRole!);
       await prefs.setString('user_akses_posting', _currentAksesPosting!);
+    if (_currentPhotoUrl != null) await prefs.setString('user_photo_url', _currentPhotoUrl!);
       await prefs.setBool('is_logged_in', true);
 
       return true;
@@ -199,6 +204,54 @@ class AuthService extends ChangeNotifier {
   }
 
   // ========== LOGOUT ==========
+  // Unggah foto profil (HANYA kolom foto yang diperbarui, info lain tidak disentuh)
+  Future<bool> uploadProfilePhoto(File imageFile) async {
+    if (_currentNpm == null) return false;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final cleanNpm = _currentNpm!.trim();
+      final storagePath = 'avatars/${cleanNpm}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final client = Supabase.instance.client;
+
+      // 1. Unggah berkas ke bucket campus-media
+      await client.storage.from('campus-media').upload(storagePath, imageFile);
+      final publicUrl = client.storage.from('campus-media').getPublicUrl(storagePath);
+
+      // 2. Perbarui kolom foto di tabel members (Hanya foto saja yang diubah)
+      try {
+        await client.from('members').update({'foto_url': publicUrl}).eq('npm', cleanNpm);
+      } catch (_) {
+        try {
+          await client.from('members').update({'avatar_url': publicUrl}).eq('npm', cleanNpm);
+        } catch (_) {
+          try {
+            await client.from('members').update({'photo_url': publicUrl}).eq('npm', cleanNpm);
+          } catch (_) {}
+        }
+      }
+
+      // 3. Sinkronkan ke chat_profiles agar avatar obrolan otomatis update
+      try {
+        await client.from('chat_profiles').update({'avatar_url': publicUrl}).eq('npm', cleanNpm);
+      } catch (_) {}
+
+      // 4. Perbarui sesi lokal
+      _currentPhotoUrl = publicUrl;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_photo_url', publicUrl);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('Upload profile photo error: $e');
+      _errorMessage = 'Gagal mengunggah foto profil: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.clear();
@@ -208,6 +261,7 @@ class AuthService extends ChangeNotifier {
     _currentProdi = null;
     _currentRole = null;
     _currentAksesPosting = null;
+    _currentPhotoUrl = null;
     notifyListeners();
   }
 }

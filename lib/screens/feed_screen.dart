@@ -1,3 +1,5 @@
+﻿import 'package:provider/provider.dart';
+import '../services/auth_service.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -751,6 +753,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   Widget _buildGreetingAndSearchHeader() {
     final firstName = extractFirstName(widget.currentUserName);
     final initial = widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'R';
+    final myPhotoUrl = Provider.of<AuthService>(context, listen: false).currentPhotoUrl;
 
     return Container(
       color: Colors.white,
@@ -760,10 +763,13 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
           Row(
             children: [
               CircleAvatar(
-                radius: 20,
-                backgroundColor: const Color(0xFF0D47A1),
-                child: Text(initial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              ),
+                 radius: 20,
+                 backgroundColor: const Color(0xFF0D47A1),
+                 backgroundImage: (myPhotoUrl != null && myPhotoUrl.isNotEmpty) ? NetworkImage(myPhotoUrl) : null,
+                 child: (myPhotoUrl == null || myPhotoUrl.isEmpty)
+                     ? Text(initial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))
+                     : null,
+               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
