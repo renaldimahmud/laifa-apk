@@ -50,6 +50,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     super.initState();
     _roomId = ChatService.getRoomId(widget.myNpm, widget.targetNpm);
     ChatService.markMessagesAsRead(roomId: _roomId, myNpm: widget.myNpm);
+      ChatService.fetchAvatar(widget.targetNpm).then((_) { if (mounted) setState(() {}); });
   }
 
   void _scrollToBottom() {
@@ -478,30 +479,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   });
                 },
               )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            widget.targetName,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (ChatService.isVerifiedUser(widget.targetRole, widget.targetNpm)) ...[
-                          const SizedBox(width: 4),
-                          const Icon(Icons.verified, color: Colors.lightBlueAccent, size: 15),
-                        ],
-                      ],
-                    ),
-                  Text('User ID: ${widget.targetNpm}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
-                ],
-              ),
-        actions: [
+            : Row(children: [CircleAvatar(radius: 18, backgroundColor: Colors.white24, backgroundImage: ((ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar) != null && (ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar)!.isNotEmpty) ? NetworkImage(ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar!) : null, child: ((ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar) == null || (ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar)!.isEmpty) ? Text(widget.targetName.isNotEmpty ? widget.targetName[0].toUpperCase() : '?', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)) : null), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: Text(widget.targetName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)), if (ChatService.isVerifiedUser(widget.targetRole, widget.targetNpm)) ...[const SizedBox(width: 4), const Icon(Icons.verified, color: Colors.lightBlueAccent, size: 15)]]), if (widget.targetRole != null && widget.targetRole!.isNotEmpty) Text(widget.targetRole!, style: const TextStyle(fontSize: 11, color: Colors.white70), maxLines: 1, overflow: TextOverflow.ellipsis)]))]),
+              actions: [
           if (_isSearching)
             IconButton(
               icon: const Icon(Icons.close_rounded, color: Colors.white),

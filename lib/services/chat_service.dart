@@ -62,6 +62,8 @@ class ChatService {
   static final Map<String, String> userRoles = {};
   static String? getAvatar(String npm) => userAvatars[npm.trim()];
   static String? getRole(String npm) => userRoles[npm.trim()];
+  
+  static Future<String?> fetchAvatar(String npm) async { final id = npm.trim(); if (userAvatars.containsKey(id) && userAvatars[id]!.isNotEmpty) return userAvatars[id]; try { final res = await _client.from('chat_profiles').select('avatar_url').eq('npm', id).maybeSingle(); if (res != null && res['avatar_url'] != null) { final u = res['avatar_url'].toString().trim(); if (u.isNotEmpty) { userAvatars[id] = u; return u; } } } catch (_) {} return null; }
   static final SupabaseClient _client = Supabase.instance.client;
 
   static Future<void> syncAllAvatars() async {
