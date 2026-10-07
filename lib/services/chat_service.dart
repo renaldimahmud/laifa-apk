@@ -96,6 +96,27 @@ class ChatService {
     }
   }
 
+    // Stream seluruh pesan aktif (masuk & keluar) untuk rekap last message ala WhatsApp
+  static Stream<List<Map<String, dynamic>>> getAllRecentMessagesStream(String myNpm) async* {
+    final cleanNpm = myNpm.trim();
+    if (cleanNpm.isEmpty) return;
+
+    while (true) {
+      try {
+        final res = await _client
+            .from('chat_messages')
+            .select()
+            .or('sender_npm.eq.$cleanNpm,receiver_npm.eq.$cleanNpm')
+            .order('created_at', ascending: false)
+            .limit(500);
+        yield List<Map<String, dynamic>>.from(res);
+      } catch (e) {
+        debugPrint('Error getAllRecentMessagesStream: $e');
+      }
+      await Future.delayed(const Duration(seconds: 3));
+    }
+  }
+
   // Stream pesan masuk untuk notifikasi dan badge icon chat
   static Stream<List<Map<String, dynamic>>> getIncomingMessagesStream(String myNpm) async* {
     final cleanNpm = myNpm.trim();

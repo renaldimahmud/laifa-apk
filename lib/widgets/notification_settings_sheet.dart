@@ -11,7 +11,7 @@ class NotificationSettingsSheet extends StatefulWidget {
 }
 
 class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> {
-  bool _notifBuku = true;
+  bool _notifBuku = false;
   bool _notifFeed = true;
   bool _isLoading = true;
 
@@ -25,7 +25,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       _notifBuku =
-          prefs.getBool(LocalNotificationService.prefKeyBookNotif) ?? true;
+          prefs.getBool(LocalNotificationService.prefKeyBookNotif) ?? false;
       _notifFeed =
           prefs.getBool(LocalNotificationService.prefKeyFeedNotif) ?? true;
       _isLoading = false;

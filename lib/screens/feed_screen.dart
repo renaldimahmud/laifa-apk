@@ -107,16 +107,38 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   void _initChatResources() {
     ChatService.syncUserProfile(npm: widget.currentUserId, name: widget.currentUserName);
     _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
-      _tabChatStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
+      _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
     _navChatStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
-    _tabChatStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
+    _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
   }
 
   void _refreshContacts() {
     setState(() {
       _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
-      _tabChatStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
+      _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
     });
+  }
+
+  String _formatChatTime(DateTime? dateTime) {
+    if (dateTime == null) return '';
+    final local = dateTime.toLocal();
+    final now = DateTime.now();
+    final diffDays = DateTime(now.year, now.month, now.day)
+        .difference(DateTime(local.year, local.month, local.day))
+        .inDays;
+
+    if (diffDays == 0) {
+      final hour = local.hour.toString().padLeft(2, '0');
+      final minute = local.minute.toString().padLeft(2, '0');
+      return '$hour:$minute';
+    } else if (diffDays == 1) {
+      return 'Kemarin';
+    } else if (diffDays < 7) {
+      const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+      return days[local.weekday - 1];
+    } else {
+      return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
+    }
   }
 
   Future<void> _fetchPosts({bool isRefresh = false}) async {
@@ -1131,61 +1153,182 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                   );
                 }
 
-                return StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _tabChatStream,
-                  builder: (context, msgSnap) {
-                    final incoming = msgSnap.data ?? [];
-                    final unreadCounts = <String, int>{};
-                    for (final m in incoming) {
-                      if (m['is_read'] == false) {
-                        final s = (m['sender_npm'] ?? '').toString().trim();
-                        unreadCounts[s] = (unreadCounts[s] ?? 0) + 1;
+                  return StreamBuilder<List<Map<String, dynamic>>>(
+                    stream: _tabChatStream,
+                    builder: (context, msgSnap) {
+                      final allMessages = msgSnap.data ?? [];
+                      final unreadCounts = <String, int>{};
+                      final lastMessageMap = <String, Map<String, dynamic>>{};
+                      final myCleanNpm = widget.currentUserId.trim();
+
+                      for (final m in allMessages) {
+                        final sender = (m['sender_npm'] ?? '').toString().trim();
+                        final receiver = (m['receiver_npm'] ?? '').toString().trim();
+                        final otherNpm = (sender == myCleanNpm) ? receiver : sender;
+
+                        if (otherNpm.isEmpty) continue;
+
+                        if (!lastMessageMap.containsKey(otherNpm)) {
+                          lastMessageMap[otherNpm] = m;
+                        }
+
+                        if (receiver == myCleanNpm && m['is_read'] == false) {
+                          unreadCounts[otherNpm] = (unreadCounts[otherNpm] ?? 0) + 1;
+                        }
                       }
-                    }
 
-                    return ListView.separated(
-                      itemCount: contacts.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1, indent: 68),
-                      itemBuilder: (context, i) {
-                        final c = contacts[i];
-                        final name = c['name'] ?? 'Civitas';
-                        final userId = c['npm'] ?? '-';
-                        final role = c['role'] ?? 'Mahasiswa';
-                        final unread = unreadCounts[userId.toString().trim()] ?? 0;
+                      final sortedContacts = List<Map<String, dynamic>>.from(contacts);
+                      sortedContacts.sort((a, b) {
+                        final npmA = (a['npm'] ?? '').toString().trim();
+                        final npmB = (b['npm'] ?? '').toString().trim();
 
-                        return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                          leading: CircleAvatar(
-                            backgroundColor: const Color(0xFF0D47A1),
-                            child: Text(name.isNotEmpty ? name[0].toUpperCase() : '?', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                          ),
-                          title: Text(name, style: TextStyle(fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600)),
-                          subtitle: Text('ID: $userId • $role', style: const TextStyle(fontSize: 12)),
-                          trailing: unread > 0
-                              ? Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(10)),
-                                  child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-                                )
-                              : const Icon(Icons.chevron_right, color: Colors.grey),
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => ChatRoomScreen(
-                                  myNpm: widget.currentUserId,
-                                  myName: widget.currentUserName,
-                                  targetNpm: userId,
-                                  targetName: name,
-                                ),
+                        final msgA = lastMessageMap[npmA];
+                        final msgB = lastMessageMap[npmB];
+
+                        final timeA = msgA != null ? DateTime.tryParse(msgA['created_at'] ?? '') : null;
+                        final timeB = msgB != null ? DateTime.tryParse(msgB['created_at'] ?? '') : null;
+
+                        if (timeA != null && timeB != null) {
+                          return timeB.compareTo(timeA);
+                        } else if (timeA != null) {
+                          return -1;
+                        } else if (timeB != null) {
+                          return 1;
+                        } else {
+                          final nameA = (a['name'] ?? '').toString();
+                          final nameB = (b['name'] ?? '').toString();
+                          return nameA.toLowerCase().compareTo(nameB.toLowerCase());
+                        }
+                      });
+
+                      return ListView.separated(
+                        itemCount: sortedContacts.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
+                        itemBuilder: (context, i) {
+                          final c = sortedContacts[i];
+                          final name = c['name'] ?? 'Civitas';
+                          final userId = (c['npm'] ?? '-').toString().trim();
+                          final unread = unreadCounts[userId] ?? 0;
+                          final lastMsg = lastMessageMap[userId];
+
+                          String subtitleText = 'Ketuk untuk memulai obrolan';
+                          IconData? prefixIcon;
+                          DateTime? lastTime;
+
+                          if (lastMsg != null) {
+                            lastTime = DateTime.tryParse(lastMsg['created_at'] ?? '');
+                            final isMe = (lastMsg['sender_npm'] ?? '').toString().trim() == myCleanNpm;
+                            final isDeleted = lastMsg['is_deleted'] == true;
+                            final content = (lastMsg['content'] ?? '').toString().trim();
+                            final attachType = (lastMsg['attachment_type'] ?? '').toString();
+
+                            if (isDeleted) {
+                              subtitleText = isMe ? 'Anda menghapus pesan ini' : 'Pesan telah dihapus';
+                            } else if (content.isNotEmpty) {
+                              subtitleText = isMe ? 'Anda: $content' : content;
+                            } else if (attachType.isNotEmpty) {
+                              final attachLabel = attachType == 'image'
+                                  ? 'Foto'
+                                  : (attachType == 'location' ? 'Lokasi' : 'Dokumen');
+                              subtitleText = isMe ? 'Anda: [$attachLabel]' : '[$attachLabel]';
+                              prefixIcon = attachType == 'image'
+                                  ? Icons.camera_alt_rounded
+                                  : (attachType == 'location' ? Icons.location_on_rounded : Icons.insert_drive_file_rounded);
+                            }
+                          }
+
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                            leading: CircleAvatar(
+                              radius: 24,
+                              backgroundColor: const Color(0xFF0D47A1),
+                              child: Text(
+                                name.isNotEmpty ? name[0].toUpperCase() : '?',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                               ),
-                            );
-                          },
-                        );
-                      },
-                    );
-                  },
-                );
+                            ),
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                                if (lastTime != null)
+                                  Text(
+                                    _formatChatTime(lastTime),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: unread > 0 ? const Color(0xFF0D47A1) : Colors.grey[600],
+                                      fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Row(
+                                children: [
+                                  if (prefixIcon != null) ...[
+                                    Icon(prefixIcon, size: 14, color: Colors.grey[600]),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      subtitleText,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: unread > 0 ? const Color(0xFF0F172A) : Colors.grey[600],
+                                        fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal,
+                                      ),
+                                    ),
+                                  ),
+                                  if (unread > 0)
+                                    Container(
+                                      margin: const EdgeInsets.only(left: 8),
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF25D366),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '$unread',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ChatRoomScreen(
+                                    myNpm: widget.currentUserId,
+                                    myName: widget.currentUserName,
+                                    targetNpm: userId,
+                                    targetName: name,
+                                  ),
+                                ),
+                              ).then((_) => _refreshContacts());
+                            },
+                          );
+                        },
+                      );
+                    },
+                  );
               },
             ),
           ),

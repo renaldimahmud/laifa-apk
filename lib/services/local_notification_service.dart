@@ -55,11 +55,14 @@ class LocalNotificationService {
     required String type,
     String? payload,
   }) async {
+    // Blokir notifikasi buku baru
+    if (type == 'buku') return;
+
     try {
       final prefs = await SharedPreferences.getInstance();
 
       final bool isAllowed = type == 'buku'
-          ? (prefs.getBool(prefKeyBookNotif) ?? true)
+          ? (prefs.getBool(prefKeyBookNotif) ?? false)
           : (prefs.getBool(prefKeyFeedNotif) ?? true);
 
       if (!isAllowed) {
