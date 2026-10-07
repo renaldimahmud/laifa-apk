@@ -223,6 +223,10 @@ class ChatService {
     }).eq('id', messageId);
   }
 
+  static Future<void> deleteMultipleMessages(List<String> messageIds) async { if (messageIds.isEmpty) return; try { await Future.wait(messageIds.map((id) => _client.from('chat_messages').delete().eq('id', id))); } catch (_) {} }
+
+  static Future<void> clearRoomMessages(String roomId) async { if (roomId.trim().isEmpty) return; try { await _client.from('chat_messages').delete().eq('room_id', roomId.trim()); } catch (_) {} }
+
   static Future<void> unsendMessage({
     required String messageId,
     String reason = 'Pesan ini telah ditarik',
@@ -304,4 +308,5 @@ class ChatService {
     });
   }
 }
+
 

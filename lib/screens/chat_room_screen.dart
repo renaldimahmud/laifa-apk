@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -39,6 +39,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  final Map<String, ChatMessage> _selectedMessages = <String, ChatMessage>{};
 
   @override
   void initState() {
@@ -332,11 +333,129 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     super.dispose();
   }
 
+  void _toggleSelectMessage(ChatMessage msg) {
+    setState(() {
+      if (_selectedMessages.containsKey(msg.id)) {
+        _selectedMessages.remove(msg.id);
+      } else {
+        _selectedMessages[msg.id] = msg;
+      }
+    });
+  }
+
+  Future<void> _confirmDeleteSelectedMessages() async {
+    final count = _selectedMessages.length;
+    if (count == 0) return;
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus pesan?'),
+        content: Text('Hapus $count pesan yang ditandai?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hapus', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      final idsToDelete = _selectedMessages.keys.toList();
+      setState(() => _selectedMessages.clear());
+      await ChatService.deleteMultipleMessages(idsToDelete);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$count pesan berhasil dihapus'), duration: const Duration(seconds: 2)),
+        );
+      }
+    }
+  }
+
+  Future<void> _showClearChatDialog() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Bersihkan pesan?'),
+        content: const Text('Semua pesan dalam obrolan ini akan dihapus. Tindakan ini tidak dapat dibatalkan.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Bersihkan', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await ChatService.clearRoomMessages(_roomId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Riwayat obrolan telah dibersihkan'), duration: const Duration(seconds: 2)),
+        );
+      }
+    }
+  }
+
+  PreferredSizeWidget _buildSelectionAppBar() {
+    return AppBar(
+      backgroundColor: const Color(0xFF0A3A82),
+      leading: IconButton(
+        icon: const Icon(Icons.close_rounded, color: Colors.white),
+        tooltip: 'Batal',
+        onPressed: () => setState(() => _selectedMessages.clear()),
+      ),
+      title: Text(
+        '${_selectedMessages.length}',
+        style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+      ),
+      actions: [
+        if (_selectedMessages.length == 1) ...[
+          IconButton(
+            icon: const Icon(Icons.copy_rounded, color: Colors.white),
+            tooltip: 'Salin Teks',
+            onPressed: () {
+              final singleMsg = _selectedMessages.values.first;
+              if (singleMsg.content != null) {
+                Clipboard.setData(ClipboardData(text: singleMsg.content!));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Teks disalin'), duration: Duration(seconds: 1)),
+                );
+              }
+              setState(() => _selectedMessages.clear());
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+            tooltip: 'Opsi Lainnya',
+            onPressed: () {
+              final singleMsg = _selectedMessages.values.first;
+              setState(() => _selectedMessages.clear());
+              _showMessageOptions(singleMsg, singleMsg.senderNpm == widget.myNpm);
+            },
+          ),
+        ],
+        IconButton(
+          icon: const Icon(Icons.delete_rounded, color: Colors.white),
+          tooltip: 'Hapus Pesan',
+          onPressed: _confirmDeleteSelectedMessages,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF0D47A1),
+      appBar: _selectedMessages.isNotEmpty
+          ? _buildSelectionAppBar()
+          : AppBar(
+              backgroundColor: const Color(0xFF0D47A1),
         iconTheme: const IconThemeData(color: Colors.white),
         title: _isSearching
             ? TextField(
@@ -375,7 +494,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 });
               },
             )
-          else
+          else ...[
             IconButton(
               icon: const Icon(Icons.search_rounded, color: Colors.white),
               tooltip: 'Cari Pesan',
@@ -385,6 +504,28 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 });
               },
             ),
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+              tooltip: 'Menu Obrolan',
+              onSelected: (val) {
+                if (val == 'clear_chat') {
+                  _showClearChatDialog();
+                }
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: 'clear_chat',
+                  child: Row(
+                    children: [
+                      Icon(Icons.cleaning_services_rounded, color: Colors.red, size: 20),
+                      SizedBox(width: 10),
+                      Text('Bersihkan pesan', style: TextStyle(color: Colors.red)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
       body: Column(
@@ -507,7 +648,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                   itemBuilder: (context, i) {
                                     final msg = displayMsgs[i];
                                     final isMe = msg.senderNpm == widget.myNpm;
-                                    return _buildChatBubble(msg, isMe);
+                                    final isSelected = _selectedMessages.containsKey(msg.id);
+                                    return Container(
+                                      color: isSelected ? const Color(0x280D47A1) : Colors.transparent,
+                                      child: _buildChatBubble(msg, isMe),
+                                    );
                                   },
                                 ),
                     ),
@@ -646,7 +791,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 6),
           child: GestureDetector(
-            onLongPress: () => _showMessageOptions(msg, isMe),
+            onLongPress: () => _toggleSelectMessage(msg),
+              onTap: () {
+                if (_selectedMessages.isNotEmpty) {
+                  _toggleSelectMessage(msg);
+                }
+              },
             child: Column(
               crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
@@ -669,7 +819,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
-        onLongPress: () => _showMessageOptions(msg, isMe),
+        onLongPress: () => _toggleSelectMessage(msg),
+              onTap: () {
+                if (_selectedMessages.isNotEmpty) {
+                  _toggleSelectMessage(msg);
+                }
+              },
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 4),
           constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
