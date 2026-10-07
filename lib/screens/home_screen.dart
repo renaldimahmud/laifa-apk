@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
@@ -68,7 +68,10 @@ class _HomeScreenState extends State<HomeScreen> {
         explicitUserId: auth.currentNpm,
         explicitUserName: auth.currentNama,
       );
-    });
+    
+      ChatService.syncAllAvatars().then((_) {
+        if (mounted) setState(() {});
+      });});
 
     _searchFocusNode.addListener(() {
       if (_searchFocusNode.hasFocus && !_showFilterPanel) {
@@ -111,7 +114,10 @@ class _HomeScreenState extends State<HomeScreen> {
         explicitUserId: auth.currentNpm,
         explicitUserName: auth.currentNama,
       );
-  }
+  
+      ChatService.syncAllAvatars().then((_) {
+        if (mounted) setState(() {});
+      });}
 
   void _showNotificationDrawer(BuildContext context, AuthService authService) {
     final myId = (authService.currentNpm ?? '').trim();

@@ -1,4 +1,5 @@
-﻿import 'dart:io';
+import 'chat_service.dart';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -21,7 +22,7 @@ class AuthService extends ChangeNotifier {
   String? get currentProdi => _currentProdi;
   String? get currentRole => _currentRole;
   String? get currentAksesPosting => _currentAksesPosting;
-  String? get currentPhotoUrl => _currentPhotoUrl;
+  String? get currentPhotoUrl => (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty) ? _currentPhotoUrl : ((_currentNpm != null && _currentNpm!.isNotEmpty) ? ChatService.getAvatar(_currentNpm!) : null);
   bool get isLoggedIn => _isLoggedIn;
   bool get isLoading => _isLoading;
 
@@ -43,8 +44,8 @@ class AuthService extends ChangeNotifier {
       _currentAksesPosting = savedAkses ?? '';
       _currentPhotoUrl = prefs.getString('user_photo_url');
 
-      _isLoggedIn = true;
-      notifyListeners();
+        _isLoggedIn = true;
+        notifyListeners();
       return true;
     }
     return false;
@@ -122,6 +123,16 @@ class AuthService extends ChangeNotifier {
       }
 
       _isLoggedIn = true;
+
+        String? foundPhoto = (response['foto_url'] ?? response['avatar_url'] ?? response['photo_url'])?.toString().trim();
+        if (foundPhoto == null || foundPhoto.isEmpty) {
+          try {
+            final cp = await Supabase.instance.client.from('chat_profiles').select('avatar_url').eq('npm', cleanNpm).maybeSingle();
+            if (cp != null && cp['avatar_url'] != null) { final url = cp['avatar_url'].toString().trim(); if (url.isNotEmpty) foundPhoto = url; }
+          } catch (_) {}
+        }
+        _currentPhotoUrl = (foundPhoto != null && foundPhoto.isNotEmpty) ? foundPhoto : null;
+        if (_currentPhotoUrl != null) { ChatService.userAvatars[cleanNpm] = _currentPhotoUrl!; }
       _currentNpm = cleanNpm;
 
       final rawNama = response['nama'] ?? response['name'] ?? '';
@@ -143,7 +154,7 @@ class AuthService extends ChangeNotifier {
       await prefs.setString('user_prodi', _currentProdi!);
       await prefs.setString('user_role', _currentRole!);
       await prefs.setString('user_akses_posting', _currentAksesPosting!);
-    if (_currentPhotoUrl != null) await prefs.setString('user_photo_url', _currentPhotoUrl!);
+        if (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty) { await prefs.setString('user_photo_url', _currentPhotoUrl!); } else { await prefs.remove('user_photo_url'); }
       await prefs.setBool('is_logged_in', true);
 
       return true;
@@ -205,6 +216,20 @@ class AuthService extends ChangeNotifier {
 
   // ========== LOGOUT ==========
   // Unggah foto profil (HANYA kolom foto yang diperbarui, info lain tidak disentuh)
+  Future<void> logout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
+    _isLoggedIn = false;
+    _currentNpm = null;
+    _currentNama = null;
+    _currentProdi = null;
+    _currentRole = null;
+    _currentAksesPosting = null;
+    _currentPhotoUrl = null;
+    notifyListeners();
+  }
+
+  // ========== UPLOAD PROFILE PHOTO ==========
   Future<bool> uploadProfilePhoto(File imageFile) async {
     if (_currentNpm == null) return false;
     _isLoading = true;
@@ -218,12 +243,24 @@ class AuthService extends ChangeNotifier {
       await client.storage.from('campus-media').upload(storagePath, imageFile);
       final publicUrl = client.storage.from('campus-media').getPublicUrl(storagePath);
 
-      // 2. Perbarui kolom foto di tabel members (Hanya foto saja yang diubah)
+      // 2. Simpan permanen ke tabel chat_profiles menggunakan UPSERT
       try {
-        await client.from('members').update({'foto_url': publicUrl}).eq('npm', cleanNpm);
+        await client.from('chat_profiles').upsert({
+          'npm': cleanNpm,
+          'name': _currentNama ?? cleanNpm,
+          'avatar_url': publicUrl,
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+      } catch (e) {
+        debugPrint('Upsert chat_profiles error: $e');
+      }
+
+      // 3. Sinkronkan juga ke tabel members jika ada kolom foto
+      try {
+        await client.from('members').update({'avatar_url': publicUrl}).eq('npm', cleanNpm);
       } catch (_) {
         try {
-          await client.from('members').update({'avatar_url': publicUrl}).eq('npm', cleanNpm);
+          await client.from('members').update({'foto_url': publicUrl}).eq('npm', cleanNpm);
         } catch (_) {
           try {
             await client.from('members').update({'photo_url': publicUrl}).eq('npm', cleanNpm);
@@ -231,13 +268,9 @@ class AuthService extends ChangeNotifier {
         }
       }
 
-      // 3. Sinkronkan ke chat_profiles agar avatar obrolan otomatis update
-      try {
-        await client.from('chat_profiles').update({'avatar_url': publicUrl}).eq('npm', cleanNpm);
-      } catch (_) {}
-
-      // 4. Perbarui sesi lokal
+      // 4. Perbarui memori & sesi lokal
       _currentPhotoUrl = publicUrl;
+      ChatService.userAvatars[cleanNpm] = publicUrl;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('user_photo_url', publicUrl);
       notifyListeners();
@@ -250,18 +283,5 @@ class AuthService extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
-  }
-
-  Future<void> logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-    _isLoggedIn = false;
-    _currentNpm = null;
-    _currentNama = null;
-    _currentProdi = null;
-    _currentRole = null;
-    _currentAksesPosting = null;
-    _currentPhotoUrl = null;
-    notifyListeners();
   }
 }

@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -225,7 +225,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       Clipboard.setData(ClipboardData(text: msg.content ?? ''));
                       Navigator.pop(ctx);
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: const Text('Teks disalin'), duration: const Duration(seconds: 1)),
+                        const SnackBar(content: Text('Teks disalin'), duration: Duration(seconds: 1)),
                       );
                     },
                   ),
@@ -428,7 +428,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               if (singleMsg.content != null) {
                 Clipboard.setData(ClipboardData(text: singleMsg.content!));
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: const Text('Teks disalin'), duration: const Duration(seconds: 1)),
+                  const SnackBar(content: Text('Teks disalin'), duration: Duration(seconds: 1)),
                 );
               }
               setState(() => _selectedMessages.clear());

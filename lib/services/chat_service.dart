@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -63,6 +63,21 @@ class ChatService {
   static String? getAvatar(String npm) => userAvatars[npm.trim()];
   static String? getRole(String npm) => userRoles[npm.trim()];
   static final SupabaseClient _client = Supabase.instance.client;
+
+  static Future<void> syncAllAvatars() async {
+    try {
+      final chatList = await _client.from('chat_profiles').select('npm, avatar_url');
+      for (final item in chatList) {
+        final id = item['npm']?.toString().trim();
+        final photo = item['avatar_url']?.toString().trim();
+        if (id != null && id.isNotEmpty && photo != null && photo.isNotEmpty) {
+          userAvatars[id] = photo;
+        }
+      }
+    } catch (e) {
+      debugPrint('Sync chat_profiles avatars error: $e');
+    }
+  }
 
   /// Centang biru HANYA untuk non-mahasiswa (Dosen, Staf, Admin, dll)
   static bool isVerifiedUser(String? role, String npm) {
