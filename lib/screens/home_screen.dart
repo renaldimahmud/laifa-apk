@@ -46,8 +46,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _minimizeApp() async {
     try {
       await _nativeChannel.invokeMethod('minimizeApp');
-    } catch (_) {
-      SystemNavigator.pop();
+    } catch (e) {
+      debugPrint('Minimize error: $e');
     }
   }
   int _selectedMenuIndex = 0;

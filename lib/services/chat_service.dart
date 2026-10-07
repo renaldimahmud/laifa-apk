@@ -59,8 +59,39 @@ class ChatMessage {
 
 class ChatService {
   static final Map<String, String> userAvatars = {};
+  static final Map<String, String> userRoles = {};
   static String? getAvatar(String npm) => userAvatars[npm.trim()];
+  static String? getRole(String npm) => userRoles[npm.trim()];
   static final SupabaseClient _client = Supabase.instance.client;
+
+  /// Centang biru HANYA untuk non-mahasiswa (Dosen, Staf, Admin, dll)
+  static bool isVerifiedUser(String? role, String npm) {
+    final cleanRole = (role ?? '').trim().toLowerCase();
+    if (cleanRole.contains('admin') ||
+        cleanRole.contains('dosen') ||
+        cleanRole.contains('staf') ||
+        cleanRole.contains('staff') ||
+        cleanRole.contains('pegawai')) {
+      return true;
+    }
+    if (cleanRole.contains('mahasiswa')) {
+      return false;
+    }
+
+    final rawId = npm.trim();
+    if (rawId.isEmpty) return false;
+    if (rawId.toLowerCase() == 'admin') return true;
+
+    // Format ID civitas kampus STIE LM:
+    // Mahasiswa = 7 digit angka (NPM) -> TIDAK centang biru
+    final digits = rawId.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 7) {
+      return false;
+    }
+
+    // Selain 7 digit (Dosen 4 digit / >=10 digit NIDN, Staf 5 digit, ID teks) = Centang biru
+    return true;
+  }
 
   static String getRoomId(String npmA, String npmB) {
     final list = [npmA.trim().toLowerCase(), npmB.trim().toLowerCase()]..sort();

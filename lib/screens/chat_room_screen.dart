@@ -14,6 +14,7 @@ class ChatRoomScreen extends StatefulWidget {
   final String targetNpm;
   final String targetName;
   final String? targetAvatar;
+  final String? targetRole;
 
   const ChatRoomScreen({
     super.key,
@@ -22,6 +23,7 @@ class ChatRoomScreen extends StatefulWidget {
     required this.targetNpm,
     required this.targetName,
     this.targetAvatar,
+    this.targetRole,
   });
 
   @override
@@ -479,7 +481,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(widget.targetName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
+                  Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            widget.targetName,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (ChatService.isVerifiedUser(widget.targetRole, widget.targetNpm)) ...[
+                          const SizedBox(width: 4),
+                          const Icon(Icons.verified, color: Colors.lightBlueAccent, size: 15),
+                        ],
+                      ],
+                    ),
                   Text('User ID: ${widget.targetNpm}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
                 ],
               ),

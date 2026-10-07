@@ -1722,8 +1722,10 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.verified, color: Color(0xFF1769FF), size: 15),
+                          if (ChatService.isVerifiedUser(widget.data['author_role']?.toString(), authorId)) ...[
+                            const SizedBox(width: 4),
+                            const Icon(Icons.verified, color: Color(0xFF1769FF), size: 15),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 2),
