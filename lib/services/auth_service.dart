@@ -124,7 +124,7 @@ class AuthService extends ChangeNotifier {
 
       _isLoggedIn = true;
 
-        String? foundPhoto = (response['foto_url'] ?? response['avatar_url'] ?? response['photo_url'])?.toString().trim();
+        String? foundPhoto = (response['foto'] ?? response['foto_url'] ?? response['avatar_url'] ?? response['photo_url'])?.toString().trim();
         if (foundPhoto == null || foundPhoto.isEmpty) {
           try {
             final cp = await Supabase.instance.client.from('chat_profiles').select('avatar_url').eq('npm', cleanNpm).maybeSingle();
@@ -154,7 +154,7 @@ class AuthService extends ChangeNotifier {
       await prefs.setString('user_prodi', _currentProdi!);
       await prefs.setString('user_role', _currentRole!);
       await prefs.setString('user_akses_posting', _currentAksesPosting!);
-        if (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty) { await prefs.setString('user_photo_url', _currentPhotoUrl!); } else { await prefs.remove('user_photo_url'); }
+        if (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty) { await prefs.setString('user_photo_url', _currentPhotoUrl!); } // Jangan hapus foto saat login
       await prefs.setBool('is_logged_in', true);
 
       return true;
@@ -257,7 +257,7 @@ class AuthService extends ChangeNotifier {
 
       // 3. Sinkronkan juga ke tabel members jika ada kolom foto
       try {
-        await client.from('members').update({'avatar_url': publicUrl}).eq('npm', cleanNpm);
+        await client.from('members').update({'foto': publicUrl}).eq('npm', cleanNpm); } catch (_) {} try { await client.from('members').update({'avatar_url': publicUrl}).eq('npm', cleanNpm);
       } catch (_) {
         try {
           await client.from('members').update({'foto_url': publicUrl}).eq('npm', cleanNpm);
