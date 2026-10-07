@@ -58,6 +58,8 @@ class ChatMessage {
 }
 
 class ChatService {
+  static final Map<String, String> userAvatars = {};
+  static String? getAvatar(String npm) => userAvatars[npm.trim()];
   static final SupabaseClient _client = Supabase.instance.client;
 
   static String getRoomId(String npmA, String npmB) {

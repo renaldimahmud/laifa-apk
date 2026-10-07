@@ -1649,6 +1649,11 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     super.build(context);
     final author = (widget.data['author_name'] ?? 'Anonim').toString();
     final authorId = (widget.data['author_id'] ?? '').toString();
+      final isAuthorMe = authorId == widget.currentUserId;
+      final myPhoto = Provider.of<AuthService>(context, listen: false).currentPhotoUrl;
+      final authorPhoto = isAuthorMe
+          ? ((myPhoto != null && myPhoto.isNotEmpty) ? myPhoto : ChatService.getAvatar(authorId))
+          : ChatService.getAvatar(authorId);
     final category = (widget.data['category'] ?? 'Umum').toString();
     final content = (widget.data['content'] ?? '').toString();
     final imageUrl = widget.data['image_url'] as String?;
@@ -1684,10 +1689,15 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
             child: Row(
               children: [
                 CircleAvatar(
-                  radius: 20,
-                  backgroundColor: const Color(0xFF0D47A1),
-                  child: Text(author.isNotEmpty ? author[0].toUpperCase() : 'U', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
+                    radius: 20,
+                    backgroundColor: const Color(0xFF0D47A1),
+                    backgroundImage: (authorPhoto != null && authorPhoto.isNotEmpty)
+                        ? NetworkImage(authorPhoto)
+                        : null,
+                    child: (authorPhoto == null || authorPhoto.isEmpty)
+                        ? Text(author.isNotEmpty ? author[0].toUpperCase() : 'U', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))
+                        : null,
+                  ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -2727,17 +2737,23 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                               ),
                             ),
                           CircleAvatar(
-                            radius: isReply ? 14 : 17,
-                            backgroundColor: const Color(0xFF0D47A1),
-                            child: Text(
-                              cAuthor.isNotEmpty ? cAuthor[0].toUpperCase() : 'U',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: isReply ? 11 : 12.5,
-                                fontWeight: FontWeight.bold,
+                              radius: isReply ? 14 : 17,
+                              backgroundColor: const Color(0xFF0D47A1),
+                              backgroundImage: () {
+                                final isCMe = cAuthorId == widget.currentUserId;
+                                final mPhoto = Provider.of<AuthService>(context, listen: false).currentPhotoUrl;
+                                final cPhoto = isCMe ? ((mPhoto != null && mPhoto.isNotEmpty) ? mPhoto : ChatService.getAvatar(cAuthorId)) : ChatService.getAvatar(cAuthorId);
+                                return (cPhoto != null && cPhoto.isNotEmpty) ? NetworkImage(cPhoto) : null;
+                              }(),
+                              child: Text(
+                                cAuthor.isNotEmpty ? cAuthor[0].toUpperCase() : 'U',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: isReply ? 11 : 12.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
-                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Column(
