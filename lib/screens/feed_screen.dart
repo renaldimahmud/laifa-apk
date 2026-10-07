@@ -1,4 +1,5 @@
-﻿import 'package:provider/provider.dart';
+﻿import '../widgets/secure_avatar_dialog.dart';
+import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -1688,15 +1689,23 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
             padding: const EdgeInsets.fromLTRB(14, 12, 10, 8),
             child: Row(
               children: [
-                CircleAvatar(
-                    radius: 20,
-                    backgroundColor: const Color(0xFF0D47A1),
-                    backgroundImage: (authorPhoto != null && authorPhoto.isNotEmpty)
-                        ? NetworkImage(authorPhoto)
-                        : null,
-                    child: (authorPhoto == null || authorPhoto.isEmpty)
-                        ? Text(author.isNotEmpty ? author[0].toUpperCase() : 'U', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))
-                        : null,
+                GestureDetector(
+                    onTap: () => SecureAvatarDialog.show(
+                      context,
+                      name: author,
+                      photoUrl: authorPhoto,
+                      subtitle: 'User ID: $authorId',
+                    ),
+                    child: CircleAvatar(
+                      radius: 20,
+                      backgroundColor: const Color(0xFF0D47A1),
+                      backgroundImage: (authorPhoto != null && authorPhoto.isNotEmpty)
+                          ? NetworkImage(authorPhoto)
+                          : null,
+                      child: (authorPhoto == null || authorPhoto.isEmpty)
+                          ? Text(author.isNotEmpty ? author[0].toUpperCase() : 'U', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))
+                          : null,
+                    ),
                   ),
                 const SizedBox(width: 10),
                 Expanded(
