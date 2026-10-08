@@ -1,0 +1,877 @@
+
+
+==================== [ .\lib\screens\profile_screen.dart ] ====================
+
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../services/auth_service.dart';
+import 'change_password_screen.dart';
+import 'history_screen.dart';
+import 'notifications_screen.dart';
+import 'login_screen.dart';
+
+class ProfileScreen extends StatelessWidget {
+  const ProfileScreen({super.key});
+
+  String _resolveRole(String npm) {
+    final clean = npm.trim().replaceAll(RegExp(r'\D'), '');
+    if (clean.length == 4 || clean.length >= 10) return 'Dosen';
+    if (clean.length == 5) return 'Staf';
+    if (clean.length == 7) return 'Mahasiswa';
+    return 'Civitas Akademika';
+  }
+
+  void _confirmLogout(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Konfirmasi Keluar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        content: const Text('Apakah Anda yakin ingin keluar dari akun perpustakaan ini?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade600,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await Provider.of<AuthService>(context, listen: false).logout();
+              if (context.mounted) {
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (context) => const LoginScreen()),
+                  (route) => false,
+                );
+              }
+            },
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickAndUploadPhoto(BuildContext context, AuthService authService) async {
+    final picker = ImagePicker();
+    // Kompresi native: resolusi maksimal 512x512 dan kualitas 70% (~50-80 KB)
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 512,
+      maxHeight: 512,
+      imageQuality: 70,
+    );
+    if (picked == null) return;
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+            ),
+            SizedBox(width: 12),
+            Text('Mengompresi & mengunggah foto profil...'),
+          ],
+        ),
+        duration: Duration(seconds: 4),
+      ),
+    );
+
+    final success = await authService.uploadProfilePhoto(File(picked.path));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Foto profil berhasil diperbarui!'),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(authService.errorMessage ?? 'Gagal mengunggah foto'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final authService = Provider.of<AuthService>(context);
+    final npm = authService.currentNpm ?? '-';
+    final nama = authService.currentNama ?? 'Sivitas Akademika';
+    final role = _resolveRole(npm);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        title: const Text('Profil Pengguna', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        backgroundColor: const Color(0xFF0D47A1),
+        foregroundColor: Colors.white,
+        elevation: 0,
+      ),
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF0D47A1), Color(0xFF1976D2)],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+              ),
+              child: Column(
+                children: [
+                  Stack(
+                    children: [
+                      CircleAvatar(
+                        radius: 44,
+                        backgroundColor: Colors.white,
+                        child: CircleAvatar(
+                          radius: 41,
+                          backgroundColor: const Color(0xFF0D47A1),
+                          backgroundImage: (authService.currentPhotoUrl != null && authService.currentPhotoUrl!.isNotEmpty)
+                              ? NetworkImage(authService.currentPhotoUrl!)
+                              : null,
+                          child: (authService.currentPhotoUrl == null || authService.currentPhotoUrl!.isEmpty)
+                              ? Text(
+                                  nama.isNotEmpty ? nama[0].toUpperCase() : 'U',
+                                  style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white),
+                                )
+                              : null,
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: Material(
+                          color: const Color(0xFF0D47A1),
+                          shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 2)),
+                          elevation: 3,
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () => _pickAndUploadPhoto(context, authService),
+                            child: const Padding(
+                              padding: EdgeInsets.all(7),
+                              child: Icon(Icons.camera_alt_rounded, size: 16, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    nama,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      'User ID: $npm • $role',
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'PENGATURAN & AKTIVITAS',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.6),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildMenuTile(
+                    icon: Icons.history_edu_rounded,
+                    color: const Color(0xFF0D47A1),
+                    title: 'Riwayat Peminjaman Buku',
+                    subtitle: 'Daftar buku yang pernah dan sedang Anda pinjam',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (context) => const HistoryScreen()),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildMenuTile(
+                    icon: Icons.lock_reset_rounded,
+                    color: const Color(0xFF0284C7),
+                    title: 'Ubah Kata Sandi',
+                    subtitle: 'Perbarui kata sandi akun perpustakaan Anda',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (context) => const ChangePasswordScreen()),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildMenuTile(
+                    icon: Icons.notifications_none_rounded,
+                    color: const Color(0xFF16A34A),
+                    title: 'Warta & Info Rilis',
+                    subtitle: 'Informasi rilis aplikasi dan pembaruan resmi',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (context) => const NotificationsScreen()),
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _confirmLogout(context),
+                      icon: const Icon(Icons.logout_rounded, color: Colors.redAccent, size: 20),
+                      label: const Text(
+                        'Keluar Akun',
+                        style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Color(0xFFFCA5A5), width: 1.2),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        backgroundColor: const Color(0xFFFEF2F2),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMenuTile({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1E293B).withValues(alpha: 0.02),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ListTile(
+        onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        leading: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: color, size: 22),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A)),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            subtitle,
+            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+          ),
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey, size: 20),
+      ),
+    );
+  }
+}
+
+
+==================== [ .\lib\widgets\secure_avatar_dialog.dart ] ====================
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+class SecureAvatarDialog extends StatefulWidget {
+  final String name;
+  final String? photoUrl;
+  final String? subtitle;
+
+  const SecureAvatarDialog({
+    super.key,
+    required this.name,
+    this.photoUrl,
+    this.subtitle,
+  });
+
+  static const MethodChannel _securityChannel = MethodChannel('perpus_stielm/security');
+
+  static Future<void> enableSecurity() async {
+    try {
+      await _securityChannel.invokeMethod('enableSecure');
+    } catch (_) {}
+  }
+
+  static Future<void> disableSecurity() async {
+    try {
+      await _securityChannel.invokeMethod('disableSecure');
+    } catch (_) {}
+  }
+
+  static Future<void> show(
+    BuildContext context, {
+    required String name,
+    String? photoUrl,
+    String? subtitle,
+  }) {
+    return showDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black87,
+      builder: (_) => SecureAvatarDialog(
+        name: name,
+        photoUrl: photoUrl,
+        subtitle: subtitle,
+      ),
+    );
+  }
+
+  @override
+  State<SecureAvatarDialog> createState() => _SecureAvatarDialogState();
+}
+
+class _SecureAvatarDialogState extends State<SecureAvatarDialog> {
+  @override
+  void initState() {
+    super.initState();
+    // Kunci FLAG_SECURE saat pop-up dibuka
+    SecureAvatarDialog.enableSecurity();
+  }
+
+  @override
+  void dispose() {
+    // Lepas FLAG_SECURE saat pop-up ditutup
+    SecureAvatarDialog.disableSecurity();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasPhoto = widget.photoUrl != null && widget.photoUrl!.isNotEmpty;
+
+    return Center(
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          width: MediaQuery.of(context).size.width * 0.85,
+          constraints: const BoxConstraints(maxWidth: 360),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black38,
+                blurRadius: 20,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header nama & tombol tutup
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                color: const Color(0xFF0D47A1),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.name,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (widget.subtitle != null && widget.subtitle!.isNotEmpty)
+                            Text(
+                              widget.subtitle!,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, color: Colors.white),
+                      onPressed: () => Navigator.of(context).pop(),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Area Pratinjau Foto Profil Persegi
+              AspectRatio(
+                aspectRatio: 1,
+                child: Container(
+                  color: const Color(0xFFF1F5F9),
+                  child: hasPhoto
+                      ? Image.network(
+                          widget.photoUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => _buildFallback(),
+                          loadingBuilder: (_, child, progress) {
+                            if (progress == null) return child;
+                            return const Center(
+                              child: CircularProgressIndicator(strokeWidth: 2.5),
+                            );
+                          },
+                        )
+                      : _buildFallback(),
+                ),
+              ),
+
+              // Keterangan Keamanan Privasi
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                color: const Color(0xFFF8FAFC),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.shield_outlined, size: 14, color: Color(0xFF64748B)),
+                    SizedBox(width: 6),
+                    Text(
+                      'Tangkapan layar diproteksi demi privasi',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFF64748B),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFallback() {
+    return Center(
+      child: CircleAvatar(
+        radius: 64,
+        backgroundColor: const Color(0xFF0D47A1).withValues(alpha: 0.15),
+        child: Text(
+          widget.name.isNotEmpty ? widget.name[0].toUpperCase() : '?',
+          style: const TextStyle(
+            fontSize: 54,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF0D47A1),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+==================== [ .\lib\services\auth_service.dart ] ====================
+
+import 'chat_service.dart';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../utils/hash_helper.dart';
+
+class AuthService extends ChangeNotifier {
+  String? _currentNpm;
+  String? _currentNama;
+  String? _currentProdi;
+  String? _currentRole;
+  String? _currentAksesPosting;
+  String? _currentPhotoUrl;
+  bool _isLoggedIn = false;
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  String? get errorMessage => _errorMessage;
+  String? get currentNpm => _currentNpm;
+  String? get currentNama => _currentNama;
+  String? get currentProdi => _currentProdi;
+  String? get currentRole => _currentRole;
+  String? get currentAksesPosting => _currentAksesPosting;
+  String? get currentPhotoUrl => (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty) ? _currentPhotoUrl : ((_currentNpm != null && _currentNpm!.isNotEmpty) ? ChatService.getAvatar(_currentNpm!) : null);
+  bool get isLoggedIn => _isLoggedIn;
+  bool get isLoading => _isLoading;
+
+  // ========== CHECK SESSION ==========
+  Future<bool> checkSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedNpm = prefs.getString('user_npm');
+    final savedNama = prefs.getString('user_nama');
+    final loggedIn = prefs.getBool('is_logged_in') ?? false;
+    final savedProdi = prefs.getString('user_prodi');
+    final savedRole = prefs.getString('user_role');
+    final savedAkses = prefs.getString('user_akses_posting');
+
+    if (loggedIn && savedNpm != null) {
+      _currentNpm = savedNpm;
+      _currentNama = savedNama ?? savedNpm;
+      _currentProdi = savedProdi ?? 'Umum';
+      _currentRole = savedRole ?? 'Mahasiswa';
+      _currentAksesPosting = savedAkses ?? '';
+      _currentPhotoUrl = prefs.getString('user_photo_url');
+
+        _isLoggedIn = true;
+        notifyListeners();
+      return true;
+    }
+    return false;
+  }
+
+  // ========== LOGIN WITH ROLE ==========
+  Future<Map<String, dynamic>> loginWithRole(String npm, String password) async {
+    final cleanNpm = npm.trim();
+    final cleanPass = password.trim();
+
+    if (cleanNpm.toLowerCase() == 'admin') {
+      if (cleanPass == '0882000256222') {
+        return {'success': true, 'isAdmin': true};
+      } else {
+        return {
+          'success': false,
+          'isAdmin': false,
+          'message': 'Password admin salah!'
+        };
+      }
+    }
+
+    final success = await login(cleanNpm, password);
+    if (success) {
+      return {'success': true, 'isAdmin': false};
+    } else {
+      return {'success': false, 'isAdmin': false, 'message': _errorMessage};
+    }
+  }
+
+  // ========== LOGIN ==========
+  Future<bool> login(String npm, String password) async {
+    _isLoading = true;
+    _isLoggedIn = false;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final cleanNpm = npm.trim();
+      final cleanPass = password.trim();
+      final hashedPass = HashHelper.hashPassword(cleanPass);
+
+      final response = await Supabase.instance.client
+          .from('members')
+          .select()
+          .eq('npm', cleanNpm)
+          .maybeSingle();
+
+      if (response == null) {
+        _errorMessage = 'User ID tidak terdaftar.';
+        return false;
+      }
+
+      final dbPassword = response['password']?.toString().trim() ?? '';
+
+      // Cocokkan terhadap hash SHA-256 (atau teks biasa jika akun belum terkonversi)
+      final isMatch = (dbPassword == hashedPass) || (dbPassword == cleanPass);
+      if (!isMatch) {
+        _errorMessage = 'Kata sandi salah. Silakan coba lagi.';
+        return false;
+      }
+
+      // Upgrade otomatis ke hash acak jika kata sandi di database masih teks biasa
+      if (dbPassword == cleanPass) {
+        await Supabase.instance.client
+            .from('members')
+            .update({'password': hashedPass})
+            .eq('npm', cleanNpm);
+      }
+
+      final status = (response['status'] ?? 'Aktif').toString().trim().toLowerCase();
+      if (status == 'tidak aktif' || status == 'nonaktif') {
+        _errorMessage = 'Akun Anda dinonaktifkan. Hubungi petugas perpustakaan.';
+        return false;
+      }
+
+      _isLoggedIn = true;
+
+        String? foundPhoto = (response['foto'] ?? response['foto_url'] ?? response['avatar_url'] ?? response['photo_url'])?.toString().trim();
+        if (foundPhoto == null || foundPhoto.isEmpty) {
+          try {
+            final cp = await Supabase.instance.client.from('chat_profiles').select('avatar_url').eq('npm', cleanNpm).maybeSingle();
+            if (cp != null && cp['avatar_url'] != null) { final url = cp['avatar_url'].toString().trim(); if (url.isNotEmpty) foundPhoto = url; }
+          } catch (_) {}
+        }
+        _currentPhotoUrl = (foundPhoto != null && foundPhoto.isNotEmpty) ? foundPhoto : null;
+        if (_currentPhotoUrl != null) { ChatService.userAvatars[cleanNpm] = _currentPhotoUrl!; }
+      _currentNpm = cleanNpm;
+
+      final rawNama = response['nama'] ?? response['name'] ?? '';
+      final parsedNama = rawNama.toString().trim();
+      if (parsedNama.isEmpty || parsedNama == cleanNpm) {
+        _currentNama = 'Mahasiswa';
+      } else {
+        _currentNama = parsedNama;
+      }
+
+      final rawProdi = response['prodi'] ?? response['keterangan'] ?? 'Umum';
+      _currentProdi = rawProdi.toString().trim().isNotEmpty ? rawProdi.toString().trim() : 'Umum';
+      _currentRole = (response['role'] ?? 'Mahasiswa').toString().trim();
+      _currentAksesPosting = (response['akses_posting'] ?? '').toString().trim();
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_npm', _currentNpm!);
+      await prefs.setString('user_nama', _currentNama!);
+      await prefs.setString('user_prodi', _currentProdi!);
+      await prefs.setString('user_role', _currentRole!);
+      await prefs.setString('user_akses_posting', _currentAksesPosting!);
+        if (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty) { await prefs.setString('user_photo_url', _currentPhotoUrl!); } // Jangan hapus foto saat login
+      await prefs.setBool('is_logged_in', true);
+
+      return true;
+    } catch (e) {
+      debugPrint('Login Supabase error: $e');
+      _errorMessage = 'Koneksi bermasalah: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // ========== REGISTER ==========
+  Future<bool> register({
+    required String nama,
+    required String npm,
+    required String password,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final cleanNama = nama.trim();
+      final cleanNpm = npm.trim();
+      final hashedPass = HashHelper.hashPassword(password);
+
+      final existing = await Supabase.instance.client
+          .from('members')
+          .select('npm')
+          .eq('npm', cleanNpm)
+          .maybeSingle();
+
+      if (existing != null) {
+        _errorMessage = 'User ID $cleanNpm sudah terdaftar. Silakan login.';
+        return false;
+      }
+
+      await Supabase.instance.client.from('members').insert({
+        'npm': cleanNpm,
+        'nama': cleanNama,
+        'password': hashedPass,
+        'role': 'Mahasiswa',
+        'status': 'Aktif',
+        'prodi': 'Umum',
+      });
+
+      return true;
+    } catch (e) {
+      debugPrint('Register Supabase error: $e');
+      _errorMessage = 'Gagal mendaftar: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // ========== LOGOUT ==========
+  // Unggah foto profil (HANYA kolom foto yang diperbarui, info lain tidak disentuh)
+  Future<void> logout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
+    _isLoggedIn = false;
+    _currentNpm = null;
+    _currentNama = null;
+    _currentProdi = null;
+    _currentRole = null;
+    _currentAksesPosting = null;
+    _currentPhotoUrl = null;
+    notifyListeners();
+  }
+
+  // ========== UPLOAD PROFILE PHOTO ==========
+  Future<bool> uploadProfilePhoto(File imageFile) async {
+    if (_currentNpm == null) return false;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final cleanNpm = _currentNpm!.trim();
+      final storagePath = 'avatars/${cleanNpm}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final client = Supabase.instance.client;
+
+      // 1. Unggah berkas ke bucket campus-media
+      await client.storage.from('campus-media').upload(storagePath, imageFile);
+      final publicUrl = client.storage.from('campus-media').getPublicUrl(storagePath);
+
+      // 2. Simpan permanen ke tabel chat_profiles menggunakan UPSERT
+      try {
+        await client.from('chat_profiles').upsert({
+          'npm': cleanNpm,
+          'name': _currentNama ?? cleanNpm,
+          'avatar_url': publicUrl,
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+      } catch (e) {
+        debugPrint('Upsert chat_profiles error: $e');
+      }
+
+      // 3. Sinkronkan juga ke tabel members jika ada kolom foto
+      try {
+        await client.from('members').update({'foto': publicUrl}).eq('npm', cleanNpm); } catch (_) {} try { await client.from('members').update({'avatar_url': publicUrl}).eq('npm', cleanNpm);
+      } catch (_) {
+        try {
+          await client.from('members').update({'foto_url': publicUrl}).eq('npm', cleanNpm);
+        } catch (_) {
+          try {
+            await client.from('members').update({'photo_url': publicUrl}).eq('npm', cleanNpm);
+          } catch (_) {}
+        }
+      }
+
+      // 4. Perbarui memori & sesi lokal
+      _currentPhotoUrl = publicUrl;
+      ChatService.userAvatars[cleanNpm] = publicUrl;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_photo_url', publicUrl);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('Upload profile photo error: $e');
+      _errorMessage = 'Gagal mengunggah foto profil: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+}
+
+
+==================== [ .\lib\constants\api_constants.dart ] ====================
+
+class ApiConstants {
+  // GAS untuk Pembaca PDF Buku Kita
+  static const String gasMainUrl = 'https://script.google.com/macros/s/AKfycbwDRhX4zplBW6ENpJpJ4lI7g1ksYW3EOFyF0aMNXmmwl2qUsvFAgbimXG_mKtZyfr6H/exec';
+
+  // GAS Mandiri untuk Presensi Digital Web App
+  static const String gasAttendanceUrl = 'https://script.google.com/macros/s/AKfycbzAgt8Uw5b0o27r7RkiI4Rh1c8AZz5e4VYE31Wpu5YwXcJlmopwynnAXJTkw_6rMkz5nw/exec';
+  
+  // Kunci Admin
+  static const String adminSecret = 'perpus_stielm_admin_secret_key';
+}
+
+
+==================== [ .\lib\models\member.dart ] ====================
+
+class Member {
+  final String npm;
+  final String name;
+  final int totalBorrowings;
+
+  Member({
+    required this.npm,
+    required this.name,
+    this.totalBorrowings = 0,
+  });
+
+  // Getter agar kompatibel dengan UI yang memanggil member.nama
+  String get nama => name;
+
+  factory Member.fromJson(dynamic raw) {
+    if (raw is List) {
+      // Sheet pengunjung: [no, Nama, Npm, Password]
+      final nameVal = raw.length > 1 ? raw[1]?.toString().trim() ?? '' : '';
+      final npmVal = raw.length > 2 ? raw[2]?.toString().trim() ?? '' : '';
+      return Member(
+        name: nameVal.isNotEmpty ? nameVal : 'Tanpa Nama',
+        npm: npmVal.isNotEmpty ? npmVal : '-',
+        totalBorrowings: 0,
+      );
+    }
+
+    if (raw is Map) {
+      final json = Map<String, dynamic>.from(raw);
+      final nameVal = (json['Nama'] ?? json['nama'] ?? json['name'] ?? '').toString().trim();
+      final npmVal = (json['Npm'] ?? json['npm'] ?? json['NPM'] ?? json['student_npm'] ?? '').toString().trim();
+      final total = int.tryParse((json['total_borrowings'] ?? json['totalBorrowings'] ?? 0).toString()) ?? 0;
+      return Member(
+        name: nameVal.isNotEmpty ? nameVal : 'Tanpa Nama',
+        npm: npmVal.isNotEmpty ? npmVal : '-',
+        totalBorrowings: total,
+      );
+    }
+
+    return Member(name: 'Tanpa Nama', npm: '-');
+  }
+
+  Map<String, dynamic> toJson() => {
+    'npm': npm,
+    'name': name,
+    'total_borrowings': totalBorrowings,
+  };
+}

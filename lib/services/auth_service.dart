@@ -22,7 +22,9 @@ class AuthService extends ChangeNotifier {
   String? get currentProdi => _currentProdi;
   String? get currentRole => _currentRole;
   String? get currentAksesPosting => _currentAksesPosting;
-  String? get currentPhotoUrl => (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty) ? _currentPhotoUrl : ((_currentNpm != null && _currentNpm!.isNotEmpty) ? ChatService.getAvatar(_currentNpm!) : null);
+  String? get currentPhotoUrl => (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty)
+      ? _currentPhotoUrl
+      : ((_currentNpm != null && _currentNpm!.isNotEmpty) ? ChatService.getAvatar(_currentNpm!) : null);
   bool get isLoggedIn => _isLoggedIn;
   bool get isLoading => _isLoading;
 
@@ -42,10 +44,10 @@ class AuthService extends ChangeNotifier {
       _currentProdi = savedProdi ?? 'Umum';
       _currentRole = savedRole ?? 'Mahasiswa';
       _currentAksesPosting = savedAkses ?? '';
-      _currentPhotoUrl = prefs.getString('user_photo_url');
+      _currentPhotoUrl = prefs.getString('user_photo_url') ?? prefs.getString('photo_url_$savedNpm');
 
-        _isLoggedIn = true;
-        notifyListeners();
+      _isLoggedIn = true;
+      notifyListeners();
       return true;
     }
     return false;
@@ -101,14 +103,12 @@ class AuthService extends ChangeNotifier {
 
       final dbPassword = response['password']?.toString().trim() ?? '';
 
-      // Cocokkan terhadap hash SHA-256 (atau teks biasa jika akun belum terkonversi)
       final isMatch = (dbPassword == hashedPass) || (dbPassword == cleanPass);
       if (!isMatch) {
         _errorMessage = 'Kata sandi salah. Silakan coba lagi.';
         return false;
       }
 
-      // Upgrade otomatis ke hash acak jika kata sandi di database masih teks biasa
       if (dbPassword == cleanPass) {
         await Supabase.instance.client
             .from('members')
@@ -124,15 +124,39 @@ class AuthService extends ChangeNotifier {
 
       _isLoggedIn = true;
 
-        String? foundPhoto = (response['foto'] ?? response['foto_url'] ?? response['avatar_url'] ?? response['photo_url'])?.toString().trim();
-        if (foundPhoto == null || foundPhoto.isEmpty) {
-          try {
-            final cp = await Supabase.instance.client.from('chat_profiles').select('avatar_url').eq('npm', cleanNpm).maybeSingle();
-            if (cp != null && cp['avatar_url'] != null) { final url = cp['avatar_url'].toString().trim(); if (url.isNotEmpty) foundPhoto = url; }
-          } catch (_) {}
+      // 1. Coba ambil dari kolom members
+      String? foundPhoto = (response['foto'] ?? response['foto_url'] ?? response['avatar_url'] ?? response['photo_url'])?.toString().trim();
+
+      // 2. Coba ambil dari tabel chat_profiles
+      if (foundPhoto == null || foundPhoto.isEmpty) {
+        try {
+          final cp = await Supabase.instance.client
+              .from('chat_profiles')
+              .select('avatar_url')
+              .eq('npm', cleanNpm)
+              .maybeSingle();
+          if (cp != null && cp['avatar_url'] != null) {
+            final url = cp['avatar_url'].toString().trim();
+            if (url.isNotEmpty) foundPhoto = url;
+          }
+        } catch (e) {
+          debugPrint('Fetch chat_profiles error: $e');
         }
-        _currentPhotoUrl = (foundPhoto != null && foundPhoto.isNotEmpty) ? foundPhoto : null;
-        if (_currentPhotoUrl != null) { ChatService.userAvatars[cleanNpm] = _currentPhotoUrl!; }
+      }
+
+      // 3. Fallback lokal: Ambil dari cache permanen per-NPM jika database belum ada
+      final prefs = await SharedPreferences.getInstance();
+      if (foundPhoto == null || foundPhoto.isEmpty) {
+        final localPhoto = prefs.getString('photo_url_$cleanNpm');
+        if (localPhoto != null && localPhoto.isNotEmpty) {
+          foundPhoto = localPhoto;
+        }
+      }
+
+      _currentPhotoUrl = (foundPhoto != null && foundPhoto.isNotEmpty) ? foundPhoto : null;
+      if (_currentPhotoUrl != null) {
+        ChatService.userAvatars[cleanNpm] = _currentPhotoUrl!;
+      }
       _currentNpm = cleanNpm;
 
       final rawNama = response['nama'] ?? response['name'] ?? '';
@@ -148,13 +172,15 @@ class AuthService extends ChangeNotifier {
       _currentRole = (response['role'] ?? 'Mahasiswa').toString().trim();
       _currentAksesPosting = (response['akses_posting'] ?? '').toString().trim();
 
-      final prefs = await SharedPreferences.getInstance();
       await prefs.setString('user_npm', _currentNpm!);
       await prefs.setString('user_nama', _currentNama!);
       await prefs.setString('user_prodi', _currentProdi!);
       await prefs.setString('user_role', _currentRole!);
       await prefs.setString('user_akses_posting', _currentAksesPosting!);
-        if (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty) { await prefs.setString('user_photo_url', _currentPhotoUrl!); } // Jangan hapus foto saat login
+      if (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty) {
+        await prefs.setString('user_photo_url', _currentPhotoUrl!);
+        await prefs.setString('photo_url_$cleanNpm', _currentPhotoUrl!);
+      }
       await prefs.setBool('is_logged_in', true);
 
       return true;
@@ -215,10 +241,17 @@ class AuthService extends ChangeNotifier {
   }
 
   // ========== LOGOUT ==========
-  // Unggah foto profil (HANYA kolom foto yang diperbarui, info lain tidak disentuh)
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    // Menghapus data sesi auth saja tanpa menghapus cache foto permanen per NPM
+    await prefs.remove('is_logged_in');
+    await prefs.remove('user_npm');
+    await prefs.remove('user_nama');
+    await prefs.remove('user_prodi');
+    await prefs.remove('user_role');
+    await prefs.remove('user_akses_posting');
+    await prefs.remove('user_photo_url');
+
     _isLoggedIn = false;
     _currentNpm = null;
     _currentNama = null;
@@ -243,36 +276,44 @@ class AuthService extends ChangeNotifier {
       await client.storage.from('campus-media').upload(storagePath, imageFile);
       final publicUrl = client.storage.from('campus-media').getPublicUrl(storagePath);
 
-      // 2. Simpan permanen ke tabel chat_profiles menggunakan UPSERT
+      // 2. Simpan permanen ke tabel chat_profiles dengan onConflict npm
       try {
-        await client.from('chat_profiles').upsert({
-          'npm': cleanNpm,
-          'name': _currentNama ?? cleanNpm,
-          'avatar_url': publicUrl,
-          'updated_at': DateTime.now().toIso8601String(),
-        });
+        await client.from('chat_profiles').upsert(
+          {
+            'npm': cleanNpm,
+            'name': _currentNama ?? cleanNpm,
+            'avatar_url': publicUrl,
+            'updated_at': DateTime.now().toIso8601String(),
+          },
+          onConflict: 'npm',
+        );
       } catch (e) {
         debugPrint('Upsert chat_profiles error: $e');
       }
 
-      // 3. Sinkronkan juga ke tabel members jika ada kolom foto
+      // 3. Sinkronkan ke tabel members
       try {
-        await client.from('members').update({'foto': publicUrl}).eq('npm', cleanNpm); } catch (_) {} try { await client.from('members').update({'avatar_url': publicUrl}).eq('npm', cleanNpm);
-      } catch (_) {
+        await client.from('members').update({'foto': publicUrl}).eq('npm', cleanNpm);
+      } catch (e) {
         try {
-          await client.from('members').update({'foto_url': publicUrl}).eq('npm', cleanNpm);
-        } catch (_) {
+          await client.from('members').update({'avatar_url': publicUrl}).eq('npm', cleanNpm);
+        } catch (e2) {
           try {
-            await client.from('members').update({'photo_url': publicUrl}).eq('npm', cleanNpm);
-          } catch (_) {}
+            await client.from('members').update({'foto_url': publicUrl}).eq('npm', cleanNpm);
+          } catch (e3) {
+            try {
+              await client.from('members').update({'photo_url': publicUrl}).eq('npm', cleanNpm);
+            } catch (_) {}
+          }
         }
       }
 
-      // 4. Perbarui memori & sesi lokal
+      // 4. Simpan ke cache lokal dengan kunci unik per NPM
       _currentPhotoUrl = publicUrl;
       ChatService.userAvatars[cleanNpm] = publicUrl;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('user_photo_url', publicUrl);
+      await prefs.setString('photo_url_$cleanNpm', publicUrl);
       notifyListeners();
       return true;
     } catch (e) {
