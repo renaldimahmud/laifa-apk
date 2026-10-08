@@ -26,6 +26,8 @@ import '../widgets/contact_admin_dialog.dart';
 import '../models/app_settings.dart';
 import 'book_detail_screen.dart';
 import 'scan_attendance_screen.dart';
+import 'kemahasiswaan_screen.dart';
+import 'ppkpt_hotline_screen.dart';
 import 'catalog_screen.dart';
 import 'history_screen.dart';
 import 'borrowing_screen.dart';
@@ -1497,6 +1499,22 @@ class _HomeScreenState extends State<HomeScreen> {
                       Navigator.push(context, MaterialPageRoute(builder: (context) => const ScanAttendanceScreen()));
                     },
                   ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/kemahasiswaan1.png',
+                      label: 'Kemahasiswaan',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const KemahasiswaanScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/ppkpt_hotline1.png',
+                      label: 'PPKPT Hotline',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const PpkptHotlineScreen()));
+                      },
+                    ),
 
                   _buildMetaDivider(),
 
@@ -2219,6 +2237,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
+
 
 
 
