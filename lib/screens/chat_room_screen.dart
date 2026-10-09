@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/chat_service.dart';
+import '../widgets/secure_avatar_dialog.dart';
 
 class ChatRoomScreen extends StatefulWidget {
   final String myNpm;
@@ -409,6 +410,73 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  /// Judul bilah atas: foto lawan bicara, nama, dan centang verifikasi.
+  ///
+  /// Ketuk fotonya untuk membuka pop-up [SecureAvatarDialog] — perlakuan yang
+  /// sama dengan avatar di linimasa: layar dikunci (FLAG_SECURE) selama
+  /// pop-up terbuka sehingga tidak bisa ditangkap layar.
+  Widget _buildRoomTitle() {
+    final avatar = ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar;
+    final hasPhoto = avatar != null && avatar.isNotEmpty;
+
+    return Row(
+      children: [
+        GestureDetector(
+          onTap: () => SecureAvatarDialog.show(
+            context,
+            name: widget.targetName,
+            photoUrl: avatar,
+            subtitle: 'User ID: ${widget.targetNpm}',
+          ),
+          child: CircleAvatar(
+            radius: 18,
+            backgroundColor: Colors.white24,
+            backgroundImage: hasPhoto ? NetworkImage(avatar) : null,
+            child: hasPhoto
+                ? null
+                : Text(
+                    widget.targetName.isNotEmpty ? widget.targetName[0].toUpperCase() : '?',
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                  ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      widget.targetName,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (ChatService.isVerifiedUser(widget.targetRole, widget.targetNpm)) ...[
+                    const SizedBox(width: 4),
+                    const Icon(Icons.verified, color: Colors.lightBlueAccent, size: 15),
+                  ],
+                ],
+              ),
+              if (widget.targetRole != null && widget.targetRole!.isNotEmpty)
+                Text(
+                  widget.targetRole!,
+                  style: const TextStyle(fontSize: 11, color: Colors.white70),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   PreferredSizeWidget _buildSelectionAppBar() {
     return AppBar(
       backgroundColor: const Color(0xFF0A3A82),
@@ -481,7 +549,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   });
                 },
               )
-            : Row(children: [CircleAvatar(radius: 18, backgroundColor: Colors.white24, backgroundImage: ((ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar) != null && (ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar)!.isNotEmpty) ? NetworkImage(ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar!) : null, child: ((ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar) == null || (ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar)!.isEmpty) ? Text(widget.targetName.isNotEmpty ? widget.targetName[0].toUpperCase() : '?', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)) : null), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: Text(widget.targetName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis)), if (ChatService.isVerifiedUser(widget.targetRole, widget.targetNpm)) ...[const SizedBox(width: 4), const Icon(Icons.verified, color: Colors.lightBlueAccent, size: 15)]]), if (widget.targetRole != null && widget.targetRole!.isNotEmpty) Text(widget.targetRole!, style: const TextStyle(fontSize: 11, color: Colors.white70), maxLines: 1, overflow: TextOverflow.ellipsis)]))]),
+            : _buildRoomTitle(),
               actions: [
           if (_isSearching)
             IconButton(

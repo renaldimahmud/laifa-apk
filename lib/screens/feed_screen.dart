@@ -13,9 +13,50 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../services/chat_service.dart';
+import '../widgets/mention_composer.dart';
 import '../widgets/user_avatar.dart';
 import 'chat_room_screen.dart';
 import 'bumk_marketplace_screen.dart';
+
+/// Daftar kanonik reaksi. Emoji hati di sini memakai SATU U+FE0F.
+/// Jangan menambah varian kedua: bandingkan selalu lewat [canonicalReaction].
+const List<String> kReactionEmojis = ['👍', '❤️', '🥰', '😆', '😮', '😢', '😡'];
+
+/// Menyeragamkan emoji reaksi yang tersimpan di server ke bentuk kanonik.
+/// Data lama sempat ditulis dengan dua U+FE0F (`'❤️️'`) sehingga perbandingan
+/// kesamaan dan pemetaan label/warna selalu gagal.
+String canonicalReaction(String raw) {
+  final base = raw.replaceAll('️', '');
+  for (final emoji in kReactionEmojis) {
+    if (emoji.replaceAll('️', '') == base) return emoji;
+  }
+  return raw;
+}
+
+String reactionLabel(String emoji) {
+  switch (canonicalReaction(emoji)) {
+    case '🥰': return 'Peduli';
+    case '😆': return 'Haha';
+    case '😮': return 'Wow';
+    case '😢': return 'Sedih';
+    case '😡': return 'Marah';
+    case '👍':
+    case '❤️':
+    default: return 'Suka';
+  }
+}
+
+Color reactionColor(String emoji) {
+  switch (canonicalReaction(emoji)) {
+    case '❤️':
+    case '🥰': return const Color(0xFFE11D48);
+    case '😆':
+    case '😮': return const Color(0xFFD97706);
+    case '😢': return const Color(0xFF2563EB);
+    case '😡': return const Color(0xFFDC2626);
+    default: return const Color(0xFF1877F2);
+  }
+}
 
 class FeedScreen extends StatefulWidget {
   const FeedScreen({
@@ -61,10 +102,10 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
   bool _isPublishingPost = false;
   double _uploadProgress = 0.0;
-  final ImagePicker _picker = ImagePicker();
 
   bool _isLoadingPosts = false;
   List<Map<String, dynamic>> _cachedFeedDocs = []; // Cache lokal agar tidak flicker/reload saat koneksi berkedip
+  final Set<String> _reactionInFlight = {}; // Serialisasi tulis reaksi per-postingan
 
   // Controller terpisah agar posisi scroll Beranda dan Shared tidak berbenturan
   final ScrollController _berandaScrollController = ScrollController();
@@ -78,6 +119,10 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   Future<List<Map<String, dynamic>>>? _contactsFuture;
   Stream<List<Map<String, dynamic>>>? _navChatStream;
   Stream<List<Map<String, dynamic>>>? _tabChatStream;
+
+  // Pencarian nama kontak di tab Chat
+  final TextEditingController _chatSearchCtrl = TextEditingController();
+  String _chatSearchQuery = '';
 
   final List<String> _mainGroups = const [
     'Umum',
@@ -106,6 +151,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     _berandaScrollController.dispose();
     _sharedScrollController.dispose();
     _searchPostCtrl.dispose();
+    _chatSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -168,7 +214,16 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
           .limit(50);
       if (mounted) {
         setState(() {
-          _cachedFeedDocs = List<Map<String, dynamic>>.from(res);
+          _cachedFeedDocs = List<Map<String, dynamic>>.from(res).map((post) {
+            final reactions = post['user_reactions'];
+            if (reactions is Map) {
+              post['user_reactions'] = {
+                for (final entry in reactions.entries)
+                  entry.key.toString(): canonicalReaction(entry.value.toString()),
+              };
+            }
+            return post;
+          }).toList();
           _isLoadingPosts = false;
         });
       }
@@ -362,307 +417,175 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   }
 
   void _openCreatePostModal({String initialCategory = 'Umum'}) {
-    final contentController = TextEditingController();
-    List<File> selectedImages = [];
     final allowedCats = _getAllowedPostCategories(_selectedGroup);
-    String category = allowedCats.contains(initialCategory)
-        ? initialCategory
-        : (allowedCats.isNotEmpty ? allowedCats.first : 'Umum');
     final effectiveRole = _resolveRole(widget.currentUserRole, widget.currentUserId);
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) {
-          Future<void> pickImage(ImageSource source) async {
-            if (source == ImageSource.gallery) {
-              final remaining = 5 - selectedImages.length;
-              if (remaining <= 0) return;
-              final pickedList = await _picker.pickMultiImage(imageQuality: 70, maxWidth: 1080);
-              if (pickedList.isNotEmpty) {
-                setModalState(() {
-                  for (final p in pickedList.take(remaining)) {
-                    selectedImages.add(File(p.path));
-                  }
-                });
-              }
-            } else {
-              if (selectedImages.length >= 5) return;
-              final picked = await _picker.pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1080);
-              if (picked != null) {
-                setModalState(() {
-                  selectedImages.add(File(picked.path));
-                });
-              }
-            }
-          }
-
-          return Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            padding: EdgeInsets.only(
-              left: 20, right: 20, top: 14,
-              bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40, height: 4,
-                      decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Buat Postingan Baru', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
-                    ],
-                  ),
-                  const Divider(height: 1),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      UserAvatar(
-                        npm: widget.currentUserId,
-                        name: widget.currentUserName,
-                        radius: 20,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(widget.currentUserName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                            Text('$effectiveRole • $_selectedGroup', style: const TextStyle(fontSize: 11.5, color: Color(0xFF1769FF))),
-                          ],
-                        ),
-                      ),
-                      DropdownButton<String>(
-                        value: allowedCats.contains(category) ? category : (allowedCats.isNotEmpty ? allowedCats.first : 'Umum'),
-                        underline: const SizedBox(),
-                        items: allowedCats.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setModalState(() => category = val);
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: contentController,
-                    maxLines: 4,
-                    decoration: InputDecoration(
-                      hintText: 'Apa insight atau info yang ingin dibagikan?',
-                      hintStyle: TextStyle(fontSize: 13.5, color: Colors.grey.shade400),
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFC),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
-                    ),
-                  ),
-                  if (selectedImages.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      height: 80,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: selectedImages.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 8),
-                        itemBuilder: (context, idx) => Stack(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: Image.file(selectedImages[idx], width: 80, height: 80, fit: BoxFit.cover),
-                            ),
-                            Positioned(
-                              top: 2, right: 2,
-                              child: InkWell(
-                                onTap: () => setModalState(() => selectedImages.removeAt(idx)),
-                                child: Container(
-                                  padding: const EdgeInsets.all(2),
-                                  decoration: const BoxDecoration(color: Colors.black87, shape: BoxShape.circle),
-                                  child: const Icon(Icons.close, color: Colors.white, size: 12),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.photo_library_rounded, color: Color(0xFF10B981)),
-                        onPressed: () => pickImage(ImageSource.gallery),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF1769FF)),
-                        onPressed: () => pickImage(ImageSource.camera),
-                      ),
-                      const Spacer(),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF1769FF),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        icon: const Icon(Icons.send_rounded, size: 16),
-                        label: const Text('Kirim'),
-                        onPressed: () {
-                          final text = contentController.text.trim();
-                          final imgs = List<File>.from(selectedImages);
-                          if (text.isEmpty && imgs.isEmpty) return;
-
-                          // Sabuk pengaman terakhir: mahasiswa tidak boleh
-                          // menulis ke 'Akademik'. Bila kategori itu lolos,
-                          // pindahkan ke 'Kreatif'.
-                          final safeCategory =
-                              (effectiveRole == 'Mahasiswa' && category.toLowerCase() == 'akademik')
-                                  ? 'Kreatif'
-                                  : category;
-
-                          final messenger = ScaffoldMessenger.of(context);
-                          Navigator.pop(ctx);
-
-                          setState(() {
-                            _isPublishingPost = true;
-                            _uploadProgress = 0.2;
-                          });
-
-                          () async {
-                            try {
-                              final List<String> urls = [];
-                              for (int i = 0; i < imgs.length; i++) {
-                                final u = await _uploadImageToDrive(imgs[i]);
-                                if (u != null) urls.add(u);
-                                if (mounted) {
-                                  setState(() {
-                                    _uploadProgress = 0.2 + (0.7 * ((i + 1) / imgs.length));
-                                  });
-                                }
-                              }
-                              await Supabase.instance.client.from('feed_posts').insert({
-                                'author_name': widget.currentUserName,
-                                'author_role': effectiveRole,
-                                'author_id': widget.currentUserId,
-                                'group': _selectedGroup,
-                                'category': safeCategory,
-                                'content': text,
-                                'image_url': urls.isNotEmpty ? urls.first : null,
-                                'image_urls': urls,
-                                'likes_count': 0,
-                                'liked_by': <String>[],
-                                'user_reactions': <String, dynamic>{},
-                                'comments_count': 0,
-                              });
-                              _fetchPosts(isRefresh: true);
-                            } catch (e) {
-                              if (mounted) {
-                                messenger.showSnackBar(SnackBar(content: Text('Gagal kirim: $e')));
-                              }
-                            } finally {
-                              if (mounted) {
-                                setState(() {
-                                  _isPublishingPost = false;
-                                  _uploadProgress = 0.0;
-                                });
-                              }
-                            }
-                          }();
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
+      builder: (ctx) => _CreatePostSheet(
+        userName: widget.currentUserName,
+        userId: widget.currentUserId,
+        roleLabel: effectiveRole,
+        groupLabel: _selectedGroup,
+        categories: allowedCats,
+        initialCategory: initialCategory,
+        onPublish: (text, images, category) => _publishPost(text, images, category, effectiveRole),
       ),
     );
   }
 
-  Future<void> _toggleLike(String postId, List<dynamic> likedBy) async {
-    final client = Supabase.instance.client;
-    final updatedLikedBy = List<dynamic>.from(likedBy);
-    final isLiked = updatedLikedBy.contains(widget.currentUserId);
-    if (isLiked) {
-      updatedLikedBy.remove(widget.currentUserId);
-    } else {
-      updatedLikedBy.add(widget.currentUserId);
-    }
-
-    // Update tampilan instan 0 milidetik di memori
+  /// Unggah gambar lalu simpan postingan. Tetap di [FeedScreenState] karena
+  /// sheet sudah ditutup (terdispose) saat proses ini berjalan.
+  Future<void> _publishPost(
+    String text,
+    List<File> images,
+    String category,
+    String effectiveRole,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    // Sabuk pengaman terakhir: mahasiswa tidak boleh menulis ke 'Akademik'.
+    // Bila kategori itu lolos (mis. sheet sudah terbuka sebelum aturan ini
+    // berlaku), pindahkan ke 'Kreatif'.
+    final safeCategory =
+        (effectiveRole == 'Mahasiswa' && category.toLowerCase() == 'akademik')
+            ? 'Kreatif'
+            : category;
     setState(() {
-      final idx = _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
-      if (idx != -1) {
-        final post = Map<String, dynamic>.from(_cachedFeedDocs[idx]);
-        final reactions = Map<String, dynamic>.from(post['user_reactions'] ?? {});
-        if (isLiked) {
-          reactions.remove(widget.currentUserId);
-        } else {
-          reactions[widget.currentUserId] = '❤️️';
-        }
-        post['liked_by'] = updatedLikedBy;
-        post['likes_count'] = updatedLikedBy.length;
-        post['user_reactions'] = reactions;
-        _cachedFeedDocs[idx] = post;
-      }
+      _isPublishingPost = true;
+      _uploadProgress = 0.2;
     });
-
     try {
-      final res = await client.from('feed_posts').select('user_reactions').eq('id', int.tryParse(postId) ?? postId).maybeSingle();
-      final userReactions = Map<String, dynamic>.from(res?['user_reactions'] ?? {});
-      if (isLiked) {
-        userReactions.remove(widget.currentUserId);
-      } else {
-        userReactions[widget.currentUserId] = '❤️️';
+      final List<String> urls = [];
+      for (int i = 0; i < images.length; i++) {
+        final u = await _uploadImageToDrive(images[i]);
+        if (u != null) urls.add(u);
+        if (mounted) {
+          setState(() => _uploadProgress = 0.2 + (0.7 * ((i + 1) / images.length)));
+        }
       }
-      await client.from('feed_posts').update({
-        'likes_count': updatedLikedBy.length,
-        'liked_by': updatedLikedBy,
-        'user_reactions': userReactions,
-      }).eq('id', int.tryParse(postId) ?? postId);
+      final inserted = await Supabase.instance.client.from('feed_posts').insert({
+        'author_name': widget.currentUserName,
+        'author_role': effectiveRole,
+        'author_id': widget.currentUserId,
+        'group': _selectedGroup,
+        'category': safeCategory,
+        'content': text,
+        'image_url': urls.isNotEmpty ? urls.first : null,
+        'image_urls': urls,
+        'likes_count': 0,
+        'liked_by': <String>[],
+        'user_reactions': <String, dynamic>{},
+        'comments_count': 0,
+      }).select('id').single();
+
+      final newPostId = (inserted['id'] ?? '').toString();
+      await _notifyMentionedUsers(text, newPostId);
+      await _fetchPosts(isRefresh: true);
     } catch (e) {
-      debugPrint('Error like: $e');
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text('Gagal kirim: $e')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isPublishingPost = false;
+          _uploadProgress = 0.0;
+        });
+      }
     }
   }
-  Future<void> _applyPostReaction(String postId, String emoji) async {
-    final client = Supabase.instance.client;
+
+  /// Kirim notifikasi ke civitas yang benar-benar di-tag `@` pada postingan.
+  Future<void> _notifyMentionedUsers(String text, String postId) async {
+    if (postId.isEmpty || !text.contains('@')) return;
+    final mentioned = MentionAutocomplete.mentionedProfilesIn(text);
+    if (mentioned.isEmpty) return;
     try {
-      final res = await client.from('feed_posts').select('liked_by, user_reactions').eq('id', int.tryParse(postId) ?? postId).maybeSingle();
-      if (res == null) return;
-      final likedBy = List<dynamic>.from(res['liked_by'] ?? []);
-      final userReactions = Map<String, dynamic>.from(res['user_reactions'] ?? {});
-      if (userReactions[widget.currentUserId] == emoji) {
-        userReactions.remove(widget.currentUserId);
-        likedBy.remove(widget.currentUserId);
-      } else {
-        if (!likedBy.contains(widget.currentUserId)) {
-          likedBy.add(widget.currentUserId);
-        }
-        userReactions[widget.currentUserId] = emoji;
+      final notifs = <Map<String, dynamic>>[];
+      for (final profile in mentioned) {
+        final recipientId = (profile['npm'] ?? '').toString().trim();
+        if (recipientId.isEmpty || recipientId == widget.currentUserId) continue;
+        notifs.add({
+          'recipient_id': recipientId,
+          'sender_id': widget.currentUserId,
+          'sender_name': widget.currentUserName,
+          'type': 'mention',
+          'post_id': postId,
+          'comment': text,
+          'is_read': false,
+          'created_at': DateTime.now().toIso8601String(),
+        });
       }
-      await client.from('feed_posts').update({
+      if (notifs.isNotEmpty) {
+        await Supabase.instance.client.from('notifications').insert(notifs);
+      }
+    } catch (e) {
+      debugPrint('Error notifikasi mention postingan: $e');
+    }
+  }
+
+  /// Jalur tulis tunggal untuk reaksi postingan.
+  /// [emoji] `null` berarti hapus reaksi. Pembaruan tampilan dilakukan optimistis
+  /// dari cache lokal, lalu disinkronkan ke server.
+  Future<void> _setPostReaction(String postId, String? emoji) async {
+    if (_reactionInFlight.contains(postId)) return;
+
+    final idx = _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
+    if (idx == -1) return;
+
+    final current = Map<String, dynamic>.from(_cachedFeedDocs[idx]);
+    final likedBy = List<dynamic>.from(current['liked_by'] ?? []);
+    final reactions = Map<String, dynamic>.from(current['user_reactions'] ?? {});
+    final me = widget.currentUserId;
+
+    if (emoji == null) {
+      reactions.remove(me);
+      likedBy.remove(me);
+    } else {
+      reactions[me] = emoji;
+      if (!likedBy.contains(me)) likedBy.add(me);
+    }
+
+    // Ganti map lama dengan salinan baru agar widget menerima referensi segar.
+    final updated = Map<String, dynamic>.from(current);
+    updated['user_reactions'] = reactions;
+    updated['liked_by'] = likedBy;
+    updated['likes_count'] = likedBy.length;
+    setState(() => _cachedFeedDocs[idx] = updated);
+
+    _reactionInFlight.add(postId);
+    try {
+      await Supabase.instance.client.from('feed_posts').update({
         'likes_count': likedBy.length,
         'liked_by': likedBy,
-        'user_reactions': userReactions,
+        'user_reactions': reactions,
       }).eq('id', int.tryParse(postId) ?? postId);
     } catch (e) {
       debugPrint('Error reaction: $e');
+    } finally {
+      _reactionInFlight.remove(postId);
     }
+  }
+
+  String? _myReactionOf(String postId) {
+    final idx = _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
+    if (idx == -1) return null;
+    final reactions = Map<String, dynamic>.from(_cachedFeedDocs[idx]['user_reactions'] ?? {});
+    final mine = reactions[widget.currentUserId];
+    return mine == null ? null : canonicalReaction(mine.toString());
+  }
+
+  /// Ketuk tombol: 👍 bila belum bereaksi, batalkan bila sudah bereaksi.
+  Future<void> _toggleLike(String postId, List<dynamic> likedBy) async {
+    await _setPostReaction(postId, _myReactionOf(postId) == null ? '👍' : null);
+  }
+
+  /// Pilih dari pill emoji: ketuk emoji yang sama akan membatalkan reaksi.
+  Future<void> _applyPostReaction(String postId, String emoji) async {
+    final current = _myReactionOf(postId);
+    await _setPostReaction(postId, current == canonicalReaction(emoji) ? null : canonicalReaction(emoji));
   }
 
   void _showEditPostDialog(String postId, String currentContent) {
@@ -1174,6 +1097,41 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: TextField(
+              controller: _chatSearchCtrl,
+              onChanged: (val) => setState(() => _chatSearchQuery = val),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Cari nama atau User ID...',
+                hintStyle: const TextStyle(fontSize: 13.5, color: Colors.grey),
+                prefixIcon: const Icon(Icons.search_rounded, size: 20, color: Color(0xFF64748B)),
+                suffixIcon: _chatSearchQuery.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        tooltip: 'Hapus pencarian',
+                        onPressed: () {
+                          _chatSearchCtrl.clear();
+                          setState(() => _chatSearchQuery = '');
+                        },
+                      ),
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide(color: Colors.grey.shade300),
+                ),
+                filled: true,
+                fillColor: const Color(0xFFF1F5F9),
+              ),
+            ),
+          ),
           const Divider(height: 1),
           Expanded(
             child: FutureBuilder<List<Map<String, dynamic>>>(
@@ -1237,11 +1195,42 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                         }
                       });
 
+                      // Saring sesuai kata kunci pencarian (nama / User ID / peran)
+                      final query = _chatSearchQuery.trim().toLowerCase();
+                      final visibleContacts = query.isEmpty
+                          ? sortedContacts
+                          : sortedContacts.where((c) {
+                              final name = (c['name'] ?? '').toString().toLowerCase();
+                              final npm = (c['npm'] ?? '').toString().toLowerCase();
+                              final role = (c['role'] ?? '').toString().toLowerCase();
+                              return name.contains(query) || npm.contains(query) || role.contains(query);
+                            }).toList();
+
+                      if (visibleContacts.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.search_off_rounded, size: 48, color: Colors.grey),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Tidak ada kontak bernama "$_chatSearchQuery".',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
                       return ListView.separated(
-                        itemCount: sortedContacts.length,
+                        itemCount: visibleContacts.length,
                         separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
                         itemBuilder: (context, i) {
-                          final c = sortedContacts[i];
+                          final c = visibleContacts[i];
                           final name = c['name'] ?? 'Civitas';
                           final userId = (c['npm'] ?? '-').toString().trim();
                           final unread = unreadCounts[userId] ?? 0;
@@ -1443,35 +1432,53 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(top: BorderSide(color: Color(0xFFE2E8F0), width: 1)),
+          gradient: const LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: _navGradientColors,
+            stops: _navGradientStops,
+          ),
+          border: const Border(top: BorderSide(color: Color(0x40FFFFFF), width: 1)),
           boxShadow: [
-            BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, -2)),
+            BoxShadow(color: const Color(0xFF0C3E8C).withValues(alpha: 0.30), blurRadius: 18, offset: const Offset(0, -4)),
           ],
         ),
         child: SafeArea(
-          child: SizedBox(
-            height: 58,
+          child: Container(
+            height: 64,
+            // Selubung gelap tipis dari atas ke bawah: meredupkan sisi kuning
+            // yang terang saja, sehingga gradasinya tetap terlihat utuh.
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x00000000), Color(0x26000000)],
+              ),
+            ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildBottomNavItem(0, Icons.home_rounded, 'Beranda'),
-                StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _navChatStream,
-                  builder: (context, snapshot) {
-                    final incoming = snapshot.data ?? [];
-                    final unreadCount = incoming.where((m) => m['is_read'] == false).length;
-                    return _buildBottomNavItem(
-                      1,
-                      Icons.chat_bubble_outline_rounded,
-                      'Chat',
-                      badgeCount: unreadCount,
-                    );
-                  },
+                Expanded(child: Center(child: _buildBottomNavItem(0, Icons.home_rounded, 'Beranda'))),
+                Expanded(
+                  child: Center(
+                    child: StreamBuilder<List<Map<String, dynamic>>>(
+                      stream: _navChatStream,
+                      builder: (context, snapshot) {
+                        final incoming = snapshot.data ?? [];
+                        final unreadCount = incoming.where((m) => m['is_read'] == false).length;
+                        return _buildBottomNavItem(
+                          1,
+                          Icons.chat_bubble_outline_rounded,
+                          'Chat',
+                          activeIcon: Icons.chat_bubble_rounded,
+                          badgeCount: unreadCount,
+                        );
+                      },
+                    ),
+                  ),
                 ),
-                _buildBottomNavItem(2, Icons.share_outlined, 'Shared'),
-                _buildBottomNavItem(3, Icons.groups_outlined, 'Grup'),
-                _buildBottomNavItem(4, Icons.storefront_outlined, 'BUMK'),
+                Expanded(child: Center(child: _buildBottomNavItem(2, Icons.share_outlined, 'Shared', activeIcon: Icons.share_rounded))),
+                Expanded(child: Center(child: _buildBottomNavItem(3, Icons.groups_outlined, 'Grup', activeIcon: Icons.groups_rounded))),
+                Expanded(child: Center(child: _buildBottomNavItem(4, Icons.storefront_outlined, 'BUMK', activeIcon: Icons.storefront_rounded))),
               ],
             ),
           ),
@@ -1495,9 +1502,37 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   );
   }
 
-  Widget _buildBottomNavItem(int index, IconData icon, String label, {int badgeCount = 0}) {
+  // ---- Palet bottom bar: biru kampus melebur ke kuning emas ----
+  // Biru TIDAK diinterpolasi panjang ke kuning: titik tengah campuran dua warna
+  // itu jatuh di abu-abu kehijauan yang terbaca kotor sekaligus memucatkan
+  // tulisan putih di tengah bar. Jadi biru ditahan rata sampai 0.47, lalu
+  // lompat ke kuning lewat seam pendek 6% yang berpusat tepat di tengah bar
+  // (0.50), dan ujungnya memakai amber lebih tua supaya teks putih di sisi
+  // emas tetap terbaca.
+  // Warna sengaja diredam (bukan biru/kuning jenuh penuh) agar tidak mencolok.
+  static const List<Color> _navGradientColors = [
+    Color(0xFF0C3E8C),
+    Color(0xFF1660D6),
+    Color(0xFF1660D6),
+    Color(0xFFE3AF33),
+    Color(0xFFD08D1E),
+  ];
+  static const List<double> _navGradientStops = [0.0, 0.24, 0.47, 0.53, 1.0];
+
+  /// Bayangan tipis pada ikon & label: pengangkat kontras tulisan putih di
+  /// atas sisi kuning yang terang.
+  static const List<Shadow> _navTextShadows = [
+    Shadow(color: Color(0x73000000), blurRadius: 3, offset: Offset(0, 1)),
+  ];
+
+  Widget _buildBottomNavItem(
+    int index,
+    IconData icon,
+    String label, {
+    IconData? activeIcon,
+    int badgeCount = 0,
+  }) {
     final isSelected = _currentNavIndex == index;
-    final color = isSelected ? const Color(0xFF1769FF) : const Color(0xFF64748B);
 
     return InkWell(
       onTap: () {
@@ -1506,16 +1541,39 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
           _visitedTabs.add(index);
         });
       },
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      borderRadius: BorderRadius.circular(18),
+      splashColor: Colors.white.withValues(alpha: 0.20),
+      highlightColor: Colors.white.withValues(alpha: 0.12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        // Padding sengaja tetap sama di kedua keadaan: kapsul aktif hanya
+        // menambah lapisan dekorasi, jadi ikon tidak bergeser saat berpindah tab.
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          // Kapsul kaca (frosted) untuk tab aktif: putih transparan + garis tepi
+          // putih tipis, sehingga gradasi di belakangnya masih menembus.
+          color: isSelected ? Colors.white.withValues(alpha: 0.22) : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isSelected ? Colors.white.withValues(alpha: 0.60) : Colors.transparent,
+          ),
+          boxShadow: isSelected
+              ? [BoxShadow(color: Colors.black.withValues(alpha: 0.22), blurRadius: 10, offset: const Offset(0, 3))]
+              : null,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Stack(
               clipBehavior: Clip.none,
               children: [
-                Icon(icon, color: color, size: 22),
+                Icon(
+                  isSelected ? (activeIcon ?? icon) : icon,
+                  color: Colors.white,
+                  size: 22,
+                  shadows: _navTextShadows,
+                ),
                 if (badgeCount > 0)
                   Positioned(
                     top: -5,
@@ -1543,8 +1601,23 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                   ),
               ],
             ),
-            const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 10.5, fontWeight: isSelected ? FontWeight.bold : FontWeight.w500, color: color)),
+            const SizedBox(height: 3),
+            // FittedBox: jaga label tetap utuh di kolom selebar 1/5 layar,
+            // termasuk saat pengguna memperbesar ukuran font Android.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  letterSpacing: 0.2,
+                  color: Colors.white,
+                  shadows: _navTextShadows,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -1597,36 +1670,95 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
   bool get wantKeepAlive => true;
   bool _isSavingContent = false;
 
-  void _showReactionPickerSheet(BuildContext context) {
-    showModalBottomSheet(
+  /// Penghubung posisi pill ke tombol reaksi. LayerLink tidak bergantung pada
+  /// sistem koordinat mana pun, sehingga aman meski halaman dialog dibungkus
+  /// SafeArea oleh showGeneralDialog.
+  final LayerLink _reactionLink = LayerLink();
+
+  /// Popup emoji melayang tepat di atas tombol reaksi, ala Meta.
+  ///
+  /// Memakai [showGeneralDialog], bukan OverlayEntry mentah: kartu ini hidup di
+  /// dalam ListView dan bisa dibuang kapan saja oleh filter pencarian, refresh,
+  /// atau penghapusan postingan — Navigator akan membersihkan route-nya sendiri,
+  /// sehingga tidak ada pill yatim maupun setState setelah dispose.
+  void _showReactionPicker(BuildContext context) {
+    const pillHeight = 52.0;
+
+    showGeneralDialog(
       context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (bCtx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Tanggapi Postingan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  for (final emoji in ['👍', '❤️', '🥰', '😆', '😮', '😢', '😡'])
-                    InkWell(
-                      onTap: () {
-                        Navigator.pop(bCtx);
-                        widget.onApplyReaction(widget.postId, emoji);
-                      },
-                      child: Text(emoji, style: const TextStyle(fontSize: 28)),
+      useRootNavigator: true,
+      barrierDismissible: true,
+      barrierLabel: 'Tutup pilihan reaksi',
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 160),
+      pageBuilder: (_, __, ___) => const SizedBox.shrink(),
+      transitionBuilder: (ctx, anim, _, __) {
+        return CompositedTransformFollower(
+          link: _reactionLink,
+          // Sembunyikan bila tombol sudah tidak ada (kartu dibuang saat pill terbuka).
+          showWhenUnlinked: false,
+          // Sudut kiri-bawah pill menempel pada sudut kiri-atas tombol, sehingga
+          // pill memanjang ke kanan — tombol reaksi selalu berada di paling kiri.
+          targetAnchor: Alignment.topLeft,
+          followerAnchor: Alignment.bottomLeft,
+          offset: const Offset(0, -8),
+          // Halaman dialog menerima constraint ketat seukuran layar. Align
+          // melonggarkannya agar Container di bawah ini tetap berukuran pill,
+          // bukan dipaksa sebesar layar.
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: FadeTransition(
+              opacity: anim,
+              // Material, bukan Container: InkWell menuntut leluhur Material, dan
+              // halaman showGeneralDialog tidak menyediakannya seperti bottom sheet.
+              child: Material(
+                color: Colors.white,
+                elevation: 8,
+                borderRadius: BorderRadius.circular(30),
+                clipBehavior: Clip.antiAlias,
+                child: SizedBox(
+                  // Lebar mengikuti isi (bukan dipatok) agar tidak overflow saat
+                  // metrik font emoji sedikit berbeda antar perangkat.
+                  height: pillHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < kReactionEmojis.length; i++)
+                          ScaleTransition(
+                            alignment: Alignment.bottomCenter,
+                            scale: Tween<double>(begin: 0.2, end: 1).animate(
+                              CurvedAnimation(
+                                parent: anim,
+                                curve: Interval(
+                                  (i * 0.07).clamp(0.0, 0.6),
+                                  (0.45 + i * 0.07).clamp(0.0, 1.0),
+                                  curve: Curves.easeOutBack,
+                                ),
+                              ),
+                            ),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () {
+                                Navigator.of(ctx).pop();
+                                widget.onApplyReaction(widget.postId, kReactionEmojis[i]);
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                                child: Text(kReactionEmojis[i], style: const TextStyle(fontSize: 24)),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                ],
+                  ),
+                ),
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -1695,7 +1827,19 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     final likes = int.tryParse(widget.data['likes_count']?.toString() ?? '0') ?? 0;
     final commentsCount = int.tryParse(widget.data['comments_count']?.toString() ?? '0') ?? 0;
     final likedBy = (widget.data['liked_by'] as List<dynamic>?) ?? [];
-    final isLiked = likedBy.contains(widget.currentUserId);
+    final Map<String, dynamic> userReactions =
+        Map<String, dynamic>.from(widget.data['user_reactions'] as Map? ?? {});
+    final String? myReaction = userReactions[widget.currentUserId] == null
+        ? null
+        : canonicalReaction(userReactions[widget.currentUserId].toString());
+    // Ringkasan ala Facebook: 2 emoji terbanyak + total orang yang bereaksi.
+    final Map<String, int> reactionTally = {};
+    for (final value in userReactions.values) {
+      final key = canonicalReaction(value.toString());
+      reactionTally[key] = (reactionTally[key] ?? 0) + 1;
+    }
+    final reactionTopEmojis = reactionTally.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
     final timeAgo = widget.formatTimeAgo(widget.data['created_at']);
     final bool canDelete = widget.currentUserId == authorId || widget.currentUserRole.toLowerCase().contains('admin');
 
@@ -1786,7 +1930,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                   ? SmartVideoTitleDisplay(content: content, videoId: ytId, fontSize: 14)
                   : tiktokUrl != null
                       ? SmartTiktokTitleDisplay(content: content, tiktokUrl: tiktokUrl, fontSize: 14)
-                      : Text(content, style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF1E293B))),
+                      : MentionText(content, style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF1E293B))),
             ),
           if (allImageUrls.isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -1827,17 +1971,57 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: Row(
               children: [
-                InkWell(
-                  onTap: () => widget.onToggleLike(widget.postId, likedBy),
-                  onLongPress: () => _showReactionPickerSheet(context),
-                  child: Row(
-                    children: [
-                      Icon(isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded, size: 22, color: isLiked ? Colors.red : const Color(0xFF64748B)),
-                      const SizedBox(width: 6),
-                      Text('$likes', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isLiked ? Colors.red : const Color(0xFF475569))),
-                    ],
+                CompositedTransformTarget(
+                  link: _reactionLink,
+                  child: InkWell(
+                    onTap: () => widget.onToggleLike(widget.postId, likedBy),
+                    onLongPress: () => _showReactionPicker(context),
+                    child: Row(
+                      children: [
+                        if (myReaction != null)
+                          Text(myReaction, style: const TextStyle(fontSize: 19))
+                        else
+                          const Icon(Icons.favorite_border_rounded, size: 22, color: Color(0xFF64748B)),
+                        const SizedBox(width: 6),
+                        Text(
+                          myReaction != null ? reactionLabel(myReaction) : 'Suka',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: myReaction != null ? reactionColor(myReaction) : const Color(0xFF475569),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
+                if (reactionTopEmojis.isNotEmpty || likes > 0) ...[
+                  const SizedBox(width: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(color: const Color(0xFFE2E8F0), width: 0.8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (reactionTopEmojis.isNotEmpty) ...[
+                          Text(
+                            reactionTopEmojis.take(2).map((e) => e.key).join(''),
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          const SizedBox(width: 3),
+                        ],
+                        Text(
+                          '$likes',
+                          style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B), fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(width: 22),
                 InkWell(
                   onTap: () => widget.onOpenComments(widget.postId, authorId, author),
@@ -1877,31 +2061,268 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
   }
 }
 
-class PostImageCarousel extends StatefulWidget {
+/// Isi modal "Buat Postingan Baru".
+///
+/// Dipisah menjadi StatefulWidget (dulu StatefulBuilder) agar controller,
+/// FocusNode, dan listener mention punya siklus dispose yang benar — dengan
+/// StatefulBuilder semuanya bocor setiap kali sheet dibuka.
+class _CreatePostSheet extends StatefulWidget {
+  const _CreatePostSheet({
+    required this.userName,
+    required this.userId,
+    required this.roleLabel,
+    required this.groupLabel,
+    required this.categories,
+    required this.initialCategory,
+    required this.onPublish,
+  });
+
+  final String userName;
+  final String userId;
+  final String roleLabel;
+  final String groupLabel;
+  final List<String> categories;
+  final String initialCategory;
+  final void Function(String text, List<File> images, String category) onPublish;
+
+  @override
+  State<_CreatePostSheet> createState() => _CreatePostSheetState();
+}
+
+class _CreatePostSheetState extends State<_CreatePostSheet> {
+  static const int _maxImages = 5;
+
+  final TextEditingController _ctrl = TextEditingController();
+  final FocusNode _focus = FocusNode();
+  final ImagePicker _picker = ImagePicker();
+  final MentionAutocomplete _mentions = MentionAutocomplete();
+  final List<File> _images = [];
+
+  late String _category;
+  bool _showSuggestions = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _category = widget.categories.contains(widget.initialCategory)
+        ? widget.initialCategory
+        : (widget.categories.isNotEmpty ? widget.categories.first : 'Umum');
+    _ctrl.addListener(_onTextChanged);
+    _mentions.loadCivitas();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.removeListener(_onTextChanged);
+    _ctrl.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _onTextChanged() {
+    _mentions.handleTextChanged(_ctrl);
+    if (!mounted) return;
+    final visible = _mentions.isVisible;
+    if (visible != _showSuggestions) {
+      setState(() => _showSuggestions = visible);
+    } else if (visible) {
+      setState(() {});
+    }
+  }
+
+  void _selectMention(Map<String, dynamic> user) {
+    if (_mentions.select(_ctrl, user)) {
+      setState(() => _showSuggestions = false);
+      _focus.requestFocus();
+    }
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    if (source == ImageSource.gallery) {
+      final remaining = _maxImages - _images.length;
+      if (remaining <= 0) return;
+      final pickedList = await _picker.pickMultiImage(imageQuality: 70, maxWidth: 1080);
+      if (pickedList.isNotEmpty) {
+        setState(() {
+          for (final p in pickedList.take(remaining)) {
+            _images.add(File(p.path));
+          }
+        });
+      }
+    } else {
+      if (_images.length >= _maxImages) return;
+      final picked = await _picker.pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1080);
+      if (picked != null) {
+        setState(() => _images.add(File(picked.path)));
+      }
+    }
+  }
+
+  void _submit() {
+    final text = _ctrl.text.trim();
+    final images = List<File>.from(_images);
+    if (text.isEmpty && images.isEmpty) return;
+    Navigator.pop(context);
+    widget.onPublish(text, images, _category);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: EdgeInsets.only(
+        left: 20, right: 20, top: 14,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40, height: 4,
+                decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Buat Postingan Baru', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+              ],
+            ),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                UserAvatar(npm: widget.userId, name: widget.userName, radius: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.userName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                      Text('${widget.roleLabel} • ${widget.groupLabel}', style: const TextStyle(fontSize: 11.5, color: Color(0xFF1769FF))),
+                    ],
+                  ),
+                ),
+                DropdownButton<String>(
+                  value: _category,
+                  underline: const SizedBox(),
+                  items: widget.categories.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => _category = val);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (_showSuggestions)
+              MentionSuggestions(
+                suggestions: _mentions.suggestions,
+                onSelected: _selectMention,
+              ),
+            TextField(
+              controller: _ctrl,
+              focusNode: _focus,
+              maxLines: 4,
+              decoration: InputDecoration(
+                hintText: 'Apa insight atau info yang ingin dibagikan? Ketik @ untuk menandai orang.',
+                hintStyle: TextStyle(fontSize: 13.5, color: Colors.grey.shade400),
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+              ),
+            ),
+            if (_images.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 80,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _images.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (context, idx) => Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.file(_images[idx], width: 80, height: 80, fit: BoxFit.cover),
+                      ),
+                      Positioned(
+                        top: 2, right: 2,
+                        child: InkWell(
+                          onTap: () => setState(() => _images.removeAt(idx)),
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: const BoxDecoration(color: Colors.black87, shape: BoxShape.circle),
+                            child: const Icon(Icons.close, color: Colors.white, size: 12),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.photo_library_rounded, color: Color(0xFF10B981)),
+                  onPressed: () => _pickImage(ImageSource.gallery),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF1769FF)),
+                  onPressed: () => _pickImage(ImageSource.camera),
+                ),
+                const Spacer(),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1769FF),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.send_rounded, size: 16),
+                  label: const Text('Kirim'),
+                  onPressed: _submit,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class PostImageCarousel extends StatelessWidget {
   final List<String> imageUrls;
   final void Function(String imageUrl, List<String>? allUrls, int index)? onOpenFullscreen;
 
   const PostImageCarousel({super.key, required this.imageUrls, this.onOpenFullscreen});
 
-  @override
-  State<PostImageCarousel> createState() => _PostImageCarouselState();
-}
-
-class _PostImageCarouselState extends State<PostImageCarousel> {
-  int _currentIndex = 0;
+  /// Lebar gutter antar sel. Diterapkan sebagai padding DI DALAM tiap sel agar
+  /// kotak sel tetap persis persegi (SizedBox antar Expanded akan menggeser rasio).
+  static const double _gap = 2;
 
   @override
   Widget build(BuildContext context) {
-    if (widget.imageUrls.isEmpty) return const SizedBox.shrink();
+    final urls = imageUrls.where((e) => e.isNotEmpty).toList();
+    if (urls.isEmpty) return const SizedBox.shrink();
 
-    if (widget.imageUrls.length == 1) {
+    if (urls.length == 1) {
       return GestureDetector(
-        onTap: () => widget.onOpenFullscreen?.call(widget.imageUrls.first, widget.imageUrls, 0),
+        onTap: () => onOpenFullscreen?.call(urls.first, urls, 0),
         child: Container(
           width: double.infinity,
           color: const Color(0xFF0F172A),
           child: CachedNetworkImage(
-            imageUrl: widget.imageUrls.first,
+            imageUrl: urls.first,
             fit: BoxFit.fitWidth,
             width: double.infinity,
             memCacheWidth: 720,
@@ -1916,75 +2337,157 @@ class _PostImageCarouselState extends State<PostImageCarousel> {
       );
     }
 
-    return Column(
+    return Stack(
       children: [
-        SizedBox(
-          height: 380,
-          width: double.infinity,
-          child: Stack(
-            children: [
-              PageView.builder(
-                itemCount: widget.imageUrls.length,
-                onPageChanged: (i) => setState(() => _currentIndex = i),
-                itemBuilder: (ctx, i) => GestureDetector(
-                  onTap: () => widget.onOpenFullscreen?.call(widget.imageUrls[i], widget.imageUrls, i),
-                  child: Container(
-                    color: const Color(0xFF0F172A),
-                    child: CachedNetworkImage(
-                      imageUrl: widget.imageUrls[i],
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: 380,
-                      memCacheWidth: 720,
-                      placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
-                      errorWidget: (_, __, ___) => Container(
-                        color: const Color(0xFFF1F5F9),
-                        child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40)),
-                      ),
-                    ),
-                  ),
+        _buildGrid(urls),
+        Positioned(
+          top: 10,
+          right: 10,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.photo_library_rounded, color: Colors.white, size: 12),
+                const SizedBox(width: 4),
+                Text(
+                  '${urls.length}',
+                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
                 ),
-              ),
-              Positioned(
-                top: 12,
-                right: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(
-                    '${_currentIndex + 1}/${widget.imageUrls.length}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(
-            widget.imageUrls.length,
-            (idx) => AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              margin: const EdgeInsets.symmetric(horizontal: 2.5),
-              width: _currentIndex == idx ? 16 : 6,
-              height: 5,
-              decoration: BoxDecoration(
-                color: _currentIndex == idx ? const Color(0xFF1769FF) : Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(3),
-              ),
+              ],
             ),
           ),
         ),
       ],
+    );
+  }
+
+  /// Tata letak statis ala Facebook — semua foto tampil sekaligus, tanpa geser.
+  Widget _buildGrid(List<String> urls) {
+    switch (urls.length) {
+      case 2:
+        return AspectRatio(
+          aspectRatio: 2 / 1,
+          child: Row(
+            children: [
+              Expanded(child: _cell(urls, 0, right: _gap)),
+              Expanded(child: _cell(urls, 1)),
+            ],
+          ),
+        );
+      case 3:
+        return AspectRatio(
+          aspectRatio: 3 / 2,
+          child: Row(
+            children: [
+              Expanded(flex: 2, child: _cell(urls, 0, right: _gap)),
+              Expanded(
+                child: Column(
+                  children: [
+                    Expanded(child: _cell(urls, 1, bottom: _gap)),
+                    Expanded(child: _cell(urls, 2)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      case 4:
+        return AspectRatio(
+          aspectRatio: 1,
+          child: Column(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Expanded(child: _cell(urls, 0, right: _gap, bottom: _gap)),
+                    Expanded(child: _cell(urls, 1, bottom: _gap)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Row(
+                  children: [
+                    Expanded(child: _cell(urls, 2, right: _gap)),
+                    Expanded(child: _cell(urls, 3)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      default: // 5 atau lebih (batas unggah saat ini 5)
+        final extra = urls.length - 5;
+        return AspectRatio(
+          aspectRatio: 1,
+          child: Column(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Expanded(child: _cell(urls, 0, right: _gap, bottom: _gap)),
+                    Expanded(child: _cell(urls, 1, bottom: _gap)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Row(
+                  children: [
+                    Expanded(child: _cell(urls, 2, right: _gap)),
+                    Expanded(child: _cell(urls, 3, right: _gap)),
+                    Expanded(child: _cell(urls, 4, overflowCount: extra > 0 ? extra : 0)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+    }
+  }
+
+  Widget _cell(
+    List<String> urls,
+    int index, {
+    double right = 0,
+    double bottom = 0,
+    int overflowCount = 0,
+  }) {
+    return Padding(
+      padding: EdgeInsets.only(right: right, bottom: bottom),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onOpenFullscreen?.call(urls[index], urls, index),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CachedNetworkImage(
+              imageUrl: urls[index],
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity,
+              memCacheWidth: 360,
+              placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
+              errorWidget: (_, __, ___) => Container(
+                color: const Color(0xFFF1F5F9),
+                child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 28)),
+              ),
+            ),
+            if (overflowCount > 0)
+              Container(
+                color: Colors.black.withValues(alpha: 0.55),
+                alignment: Alignment.center,
+                child: Text(
+                  '+$overflowCount',
+                  style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -2443,7 +2946,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  for (final emoji in ['👍', '❤️', '🥰', '😆', '😮', '😢', '😡'])
+                  for (final emoji in kReactionEmojis)
                     InkWell(
                       onTap: () {
                         Navigator.pop(bCtx);
@@ -2524,7 +3027,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    for (final emoji in ['👍', '❤️', '🥰', '😆', '😮', '😢', '😡'])
+                    for (final emoji in kReactionEmojis)
                       InkWell(
                         onTap: () {
                           Navigator.pop(bCtx);
@@ -2660,30 +3163,6 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
     );
   }
 
-  String _getReactionLabel(String emoji) {
-    switch (emoji) {
-      case '❤️': return 'Suka';
-      case '🥰': return 'Peduli';
-      case '😆': return 'Haha';
-      case '😮': return 'Wow';
-      case '😢': return 'Sedih';
-      case '😡': return 'Marah';
-      default: return 'Suka';
-    }
-  }
-
-  Color _getReactionColor(String emoji) {
-    switch (emoji) {
-      case '❤️':
-      case '🥰': return const Color(0xFFE11D48);
-      case '😆':
-      case '😮': return const Color(0xFFD97706);
-      case '😢': return const Color(0xFF2563EB);
-      case '😡': return const Color(0xFFDC2626);
-      default: return const Color(0xFF1877F2);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final postIdNum = int.tryParse(widget.postId) ?? widget.postId;
@@ -2751,10 +3230,14 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                     final cTime = _formatCommentTime(cData['created_at']);
 
                     final userReactions = Map<String, dynamic>.from(cData['user_reactions'] ?? {});
-                    final userReaction = userReactions[widget.currentUserId] as String?;
+                    final rawUserReaction = userReactions[widget.currentUserId];
+                    final userReaction = rawUserReaction == null ? null : canonicalReaction(rawUserReaction.toString());
                     final hasReacted = userReaction != null;
                     final totalReactions = userReactions.length;
-                    final reactionEmojis = userReactions.values.toSet().toList();
+                    final reactionEmojis = userReactions.values
+                        .map((e) => canonicalReaction(e.toString()))
+                        .toSet()
+                        .toList();
                     final bool isReply = RegExp(r'^\s*@').hasMatch(cText);
 
                     return Padding(
@@ -2812,7 +3295,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                               ),
                                             ),
                                             const SizedBox(height: 3),
-                                            Text(
+                                            MentionText(
                                               cText,
                                               style: const TextStyle(
                                                 fontSize: 13.5,
@@ -2881,11 +3364,11 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                         child: Padding(
                                           padding: const EdgeInsets.symmetric(vertical: 2),
                                           child: Text(
-                                            hasReacted ? '$userReaction ${_getReactionLabel(userReaction)}' : 'Suka',
+                                            hasReacted ? '$userReaction ${reactionLabel(userReaction)}' : 'Suka',
                                             style: TextStyle(
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.bold,
-                                              color: hasReacted ? _getReactionColor(userReaction) : const Color(0xFF64748B),
+                                              color: hasReacted ? reactionColor(userReaction) : const Color(0xFF64748B),
                                             ),
                                           ),
                                         ),
