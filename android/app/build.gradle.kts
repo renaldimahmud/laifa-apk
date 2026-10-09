@@ -54,9 +54,28 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            // `storeFile` di key.properties relatif terhadap android/app/.
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties["keyAlias"] as String?
+                keyPassword = keystoreProperties["keyPassword"] as String?
+                storeFile = keystoreProperties["storeFile"]?.let { file(it) }
+                storePassword = keystoreProperties["storePassword"] as String?
+            }
+        }
+    }
+
     buildTypes {
-                release {
-            signingConfig = signingConfigs.getByName("debug")
+        release {
+            // Kunci rilis bila android/key.properties tersedia. Bila tidak
+            // (mis. mesin lain tanpa berkas rahasia itu), jatuh kembali ke
+            // kunci debug agar build tidak gagal.
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
