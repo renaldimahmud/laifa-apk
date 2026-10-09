@@ -257,15 +257,21 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   List<String> _getSubCategories(String group) {
     final g = group.trim().toLowerCase();
     if (g.contains('s1') || g.contains('manajemen (s1)')) {
-      return const ['Semua', 'Akademik', 'Organisasi', 'Event', 'Prodi', 'SDM', 'Keuangan', 'Pemasaran', 'Senat', 'BEM', 'HMPS', 'UKM'];
+      return const ['Semua', 'Akademik', 'Kreatif', 'Organisasi', 'Event', 'Prodi', 'SDM', 'Keuangan', 'Pemasaran', 'Senat', 'BEM', 'HMPS', 'UKM'];
     } else if (g.contains('d3') || g.contains('kp')) {
-      return const ['Semua', 'Akademik', 'Organisasi', 'Event', 'Prodi', 'Senat', 'BEM', 'HMPS KP', 'UKM'];
+      return const ['Semua', 'Akademik', 'Kreatif', 'Organisasi', 'Event', 'Prodi', 'Senat', 'BEM', 'HMPS KP', 'UKM'];
     } else if (g.contains('s2')) {
-      return const ['Semua', 'Akademik', 'Tesis', 'Publikasi', 'Event', 'Prodi'];
+      return const ['Semua', 'Akademik', 'Kreatif', 'Tesis', 'Publikasi', 'Event', 'Prodi'];
     }
     return const ['Semua', 'Akademik', 'Organisasi', 'Event', 'Kreatif'];
   }
 
+  /// Kategori yang boleh DIPILIH mahasiswa/sivitas saat membuat postingan.
+  ///
+  /// 'Akademik' sengaja dicabut untuk mahasiswa di SEMUA grup: kategori itu
+  /// hanya untuk Admin/Dosen/Staf. Mahasiswa memakai 'Kreatif' sebagai
+  /// gantinya. Ini hanya membatasi pembuatan postingan — pill 'Akademik'
+  /// tetap tampil di linimasa agar mahasiswa bisa membacanya.
   List<String> _getAllowedPostCategories(String group) {
     final allCats = _getSubCategories(group).where((c) => c != 'Semua').toList();
     final role = _resolveRole(widget.currentUserRole, widget.currentUserId);
@@ -274,6 +280,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
     return allCats.where((cat) {
       final lowerCat = cat.toLowerCase();
+      if (lowerCat == 'akademik' && !isOfficial) return false;
       if (lowerCat == 'prodi') {
         if (isOfficial) return true;
         if (customAccess.contains('prodi') || customAccess.contains('kaprodi') || customAccess.contains('sekprodi')) {
@@ -291,6 +298,8 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
       return _selectedCategory;
     }
     if (available.contains('Akademik')) return 'Akademik';
+    // Mahasiswa tidak punya 'Akademik'; default-nya 'Kreatif'.
+    if (available.contains('Kreatif')) return 'Kreatif';
     return available.isNotEmpty ? available.first : 'Umum';
   }
 
@@ -516,6 +525,14 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                           final imgs = List<File>.from(selectedImages);
                           if (text.isEmpty && imgs.isEmpty) return;
 
+                          // Sabuk pengaman terakhir: mahasiswa tidak boleh
+                          // menulis ke 'Akademik'. Bila kategori itu lolos,
+                          // pindahkan ke 'Kreatif'.
+                          final safeCategory =
+                              (effectiveRole == 'Mahasiswa' && category.toLowerCase() == 'akademik')
+                                  ? 'Kreatif'
+                                  : category;
+
                           final messenger = ScaffoldMessenger.of(context);
                           Navigator.pop(ctx);
 
@@ -541,7 +558,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                                 'author_role': effectiveRole,
                                 'author_id': widget.currentUserId,
                                 'group': _selectedGroup,
-                                'category': category,
+                                'category': safeCategory,
                                 'content': text,
                                 'image_url': urls.isNotEmpty ? urls.first : null,
                                 'image_urls': urls,
