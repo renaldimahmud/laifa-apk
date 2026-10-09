@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import '../services/settings_service.dart';
@@ -121,9 +122,15 @@ class SettingsScreen extends StatelessWidget {
                     color: const Color(0xFFF1F5F9),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Text(
-                    'v1.0.0',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                  child: FutureBuilder<PackageInfo>(
+                    future: PackageInfo.fromPlatform(),
+                    builder: (context, snapshot) {
+                      final version = snapshot.data?.version;
+                      return Text(
+                        version == null ? 'v...' : 'v$version',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                      );
+                    },
                   ),
                 ),
                 onTap: () => _showAboutDialog(context, l10n),
@@ -427,15 +434,24 @@ class SettingsScreen extends StatelessWidget {
             const Text('Tentang Aplikasi', style: TextStyle(fontWeight: FontWeight.bold)),
           ],
         ),
-        content: const Column(
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Perpustakaan Digital STIELM', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-            SizedBox(height: 4),
-            Text('Versi 1.0.0', style: TextStyle(color: Colors.grey, fontSize: 12)),
-            SizedBox(height: 12),
-            Text(
+            const Text('Perpustakaan Digital STIELM', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            const SizedBox(height: 4),
+            FutureBuilder<PackageInfo>(
+              future: PackageInfo.fromPlatform(),
+              builder: (context, snapshot) {
+                final version = snapshot.data?.version;
+                return Text(
+                  version == null ? 'Versi ...' : 'Versi $version',
+                  style: const TextStyle(color: Colors.grey, fontSize: 12),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            const Text(
               'Aplikasi resmi perpustakaan STIE Latifah Mubarokiyah untuk memudahkan akses katalog buku, peminjaman, dan layanan akademik mahasiswa.',
               style: TextStyle(fontSize: 13, height: 1.4),
             ),

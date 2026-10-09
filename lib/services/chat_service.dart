@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -63,21 +63,63 @@ class ChatService {
   static String? getAvatar(String npm) => userAvatars[npm.trim()];
   static String? getRole(String npm) => userRoles[npm.trim()];
   
-  static Future<String?> fetchAvatar(String npm) async { final id = npm.trim(); if (userAvatars.containsKey(id) && userAvatars[id]!.isNotEmpty) return userAvatars[id]; try { final res = await _client.from('chat_profiles').select('avatar_url').eq('npm', id).maybeSingle(); if (res != null && res['avatar_url'] != null) { final u = res['avatar_url'].toString().trim(); if (u.isNotEmpty) { userAvatars[id] = u; return u; } } } catch (_) {} return null; }
   static final SupabaseClient _client = Supabase.instance.client;
+
+  /// Ambil URL foto pertama yang tidak kosong dari satu baris tabel `members`.
+  /// Urutannya: `foto` -> `avatar_url` -> `foto_url`.
+  static String? _pickPhoto(Map<String, dynamic>? row) {
+    if (row == null) return null;
+    for (final key in const ['foto', 'avatar_url', 'foto_url']) {
+      final value = row[key]?.toString().trim();
+      if (value != null && value.isNotEmpty) return value;
+    }
+    return null;
+  }
+
+  /// Ambil foto profil seorang user dari tabel `members`.
+  /// Set [force] = true untuk mengabaikan cache di [userAvatars]
+  /// (mis. saat perlu mengambil foto terbaru setelah user menggantinya).
+  static Future<String?> fetchAvatar(String npm, {bool force = false}) async {
+    final id = npm.trim();
+    if (id.isEmpty) return null;
+    if (!force && userAvatars.containsKey(id) && userAvatars[id]!.isNotEmpty) {
+      return userAvatars[id];
+    }
+    try {
+      final res = await _client
+          .from('members')
+          .select('foto, avatar_url, foto_url')
+          .eq('npm', id)
+          .maybeSingle();
+      final url = _pickPhoto(res);
+      if (url != null) {
+        userAvatars[id] = url;
+        return url;
+      }
+    } catch (e) {
+      debugPrint('fetchAvatar error: $e');
+    }
+    return null;
+  }
 
   static Future<void> syncAllAvatars() async {
     try {
-      final chatList = await _client.from('chat_profiles').select('npm, avatar_url');
-      for (final item in chatList) {
+      // Sumber tunggal foto profil adalah tabel `members`
+      // (kolom `foto`/`avatar_url`/`foto_url`).
+      // Tabel `chat_profiles` TIDAK menyimpan kolom avatar.
+      final membersList = await _client
+          .from('members')
+          .select('npm, foto, avatar_url, foto_url');
+      for (final item in membersList) {
         final id = item['npm']?.toString().trim();
-        final photo = item['avatar_url']?.toString().trim();
-        if (id != null && id.isNotEmpty && photo != null && photo.isNotEmpty) {
+        if (id == null || id.isEmpty) continue;
+        final photo = _pickPhoto(item);
+        if (photo != null) {
           userAvatars[id] = photo;
         }
       }
     } catch (e) {
-      debugPrint('Sync chat_profiles avatars error: $e');
+      debugPrint('Sync all avatars error: $e');
     }
   }
 
@@ -119,7 +161,6 @@ class ChatService {
     required String npm,
     required String name,
     String role = 'Mahasiswa',
-    String? avatarUrl,
   }) async {
     try {
       final payload = <String, dynamic>{
@@ -128,9 +169,6 @@ class ChatService {
         'role': role,
         'last_seen': DateTime.now().toUtc().toIso8601String(),
       };
-      if (avatarUrl != null && avatarUrl.isNotEmpty) {
-        payload['avatar_url'] = avatarUrl.trim();
-      }
       await _client.from('chat_profiles').upsert(payload);
     } catch (e) {
       debugPrint('Sync user profile error: $e');

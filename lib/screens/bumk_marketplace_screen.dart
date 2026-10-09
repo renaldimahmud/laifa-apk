@@ -6,6 +6,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import '../services/chat_service.dart';
+import '../widgets/user_avatar.dart';
 import 'chat_room_screen.dart';
 
 // Formatter otomatis untuk pemisah ribuan titik (contoh: 50000 -> 50.000)
@@ -1482,6 +1484,10 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
   void initState() {
     super.initState();
     _currentItem = Map<String, dynamic>.from(widget.item);
+    // Segarkan peta avatar agar foto penjual terbaru ikut tampil
+    ChatService.syncAllAvatars().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   String _formatRupiah(num value) {
@@ -2665,13 +2671,10 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
               child: Row(
                 children: [
-                  CircleAvatar(
+                  UserAvatar(
+                    npm: sellerNpm,
+                    name: sellerName,
                     radius: 24,
-                    backgroundColor: const Color(0xFF0D47A1),
-                    child: Text(
-                      sellerName.isNotEmpty ? sellerName[0].toUpperCase() : 'U',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
-                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(

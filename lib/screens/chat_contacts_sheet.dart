@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/chat_service.dart';
+import '../widgets/user_avatar.dart';
 import 'chat_room_screen.dart';
 
 class ChatContactsSheet extends StatefulWidget {
@@ -40,6 +41,8 @@ class _ChatContactsSheetState extends State<ChatContactsSheet> {
   Future<void> _loadContacts() async {
     setState(() => _isLoading = true);
     await ChatService.syncUserProfile(npm: widget.myNpm, name: widget.myName);
+    // Segarkan peta avatar agar foto terbaru user lain ikut terbaca
+    await ChatService.syncAllAvatars();
     final data = await ChatService.getRegisteredContacts(widget.myNpm);
     if (mounted) {
       setState(() {
@@ -174,12 +177,10 @@ class _ChatContactsSheetState extends State<ChatContactsSheet> {
                                 leading: Stack(
                                   clipBehavior: Clip.none,
                                   children: [
-                                    CircleAvatar(
-                                      backgroundColor: const Color(0xFF0D47A1),
-                                      child: Text(
-                                        name.isNotEmpty ? name[0].toUpperCase() : '?',
-                                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                                      ),
+                                    UserAvatar(
+                                      npm: userId.toString(),
+                                      name: name.toString(),
+                                      radius: 20,
                                     ),
                                     if (unread > 0)
                                       Positioned(

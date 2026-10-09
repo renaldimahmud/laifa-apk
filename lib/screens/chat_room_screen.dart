@@ -25,7 +25,6 @@ class ChatRoomScreen extends StatefulWidget {
     this.targetAvatar,
     this.targetRole,
   });
-
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
@@ -50,7 +49,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     super.initState();
     _roomId = ChatService.getRoomId(widget.myNpm, widget.targetNpm);
     ChatService.markMessagesAsRead(roomId: _roomId, myNpm: widget.myNpm);
-      ChatService.fetchAvatar(widget.targetNpm).then((_) { if (mounted) setState(() {}); });
+    // Ambil foto lawan bicara terbaru (paksa lewati cache agar tidak basi)
+    ChatService.fetchAvatar(widget.targetNpm, force: true).then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   void _scrollToBottom() {

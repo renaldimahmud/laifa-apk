@@ -13,6 +13,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../services/chat_service.dart';
+import '../widgets/user_avatar.dart';
 import 'chat_room_screen.dart';
 import 'bumk_marketplace_screen.dart';
 
@@ -97,6 +98,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     }
     _fetchPosts();
     _initChatResources();
+    _refreshAllAvatars();
   }
 
   @override
@@ -115,11 +117,20 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
   }
 
+  /// Segarkan peta avatar dari server, lalu rebuild agar foto terbaru
+  /// (termasuk yang baru diganti user lain) langsung tampil.
+  void _refreshAllAvatars() {
+    ChatService.syncAllAvatars().then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   void _refreshContacts() {
     setState(() {
       _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
       _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
     });
+    _refreshAllAvatars();
   }
 
   String _formatChatTime(DateTime? dateTime) {
@@ -411,12 +422,10 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      CircleAvatar(
-                        backgroundColor: const Color(0xFF0D47A1),
-                        child: Text(
-                          widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'U',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
+                      UserAvatar(
+                        npm: widget.currentUserId,
+                        name: widget.currentUserName,
+                        radius: 20,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -1125,7 +1134,10 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   }
 
   Widget _buildChatTabView() {
-    return Container(
+    // Memakai Material (bukan Container berwarna) agar ListTile di dalamnya
+    // punya Material terdekat untuk menggambar ripple-nya. Bila dibungkus
+    // ColoredBox, Flutter melempar assertion dan ripple-nya tak terlihat.
+    return Material(
       color: Colors.white,
       child: Column(
         children: [
@@ -1246,13 +1258,10 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
                           return ListTile(
                             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                            leading: CircleAvatar(
+                            leading: UserAvatar(
+                              npm: userId,
+                              name: name.toString(),
                               radius: 24,
-                              backgroundColor: const Color(0xFF0D47A1),
-                              child: Text(
-                                name.isNotEmpty ? name[0].toUpperCase() : '?',
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                              ),
                             ),
                             title: Row(
                               children: [
@@ -2747,24 +2756,11 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                 color: Color(0xFF94A3B8),
                               ),
                             ),
-                          CircleAvatar(
-                              radius: isReply ? 14 : 17,
-                              backgroundColor: const Color(0xFF0D47A1),
-                              backgroundImage: () {
-                                final isCMe = cAuthorId == widget.currentUserId;
-                                final mPhoto = Provider.of<AuthService>(context, listen: false).currentPhotoUrl;
-                                final cPhoto = isCMe ? ((mPhoto != null && mPhoto.isNotEmpty) ? mPhoto : ChatService.getAvatar(cAuthorId)) : ChatService.getAvatar(cAuthorId);
-                                return (cPhoto != null && cPhoto.isNotEmpty) ? NetworkImage(cPhoto) : null;
-                              }(),
-                              child: Text(
-                                cAuthor.isNotEmpty ? cAuthor[0].toUpperCase() : 'U',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: isReply ? 11 : 12.5,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
+                          UserAvatar(
+                            npm: cAuthorId,
+                            name: cAuthor,
+                            radius: isReply ? 14 : 17,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Column(
@@ -2926,7 +2922,6 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   final name = (u['name'] ?? 'Civitas').toString();
                   final npm = (u['npm'] ?? '').toString();
                   final role = (u['role'] ?? 'Mahasiswa').toString();
-                  final initial = name.isNotEmpty ? name[0].toUpperCase() : 'U';
 
                   return InkWell(
                     onTap: () => _selectMention(u),
@@ -2934,17 +2929,10 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                       child: Row(
                         children: [
-                          CircleAvatar(
+                          UserAvatar(
+                            npm: npm,
+                            name: name,
                             radius: 15,
-                            backgroundColor: const Color(0xFF0D47A1),
-                            child: Text(
-                              initial,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -3015,13 +3003,10 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
             ),
             child: Row(
               children: [
-                CircleAvatar(
+                UserAvatar(
+                  npm: widget.currentUserId,
+                  name: widget.currentUserName,
                   radius: 16,
-                  backgroundColor: const Color(0xFF0D47A1),
-                  child: Text(
-                    widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'U',
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(

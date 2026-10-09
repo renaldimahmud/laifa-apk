@@ -48,23 +48,14 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     try {
       final client = Supabase.instance.client;
 
-      // 1. Ambil kata sandi saat ini dari database
-      final userData = await client
-          .from('members')
-          .select('password')
-          .eq('npm', npm)
-          .maybeSingle();
-
-      if (userData == null) {
-        throw Exception('Data akun tidak ditemukan di database.');
-      }
-
-      final currentPass = userData['password']?.toString().trim() ?? '';
+      // 1. Verifikasi kata sandi lama di sisi server. Kolom `password` sudah
+      //    tidak bisa dibaca klien sejak hak bacanya dicabut di database.
       final oldInput = _oldPassCtrl.text.trim();
-      final oldHashed = HashHelper.hashPassword(oldInput);
-
-      // Verifikasi kata sandi lama (cocokkan hash atau teks biasa)
-      if (currentPass != oldHashed && currentPass != oldInput) {
+      final verified = await client.rpc(
+        'verify_member_password',
+        params: {'p_npm': npm, 'p_password': oldInput},
+      );
+      if (verified != true) {
         throw Exception('Kata sandi saat ini tidak cocok.');
       }
 

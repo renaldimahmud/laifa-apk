@@ -343,11 +343,11 @@ class AdminService extends ChangeNotifier {
     try {
       final cleanUser = username.trim();
       final cleanPass = password.trim();
-      final hashedPass = HashHelper.hashPassword(cleanPass);
 
+      // Kolom `password` tidak diminta — hak bacanya sudah dicabut di database.
       final res = await Supabase.instance.client
           .from('members')
-          .select()
+          .select('npm, nama, role')
           .eq('npm', cleanUser)
           .maybeSingle();
 
@@ -362,20 +362,14 @@ class AdminService extends ChangeNotifier {
         return false;
       }
 
-      final dbPassword = (res['password'] ?? '').toString().trim();
-      final isMatch = (dbPassword == hashedPass) || (dbPassword == cleanPass);
-
-      if (!isMatch) {
+      // Cocokkan kata sandi di sisi server.
+      final verified = await Supabase.instance.client.rpc(
+        'verify_member_password',
+        params: {'p_npm': cleanUser, 'p_password': cleanPass},
+      );
+      if (verified != true) {
         _errorMessage = 'Password admin salah.';
         return false;
-      }
-
-      // Upgrade otomatis ke hash jika password admin di DB masih berupa teks biasa
-      if (dbPassword == cleanPass) {
-        await Supabase.instance.client
-            .from('members')
-            .update({'password': hashedPass})
-            .eq('npm', cleanUser);
       }
 
       _isAdminLoggedIn = true;

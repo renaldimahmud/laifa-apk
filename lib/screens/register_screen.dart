@@ -70,15 +70,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     try {
       final cleanNpm = npm.trim();
-      final res = await Supabase.instance.client
-          .from('members')
-          .select('npm, nama, password, status')
-          .eq('npm', cleanNpm)
-          .maybeSingle();
+      // Status pendaftaran diambil lewat fungsi server, agar kolom `password`
+      // tidak perlu (dan tidak bisa) dibaca klien.
+      final res = await Supabase.instance.client.rpc(
+        'member_registration_state',
+        params: {'p_npm': cleanNpm},
+      );
 
       if (!mounted) return;
 
-      if (res == null) {
+      final rows = res is List ? res : const [];
+      if (rows.isEmpty) {
         setState(() {
           _isCheckingNpm = false;
           _npmErrorMessage = 'User ID tidak ditemukan di database kampus.';
@@ -87,14 +89,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
         return;
       }
 
-      final dbPassword = (res['password'] ?? '').toString().trim();
-      final rawNama = (res['nama'] ?? '').toString().trim();
-      final defaultHashed = HashHelper.hashPassword(cleanNpm);
+      final row = Map<String, dynamic>.from(rows.first as Map);
+      final rawNama = (row['nama'] ?? '').toString().trim();
+      final isActivated = row['is_activated'] == true;
 
-      // Akun aktif jika kata sandinya sudah diisi dan bukan default User ID (baik plain maupun hash)
-      final isDefault = dbPassword.isEmpty || dbPassword == cleanNpm || dbPassword == defaultHashed;
-
-      if (!isDefault) {
+      if (isActivated) {
         setState(() {
           _isCheckingNpm = false;
           _npmErrorMessage = 'Akun User ID ini sudah aktif. Silakan login.';
