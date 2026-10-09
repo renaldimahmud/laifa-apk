@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="id">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -18,29 +18,117 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="Aplikasi Perpustakaan Digital STIE Latifah Mubarokiyah">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="perpus_stielm">
+  <meta name="apple-mobile-web-app-title" content="Perpus STIELM">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <meta name="theme-color" content="#0D47A1">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>Perpus STIELM</title>
   <link rel="manifest" href="manifest.json">
+
+  <!--
+    Gaya layar loading ditaruh di <head> supaya latar gelap dan tata letaknya
+    sudah berlaku sebelum <body> digambar. Tanpa ini akan ada kedipan putih
+    sesaat di awal.
+  -->
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #001F3F;
+    }
+    #loading {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      background: linear-gradient(to bottom, #001F3F, #000000);
+      transition: opacity 250ms ease-out;
+    }
+    #loading.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #loading img {
+      width: 148px;
+      height: 148px;
+      object-fit: contain;
+      animation: loading-pulse 1200ms ease-in-out infinite;
+    }
+    #loading .name {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      color: #FFFFFF;
+    }
+    #loading .spinner {
+      width: 34px;
+      height: 34px;
+      border: 3px solid rgba(255, 255, 255, 0.25);
+      border-top-color: #FBC02D;
+      border-radius: 50%;
+      animation: loading-spin 900ms linear infinite;
+    }
+    @keyframes loading-spin {
+      to { transform: rotate(360deg); }
+    }
+    @keyframes loading-pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #loading img, #loading .spinner { animation: none; }
+    }
+  </style>
 </head>
 <body>
   <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
+    Layar loading. Tampil seketika saat HTML ini diurai dan baru dilepas
+    setelah Flutter benar-benar menggambar frame pertamanya.
   -->
+  <div id="loading">
+    <img src="icons/logo.png" alt="Perpus STIELM">
+    <div class="name">Perpus STIELM</div>
+    <div class="spinner"></div>
+  </div>
+  <noscript>
+    <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#fff;font-family:system-ui,sans-serif;background:#001F3F;">
+      Aplikasi ini memerlukan JavaScript. Aktifkan JavaScript di peramban Anda lalu muat ulang halaman.
+    </div>
+  </noscript>
+
+  <script>
+    // 'flutter-first-frame' dikirim engine Flutter ke window setelah frame
+    // pertama selesai digambar. Ini titik paling awal yang aman untuk melepas
+    // layar loading: memakai 'onEntrypointLoaded' justru terlalu dini karena
+    // main() masih menunggu Supabase.initialize() dan belum menggambar apa pun.
+    // Listener didaftarkan sebelum flutter_bootstrap.js agar tidak ketinggalan
+    // event.
+    window.addEventListener('flutter-first-frame', function () {
+      const el = document.getElementById('loading');
+      if (!el) return;
+      el.classList.add('hidden');
+      el.addEventListener('transitionend', function () { el.remove(); }, { once: true });
+      // Cadangan kalau transitionend tidak pernah dipanggil.
+      setTimeout(function () { el.remove(); }, 500);
+    }, { once: true });
+  </script>
+
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
