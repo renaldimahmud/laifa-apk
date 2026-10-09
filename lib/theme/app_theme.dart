@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
   static ThemeData get lightTheme {
-    final baseTheme = ThemeData(
+    return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
+      // Poppins dibundel di assets/fonts (di-subset ke Latin + tanda baca),
+      // bukan diambil dari fonts.gstatic.com saat aplikasi jalan. Dulu lewat
+      // GoogleFonts.poppinsTextTheme, yang membuat teks sempat tampil dengan
+      // font cadangan lalu berganti begitu unduhan selesai.
+      fontFamily: 'Poppins',
       colorScheme: ColorScheme.fromSeed(
         seedColor: const Color(0xFF0D47A1),
         primary: const Color(0xFF0D47A1),
@@ -20,17 +24,13 @@ class AppTheme {
         centerTitle: false,
       ),
     );
-
-    return baseTheme.copyWith(
-      textTheme: GoogleFonts.poppinsTextTheme(baseTheme.textTheme),
-      primaryTextTheme: GoogleFonts.poppinsTextTheme(baseTheme.primaryTextTheme),
-    );
   }
 
   static ThemeData get darkTheme {
-    final baseTheme = ThemeData(
+    return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
+      fontFamily: 'Poppins',
       colorScheme: ColorScheme.fromSeed(
         seedColor: const Color(0xFF0D47A1),
         brightness: Brightness.dark,
@@ -45,11 +45,6 @@ class AppTheme {
         foregroundColor: Colors.white,
         centerTitle: false,
       ),
-    );
-
-    return baseTheme.copyWith(
-      textTheme: GoogleFonts.poppinsTextTheme(baseTheme.textTheme),
-      primaryTextTheme: GoogleFonts.poppinsTextTheme(baseTheme.primaryTextTheme),
     );
   }
 }

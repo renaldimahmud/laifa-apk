@@ -443,6 +443,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 height: 30,
                 width: 30,
                 fit: BoxFit.contain,
+                cacheWidth: 90,
+                cacheHeight: 90,
                 errorBuilder: (_, __, ___) => const Icon(Icons.school, color: Colors.white),
               ),
             ),
@@ -1358,6 +1360,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                                   height: 40,
                                                   width: 40,
                                                   fit: BoxFit.contain,
+                                                  cacheWidth: 120,
+                                                  cacheHeight: 120,
                                                 ),
                                               )
                                             : Image.asset(
@@ -1365,6 +1369,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                                 height: 40,
                                                 width: 40,
                                                 fit: BoxFit.contain,
+                                                cacheWidth: 120,
+                                                cacheHeight: 120,
                                                 errorBuilder: (_, __, ___) => const Icon(
                                                   Icons.school_rounded,
                                                   size: 32,

@@ -312,6 +312,9 @@ class _DosenScreenState extends State<DosenScreen> with AutomaticKeepAliveClient
                       : Image.asset(
                           'assets/images/depan.png',
                           fit: BoxFit.cover,
+                          // Avatar 58x58 dikurangi padding 2 px di tiap sisi.
+                          cacheWidth: 162,
+                          cacheHeight: 162,
                           errorBuilder: (_, __, ___) => _buildAvatarFallback(),
                         ),
                 ),

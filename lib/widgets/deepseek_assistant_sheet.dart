@@ -177,6 +177,8 @@ class _DeepSeekAssistantSheetState extends State<DeepSeekAssistantSheet> {
                           width: 19,
                           height: 19,
                           fit: BoxFit.contain,
+                          cacheWidth: 57,
+                          cacheHeight: 57,
                           errorBuilder: (_, __, ___) => const Icon(
                             Icons.smart_toy_rounded,
                             color: Color(0xFF00E5FF),

@@ -84,9 +84,11 @@ class ContactAdminDialog extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     Image.asset(
-                      'assets/images/kordinator/pakperpus.png',
+                      'assets/images/kordinator/pakperpus.jpg',
                       fit: BoxFit.cover,
                       alignment: Alignment.topCenter,
+                      // Dialog dibatasi maxWidth 380, jadi dekode cukup 760 px.
+                      cacheWidth: 760,
                       errorBuilder: (context, error, stackTrace) => Container(
                         color: const Color(0xFF0F172A),
                         child: const Center(

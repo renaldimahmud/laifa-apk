@@ -55,3 +55,6 @@ semua_kode_*.txt
 /android/key.properties
 *.jks
 *.keystore
+
+# Arsip berkas kerja (dump kode, skrip sekali pakai) yang sengaja dijauhkan dari root
+/_arsip/

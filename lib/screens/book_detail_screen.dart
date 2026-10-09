@@ -710,6 +710,8 @@ class _DeepSeekButtonState extends State<_DeepSeekButton> {
             width: 22,
             height: 22,
             fit: BoxFit.contain,
+            cacheWidth: 66,
+            cacheHeight: 66,
             errorBuilder: (_, __, ___) => const Icon(
               Icons.smart_toy_rounded,
               color: Colors.white,
