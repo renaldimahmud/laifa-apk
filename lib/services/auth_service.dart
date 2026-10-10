@@ -12,6 +12,7 @@ class AuthService extends ChangeNotifier {
   String? _currentRole;
   String? _currentAksesPosting;
   String? _currentPhotoUrl;
+  bool _isAlumni = false;
   bool _isLoggedIn = false;
   bool _isLoading = false;
   String? _errorMessage;
@@ -22,6 +23,10 @@ class AuthService extends ChangeNotifier {
   String? get currentProdi => _currentProdi;
   String? get currentRole => _currentRole;
   String? get currentAksesPosting => _currentAksesPosting;
+
+  /// Kolom `members.alumni`. Menentukan boleh-tidaknya MENULIS di Forum
+  /// Alumni; membaca dan berkomentar di sana terbuka untuk semua.
+  bool get currentIsAlumni => _isAlumni;
   String? get currentPhotoUrl => (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty)
       ? _currentPhotoUrl
       : ((_currentNpm != null && _currentNpm!.isNotEmpty) ? ChatService.getAvatar(_currentNpm!) : null);
@@ -37,6 +42,7 @@ class AuthService extends ChangeNotifier {
     final savedProdi = prefs.getString('user_prodi');
     final savedRole = prefs.getString('user_role');
     final savedAkses = prefs.getString('user_akses_posting');
+    final savedAlumni = prefs.getBool('user_alumni') ?? false;
 
     if (loggedIn && savedNpm != null) {
       _currentNpm = savedNpm;
@@ -44,6 +50,7 @@ class AuthService extends ChangeNotifier {
       _currentProdi = savedProdi ?? 'Umum';
       _currentRole = savedRole ?? 'Mahasiswa';
       _currentAksesPosting = savedAkses ?? '';
+      _isAlumni = savedAlumni;
       _currentPhotoUrl = prefs.getString('user_photo_url') ?? prefs.getString('photo_url_$savedNpm');
 
       if (_currentPhotoUrl != null) {
@@ -56,6 +63,7 @@ class AuthService extends ChangeNotifier {
       // Sinkronkan seluruh avatar & segarkan data user dari server di background
       ChatService.syncAllAvatars();
       _fetchLatestUserData(savedNpm);
+      _refreshAlumniFlag(savedNpm);
       return true;
     }
     return false;
@@ -80,6 +88,32 @@ class AuthService extends ChangeNotifier {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('user_photo_url', serverPhoto);
         await prefs.setString('photo_url_$npm', serverPhoto);
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  /// Menyegarkan penanda alumni dari server.
+  ///
+  /// Sengaja KUERI TERPISAH dari [_fetchLatestUserData]: kolom `alumni` baru
+  /// ada setelah supabase/forum_alumni_and_group_chat.sql dijalankan. Bila
+  /// digabung, proyek yang belum menjalankan berkas itu akan gagal mengambil
+  /// foto profil sekaligus — padahal foto tidak ada hubungannya. Dipisah,
+  /// kegagalannya hanya membuat Forum Alumni tetap terkunci bagi yang
+  /// bersangkutan.
+  Future<void> _refreshAlumniFlag(String npm) async {
+    try {
+      final res = await Supabase.instance.client
+          .from('members')
+          .select('alumni')
+          .eq('npm', npm)
+          .maybeSingle();
+
+      final serverAlumni = res?['alumni'] == true;
+      if (serverAlumni != _isAlumni) {
+        _isAlumni = serverAlumni;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('user_alumni', serverAlumni);
         notifyListeners();
       }
     } catch (_) {}
@@ -124,11 +158,34 @@ class AuthService extends ChangeNotifier {
       // 1. Ambil profil dengan kolom eksplisit. Kolom `password` sengaja tidak
       //    diminta: hak bacanya sudah dicabut di database (lihat
       //    supabase/harden_member_credentials.sql).
-      final response = await Supabase.instance.client
-          .from('members')
-          .select('npm, nama, role, status, prodi, akses_posting, foto, avatar_url, foto_url')
-          .eq('npm', cleanNpm)
-          .maybeSingle();
+      //
+      //    `alumni` ikut diminta supaya penanda alumni sudah diketahui sejak
+      //    login — tanpa ini, pemilik akun alumni sempat melihat tombol
+      //    "hanya alumni" di Forum Alumni selama beberapa saat.
+      //
+      //    Kolom itu baru ada setelah forum_alumni_and_group_chat.sql
+      //    dijalankan di Supabase. Karena pemasangannya manual, permintaan
+      //    yang gagal diulang TANPA kolom `alumni` supaya proyek yang belum
+      //    menjalankan berkas itu tidak kehilangan kemampuan login sama sekali.
+      const baseColumns =
+          'npm, nama, role, status, prodi, akses_posting, foto, avatar_url, foto_url';
+      Map<String, dynamic>? response;
+      var alumniColumnExists = true;
+      try {
+        response = await Supabase.instance.client
+            .from('members')
+            .select('$baseColumns, alumni')
+            .eq('npm', cleanNpm)
+            .maybeSingle();
+      } catch (e) {
+        debugPrint('Kolom `alumni` belum ada, memakai daftar kolom lama: $e');
+        alumniColumnExists = false;
+        response = await Supabase.instance.client
+            .from('members')
+            .select(baseColumns)
+            .eq('npm', cleanNpm)
+            .maybeSingle();
+      }
 
       if (response == null) {
         _errorMessage = 'User ID tidak terdaftar.';
@@ -179,12 +236,20 @@ class AuthService extends ChangeNotifier {
       _currentProdi = rawProdi.toString().trim().isNotEmpty ? rawProdi.toString().trim() : 'Umum';
       _currentRole = (response['role'] ?? 'Mahasiswa').toString().trim();
       _currentAksesPosting = (response['akses_posting'] ?? '').toString().trim();
+      // Bila permintaan harus diulang tanpa kolom `alumni`, jangan timpa nilai
+      // yang mungkin sudah tersimpan di perangkat dengan false.
+      if (alumniColumnExists) {
+        _isAlumni = response['alumni'] == true;
+      }
 
       await prefs.setString('user_npm', _currentNpm!);
       await prefs.setString('user_nama', _currentNama!);
       await prefs.setString('user_prodi', _currentProdi!);
       await prefs.setString('user_role', _currentRole!);
       await prefs.setString('user_akses_posting', _currentAksesPosting!);
+      if (alumniColumnExists) {
+        await prefs.setBool('user_alumni', _isAlumni);
+      }
       if (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty) {
         await prefs.setString('user_photo_url', _currentPhotoUrl!);
         await prefs.setString('photo_url_$cleanNpm', _currentPhotoUrl!);
@@ -259,6 +324,7 @@ class AuthService extends ChangeNotifier {
     await prefs.remove('user_role');
     await prefs.remove('user_akses_posting');
     await prefs.remove('user_photo_url');
+    await prefs.remove('user_alumni');
 
     _isLoggedIn = false;
     _currentNpm = null;
@@ -267,6 +333,7 @@ class AuthService extends ChangeNotifier {
     _currentRole = null;
     _currentAksesPosting = null;
     _currentPhotoUrl = null;
+    _isAlumni = false;
     notifyListeners();
   }
 

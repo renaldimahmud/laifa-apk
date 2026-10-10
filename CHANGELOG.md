@@ -1,5 +1,75 @@
 # Catatan Rilis
 
+## [1.0.14+14] — 2026-10-11
+
+### Fitur Baru
+- **Forum Alumni di tab Grup.**
+  - Grup kelima di daftar partisi linimasa. Isinya kiriman bertema
+    **Berita STIELM**, **Silaturahmi**, **Info Bisnis**, dan **Lowongan Kerja**;
+    pil kategorinya berbaris seperti grup prodi yang sudah ada — tidak ada
+    mekanisme tab baru yang perlu dipelajari.
+  - **Semua orang boleh membaca dan berkomentar** di Forum Alumni, tetapi
+    hanya alumni — serta Admin, Dosen, dan Staf — yang boleh membuat
+    postingan. Mahasiswa aktif yang menekan tombol tulis mendapat keterangan
+    bahwa mereka tetap bisa membaca dan berkomentar, bukan pesan "akses
+    terbatas" milik grup prodi.
+  - Penanda alumni adalah **kolom baru di tabel anggota**, diatur dari
+    **Admin › Anggota**: satu sakelar plus isian angkatan dan tahun lulus.
+    Anggota yang ber-tanda alumni memperlihatkan lencana kecil di kartu dan
+    barisnya di halaman itu.
+  - Aturan "hanya alumni yang boleh menulis" **dikunci di database**, bukan
+    hanya di tampilan. Anon key tertanam di APK, jadi siapa pun yang paham
+    teknis bisa menembak API langsung; sebuah trigger menolak kiriman ke grup
+    Forum Alumni yang penulisnya bukan alumni dan bukan pengelola kampus.
+  - **Perbaikan bug penyaring grup.** Sebelumnya nama grup diterjemahkan ke
+    satu kunci pembanding yang tidak mengenal alumni, sehingga "Forum Alumni"
+    dan "Umum" menghasilkan kunci yang sama persis. Akibatnya membuka Forum
+    Alumni juga menampilkan seluruh kiriman grup Umum, dan sebaliknya.
+    Kesalahan seperti ini tidak muncul sebagai galat — hanya sebagai daftar
+    kiriman yang salah. Kini dikunci `test/forum_alumni_rules_test.dart`.
+- **Obrolan grup, seperti di WhatsApp.**
+  - Siapa pun dapat membuat grup dari tab Obrolan, menjadi **admin grup** itu,
+    dan **mengganti nama serta foto grup** kapan saja.
+  - Grup muncul **bercampur dengan obrolan pribadi dalam satu daftar** yang
+    diurutkan waktu, bukan di bagian terpisah. Barisnya memperlihatkan foto
+    grup, nama, jumlah anggota, siapa yang terakhir bicara
+    (`Uci: besok kumpul jam 9`), dan lencana merah yang sama dengan obrolan
+    pribadi. Pembuat grup ditandai lencana **Admin**.
+  - Lembar **Info Grup** memuat foto, jumlah anggota, dan daftar anggotanya.
+    Admin bisa menambah anggota, mengeluarkan anggota, dan mengangkat anggota
+    lain menjadi admin. Siapa pun bisa keluar dari grup.
+  - Pesan grup memakai **seluruh kemampuan ruang obrolan yang sudah ada** —
+    teks, foto, berkas, dan lokasi — dan menyebut **nama pengirim** di atas
+    gelembungnya.
+  - **Status "sudah dibaca" per anggota.** Di grup, status baca tidak lagi
+    ditandai pada pesannya (satu penanda pada baris yang dibaca bersama tidak
+    bisa mewakili "dibaca 4 dari 7 orang"), melainkan pada keanggotaan
+    masing-masing. Karena itu, membuka grup menghapus lencananya hanya untuk
+    Anda, tanpa menyentuh anggota lain.
+  - Di grup, anggota hanya dapat menyunting, menarik, dan menandai **pesannya
+    sendiri**, dan menu "Bersihkan pesan" tidak ditawarkan — perintah itu
+    menghapus seluruh riwayat untuk semua anggota, bukan hanya di layar yang
+    menekannya.
+  - **Obrolan pribadi tidak berubah.** Ruang 1:1 tetap dihitung dari dua User
+    ID seperti semula, dan seluruh perilakunya diuji ulang. Kunci ruang grup
+    selalu berawalan `group_`, yang tidak mungkin bertabrakan dengan bentuk
+    ruang 1:1.
+  - Pesan grup kini juga memunculkan balon notifikasi, dibatasi pada pesan
+    beberapa menit terakhir agar riwayat lama tidak membanjiri layar saat
+    aplikasi dibuka.
+
+### Catatan Pemasangan
+- Fitur ini **butuh satu berkas SQL dijalankan lebih dulu** di Supabase →
+  SQL Editor: `supabase/forum_alumni_and_group_chat.sql`. Berkas itu menambah
+  kolom penanda alumni, dua tabel grup, trigger penjaganya, dan diakhiri
+  dengan **tabel pemeriksaan** — semua barisnya harus `LULUS` sebelum rilis.
+- Aplikasi sengaja tetap bisa **login walaupun berkas itu belum dijalankan**:
+  bila kolom `alumni` belum ada, permintaan profil diulang tanpa kolom itu.
+  Yang terjadi hanyalah Forum Alumni belum muncul dan menu Buat Grup gagal —
+  bukan halaman login yang rusak.
+- **Jangan** merilis aplikasi ini lebih dulu daripada SQL-nya, karena
+  halaman Admin › Anggota akan meminta kolom yang belum ada.
+
 ## [1.0.13+13] — 2026-10-10
 
 ### Tampilan

@@ -144,6 +144,69 @@ class NotificationListenerService {
     } catch (e) {
       debugPrint('⚠️ Error polling notifikasi: $e');
     }
+
+    // 3. CEK PESAN GRUP MASUK
+    //
+    //    Dipanggil TERPISAH, di luar blok try di atas, supaya kegagalannya
+    //    (mis. tabel grup belum ada karena berkas SQL belum dijalankan) tidak
+    //    ikut mematikan notifikasi linimasa dan obrolan pribadi.
+    await _notifyGroupMessages(myId);
+  }
+
+  /// Balon notifikasi untuk pesan grup yang belum lama masuk.
+  ///
+  /// Kueri nomor 2 di atas mencari `receiver_npm = saya`, sedangkan pesan grup
+  /// TIDAK punya penerima sama sekali — jadi tanpa jalur ini, pesan grup tidak
+  /// pernah memunculkan balon.
+  ///
+  /// Sengaja dibatasi pada pesan beberapa menit terakhir: daftar "sudah
+  /// dibunyikan" hanya hidup di memori (tidak ikut tersimpan), jadi tanpa
+  /// batas ini seluruh riwayat grup akan membanjiri layar tiap aplikasi dibuka.
+  static Future<void> _notifyGroupMessages(String myId) async {
+    try {
+      final mem = await _client
+          .from('chat_group_members')
+          .select('room_id')
+          .eq('npm', myId);
+      final rooms = (mem as List).map((e) => e['room_id'].toString()).toList();
+      if (rooms.isEmpty) return;
+
+      final since = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
+
+      final res = await _client
+          .from('chat_messages')
+          .select('id, room_id, sender_npm, sender_name, content, attachment_url, receiver_npm, created_at')
+          .inFilter('room_id', rooms)
+          .gte('created_at', since.toIso8601String())
+          .order('created_at', ascending: false)
+          .limit(10);
+
+      for (final row in (res as List)) {
+        final msg = Map<String, dynamic>.from(row as Map);
+
+        // Hanya pesan grup, dan bukan kiriman sendiri.
+        if (msg['receiver_npm'] != null) continue;
+        if (msg['sender_npm']?.toString().trim() == myId) continue;
+
+        final id = msg['id'];
+        if (_notifiedChatIds.contains(id)) continue;
+        _notifiedChatIds.add(id);
+
+        final sender = (msg['sender_name'] ?? 'Seseorang').toString().trim();
+        final content = (msg['content'] ??
+                (msg['attachment_url'] != null ? '[Mengirim Lampiran]' : 'Mengirim pesan'))
+            .toString();
+
+        LocalNotificationService.showFloatingNotification(
+          id: (id ?? DateTime.now().millisecondsSinceEpoch).hashCode,
+          title: '💬 $sender di grup',
+          body: content,
+          type: 'feed',
+        );
+      }
+    } catch (e) {
+      debugPrint('⚠️ Error polling notifikasi grup: $e');
+    }
   }
 
   static void stopListening() {

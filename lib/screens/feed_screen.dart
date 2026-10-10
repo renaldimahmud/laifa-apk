@@ -13,17 +13,88 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../services/chat_service.dart';
+import '../services/chat_group_service.dart';
+import '../models/chat_group.dart';
 import '../widgets/mention_composer.dart';
 import '../widgets/dock_metrics.dart';
 import '../widgets/mac_dock.dart';
 import '../widgets/user_avatar.dart';
+import '../widgets/group_avatar.dart';
 import '../theme/feed_palette.dart';
 import 'chat_room_screen.dart';
+import 'create_group_sheet.dart';
 import 'bumk_marketplace_screen.dart';
 
 /// Daftar kanonik reaksi. Emoji hati di sini memakai SATU U+FE0F.
 /// Jangan menambah varian kedua: bandingkan selalu lewat [canonicalReaction].
 const List<String> kReactionEmojis = ['👍', '❤️', '🥰', '😆', '😮', '😢', '😡'];
+
+/// Nama grup Forum Alumni.
+///
+/// Nilai ini ditulis apa adanya ke kolom teks `feed_posts."group"` dan
+/// diperiksa trigger `enforce_forum_alumni_posters` di database
+/// (lihat supabase/forum_alumni_and_group_chat.sql). Ejaannya harus sama
+/// persis di kedua sisi — karena itu ia jadi satu konstanta, bukan literal
+/// yang diulang di banyak tempat.
+const String kForumAlumniGroup = 'Forum Alumni';
+
+/// Pil kategori di dalam Forum Alumni.
+///
+/// Elemen pertama selalu 'Semua' dan TIDAK ikut ditawarkan saat membuat
+/// postingan — sama seperti daftar kategori grup prodi di [_getSubCategories].
+const List<String> kForumAlumniCategories = <String>[
+  'Semua',
+  'Berita STIELM',
+  'Silaturahmi',
+  'Info Bisnis',
+  'Lowongan Kerja',
+];
+
+/// Apakah [group] adalah Forum Alumni? Perbandingannya longgar (huruf kecil,
+/// spasi tepi dibuang) supaya nilai dari server tak perlu ejaan yang rapi.
+bool isForumAlumniGroup(String group) =>
+    group.trim().toLowerCase() == kForumAlumniGroup.toLowerCase();
+
+/// Daftar pil kategori untuk sebuah grup linimasa.
+///
+/// Elemen pertama selalu 'Semua'. Dipakai dua tempat: [_getAllowedPostCategories]
+/// (kategori yang boleh dipilih saat menulis) dan pil penyaring di linimasa.
+/// Ditaruh sebagai fungsi murni di luar kelas supaya bisa dikunci unit test.
+List<String> subCategoriesFor(String group) {
+  final g = group.trim().toLowerCase();
+  // Diperiksa paling awal: nama grup alumni tidak mengandung s1/d3/kp/s2,
+  // jadi sebenarnya aman di mana pun — ditaruh di atas supaya jelas bahwa
+  // ia punya daftar pilnya sendiri, bukan bawaan 'Umum'.
+  if (isForumAlumniGroup(g)) {
+    return kForumAlumniCategories;
+  }
+  if (g.contains('s1') || g.contains('manajemen (s1)')) {
+    return const ['Semua', 'Akademik', 'Kreatif', 'Organisasi', 'Event', 'Prodi', 'SDM', 'Keuangan', 'Pemasaran', 'Senat', 'BEM', 'HMPS', 'UKM'];
+  } else if (g.contains('d3') || g.contains('kp')) {
+    return const ['Semua', 'Akademik', 'Kreatif', 'Organisasi', 'Event', 'Prodi', 'Senat', 'BEM', 'HMPS KP', 'UKM'];
+  } else if (g.contains('s2')) {
+    return const ['Semua', 'Akademik', 'Kreatif', 'Tesis', 'Publikasi', 'Event', 'Prodi'];
+  }
+  return const ['Semua', 'Akademik', 'Organisasi', 'Event', 'Kreatif'];
+}
+
+/// Menyeragamkan nama grup menjadi satu kunci pembanding saat menyaring
+/// linimasa per grup.
+///
+/// Forum Alumni HARUS dikenali lebih dulu, sebelum jatuh ke 'umum'. Tanpa
+/// urutan itu 'Forum Alumni' dan 'Umum' menghasilkan kunci yang sama persis,
+/// sehingga membuka Forum Alumni ikut menampilkan seluruh kiriman Umum — dan
+/// sebaliknya. Ditaruh sebagai fungsi murni di luar kelas supaya bisa dikunci
+/// unit test, sebab kesalahannya tidak terlihat sebagai galat, hanya sebagai
+/// daftar kiriman yang salah.
+String normalizeFeedGroup(String group) {
+  final l = group.trim().toLowerCase();
+  if (l.contains('alumni')) return 'alumni';
+  if (l.contains('s1')) return 's1';
+  if (l.contains('d3') || l.contains('kp')) return 'd3';
+  if (l.contains('s2')) return 's2';
+  return 'umum';
+}
 
 /// Menyeragamkan emoji reaksi yang tersimpan di server ke bentuk kanonik.
 /// Data lama sempat ditulis dengan dua U+FE0F (`'❤️️'`) sehingga perbandingan
@@ -72,6 +143,7 @@ class FeedScreen extends StatefulWidget {
     required this.currentUserId,
     this.currentUserProdi = 'Umum',
     this.currentUserAksesPosting = '',
+    this.currentUserIsAlumni = false,
     this.initialGroup,
     this.isGroupLocked,
   });
@@ -81,6 +153,12 @@ class FeedScreen extends StatefulWidget {
   final String currentUserId;
   final String currentUserProdi;
   final String currentUserAksesPosting;
+
+  /// Tanda alumni pemilik akun (kolom `members.alumni`).
+  ///
+  /// Hanya dipakai untuk menentukan boleh-tidaknya MENULIS di Forum Alumni.
+  /// Membaca dan berkomentar di sana terbuka untuk semua.
+  final bool currentUserIsAlumni;
   final String? initialGroup;
   final dynamic isGroupLocked;
 
@@ -123,18 +201,39 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
   // Cache Future & Stream Chat agar stabil dan tidak reconnect terus menerus
   Future<List<Map<String, dynamic>>>? _contactsFuture;
-  Stream<List<Map<String, dynamic>>>? _navChatStream;
+
+  /// Grup obrolan yang diikuti pemilik akun.
+  ///
+  /// Disimpan sebagai daftar, bukan Future, supaya bisa dibaca langsung di
+  /// dalam pembangun daftar obrolan tanpa dibungkus FutureBuilder lagi —
+  /// pembungkus itu akan menjorokkan ratusan baris yang sudah ada, dan
+  /// daftar grup tidak butuh keadaan "sedang memuat" tersendiri.
+  List<ChatGroup> _groups = const [];
+
+  /// Lencana dock: JUMLAH pesan belum dibaca (1:1 + seluruh grup).
+  ///
+  /// Dulu stream ini mengalirkan daftar pesan dan panjangnya dipakai sebagai
+  /// angka. Kini pesan grup tidak lagi punya satu penerima, sehingga jumlahnya
+  /// tidak bisa dihitung dari daftar itu — ChatService.getTotalUnreadCountStream
+  /// yang menghitungnya, termasuk `last_read_at` tiap grup.
+  Stream<int>? _navChatStream;
+
   Stream<List<Map<String, dynamic>>>? _tabChatStream;
 
   // Pencarian nama kontak di tab Chat
   final TextEditingController _chatSearchCtrl = TextEditingController();
   String _chatSearchQuery = '';
 
+  // HANYA TAMBAH DI BELAKANG. _buildGrupTabView memakai indeks
+  // (_mainGroups[0] ... _mainGroups[4]) untuk memasangkan tiap grup dengan
+  // ikon dan warnanya, jadi mengurutkan ulang daftar ini akan menukar label
+  // seluruh kartu grup.
   final List<String> _mainGroups = const [
     'Umum',
     'Manajemen (S1)',
     'KP (D3)',
     'Manajemen (S2)',
+    kForumAlumniGroup,
   ];
   String _selectedGroup = 'Umum';
   String _selectedCategory = 'Semua';
@@ -171,9 +270,18 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
       role: widget.currentUserRole,
     );
     _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
-      _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
-    _navChatStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
     _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
+    _navChatStream = ChatService.getTotalUnreadCountStream(widget.currentUserId);
+    _loadGroups();
+  }
+
+  /// Memuat ulang daftar grup. Dipanggil di [initState] dan tiap kali daftar
+  /// obrolan disegarkan (pulang dari ruang obrolan, selesai membuat grup).
+  void _loadGroups() {
+    ChatGroupService.getMyGroups(widget.currentUserId).then((groups) {
+      if (!mounted) return;
+      setState(() => _groups = groups);
+    });
   }
 
   /// Segarkan peta avatar dari server, lalu rebuild agar foto terbaru
@@ -189,7 +297,44 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
       _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
       _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
     });
+    _loadGroups();
     _refreshAllAvatars();
+  }
+
+  /// Alur "Buat Grup Baru": buka lembarnya, lalu langsung masuk ke ruang grup
+  /// yang baru dibuat supaya pengguna bisa mulai mengobrol.
+  Future<void> _openCreateGroupSheet() async {
+    final group = await showCreateGroupSheet(
+      context: context,
+      myNpm: widget.currentUserId,
+    );
+    if (!mounted || group == null) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatRoomScreen(
+          myNpm: widget.currentUserId,
+          myName: widget.currentUserName,
+          groupRoomId: group.roomId,
+          groupName: group.name,
+          groupPhotoUrl: group.photoUrl,
+          groupMemberCount: group.memberCount,
+        ),
+      ),
+    );
+    if (mounted) _refreshContacts();
+  }
+
+  /// Kapan pemilik akun terakhir membaca grup [roomId], atau null bila tidak
+  /// diketahui (mis. daftarnya belum sempat dimuat) — null berarti "semua
+  /// pesan orang lain dihitung belum dibaca", yang lebih baik daripada
+  /// diam-diam menampilkan 0.
+  DateTime? _lastReadAtFor(String roomId) {
+    for (final g in _groups) {
+      if (g.roomId == roomId) return g.lastReadAt;
+    }
+    return null;
   }
 
   String _formatChatTime(DateTime? dateTime) {
@@ -322,26 +467,19 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
   }
 
-  List<String> _getSubCategories(String group) {
-    final g = group.trim().toLowerCase();
-    if (g.contains('s1') || g.contains('manajemen (s1)')) {
-      return const ['Semua', 'Akademik', 'Kreatif', 'Organisasi', 'Event', 'Prodi', 'SDM', 'Keuangan', 'Pemasaran', 'Senat', 'BEM', 'HMPS', 'UKM'];
-    } else if (g.contains('d3') || g.contains('kp')) {
-      return const ['Semua', 'Akademik', 'Kreatif', 'Organisasi', 'Event', 'Prodi', 'Senat', 'BEM', 'HMPS KP', 'UKM'];
-    } else if (g.contains('s2')) {
-      return const ['Semua', 'Akademik', 'Kreatif', 'Tesis', 'Publikasi', 'Event', 'Prodi'];
-    }
-    return const ['Semua', 'Akademik', 'Organisasi', 'Event', 'Kreatif'];
-  }
-
   /// Kategori yang boleh DIPILIH mahasiswa/sivitas saat membuat postingan.
   ///
   /// 'Akademik' sengaja dicabut untuk mahasiswa di SEMUA grup: kategori itu
   /// hanya untuk Admin/Dosen/Staf. Mahasiswa memakai 'Kreatif' sebagai
   /// gantinya. Ini hanya membatasi pembuatan postingan — pill 'Akademik'
   /// tetap tampil di linimasa agar mahasiswa bisa membacanya.
+  ///
+  /// Forum Alumni tidak butuh perlakuan khusus di sini: keempat kategorinya
+  /// ('Berita STIELM', 'Silaturahmi', 'Info Bisnis', 'Lowongan Kerja') bukan
+  /// 'Akademik' maupun 'Prodi', jadi semuanya lolos apa adanya. Yang membatasi
+  /// alumni adalah [_canPostInForumAlumni], bukan daftar kategori ini.
   List<String> _getAllowedPostCategories(String group) {
-    final allCats = _getSubCategories(group).where((c) => c != 'Semua').toList();
+    final allCats = subCategoriesFor(group).where((c) => c != 'Semua').toList();
     final role = _resolveRole(widget.currentUserRole, widget.currentUserId);
     final isOfficial = role == 'Admin' || role == 'Dosen' || role == 'Staf';
     final customAccess = widget.currentUserAksesPosting.toLowerCase();
@@ -385,6 +523,10 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
       } catch (_) {}
     }
 
+    // Forum Alumni terbuka untuk DIBACA siapa pun. Hak menulis diperiksa
+    // terpisah di _canPostInCurrentGroup — lihat catatan di sana.
+    if (isForumAlumniGroup(group)) return true;
+
     final role = _resolveRole(widget.currentUserRole, widget.currentUserId);
     if (role == 'Admin' || role == 'Dosen' || role == 'Staf') return true;
     if (group.toLowerCase() == 'umum') return true;
@@ -402,7 +544,25 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     return false;
   }
 
-  bool get _canPostInCurrentGroup => _isGroupAccessible(_selectedGroup);
+  /// Boleh membuat postingan di grup yang sedang dibuka?
+  ///
+  /// Sengaja dipisah dari [_isGroupAccessible]: Forum Alumni boleh dibaca
+  /// semua orang, tetapi hanya alumni dan pengelola kampus yang boleh
+  /// menulis. Kalau keduanya disatukan, membuka akses baca otomatis juga
+  /// membuka akses tulis — persis yang tidak diinginkan.
+  ///
+  /// Aturan yang sama juga dijaga trigger `enforce_forum_alumni_posters` di
+  /// database; yang di sini hanya agar tombolnya tidak menipu.
+  bool get _canPostInCurrentGroup {
+    if (isForumAlumniGroup(_selectedGroup)) return _canPostInForumAlumni;
+    return _isGroupAccessible(_selectedGroup);
+  }
+
+  bool get _canPostInForumAlumni {
+    if (widget.currentUserIsAlumni) return true;
+    final role = _resolveRole(widget.currentUserRole, widget.currentUserId);
+    return role == 'Admin' || role == 'Dosen' || role == 'Staf';
+  }
 
   Future<String?> _uploadImageToDrive(File imageFile) async {
     try {
@@ -418,9 +578,15 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
   void _handleCreatePostTap({String initialCategory = 'Umum'}) {
     if (!_canPostInCurrentGroup) {
+      // Forum Alumni punya alasan sendiri ditolaknya; pesan generik prodi akan
+      // menyesatkan di sini.
+      final message = isForumAlumniGroup(_selectedGroup)
+          ? 'Forum Alumni hanya dapat diisi alumni, Admin, Dosen, atau Staf. '
+            'Anda tetap bisa membaca dan berkomentar.'
+          : 'Akses terbatas: Anda hanya dapat membuat postingan di grup prodi Anda atau Umum.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Akses terbatas: Anda hanya dapat membuat postingan di grup prodi Anda atau Umum.'),
+          content: Text(message),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -807,7 +973,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   }
 
   Widget _buildCategoryPills() {
-    final cats = _getSubCategories(_selectedGroup);
+    final cats = subCategoriesFor(_selectedGroup);
     return Container(
       color: FeedPalette.canvas,
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
@@ -872,14 +1038,8 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
       }
 
       if (!onlySharedLinks) {
-        String norm(String g) {
-          final l = g.toLowerCase();
-          if (l.contains('s1')) return 's1';
-          if (l.contains('d3') || l.contains('kp')) return 'd3';
-          if (l.contains('s2')) return 's2';
-          return 'umum';
-        }
-        if (_selectedGroup != 'Umum' && norm(postGroup) != norm(_selectedGroup)) {
+        if (_selectedGroup != 'Umum' &&
+            normalizeFeedGroup(postGroup) != normalizeFeedGroup(_selectedGroup)) {
           return false;
         }
         if (_selectedCategory != 'Semua' && postCat.toLowerCase() != _selectedCategory.toLowerCase()) {
@@ -980,6 +1140,13 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
         'desc': 'Program Pascasarjana Magister Manajemen, Tesis & Riset Publikasi',
         'icon': Icons.workspace_premium_rounded,
         'color': const Color(0xFF8B5CF6),
+      },
+      {
+        'title': _mainGroups[4],
+        'desc': 'Berita kampus, silaturahmi, info bisnis, dan lowongan kerja '
+            '— terbuka untuk dibaca semua, ditulis oleh alumni',
+        'icon': Icons.school_outlined,
+        'color': const Color(0xFF0EA5E9),
       },
     ];
 
@@ -1110,6 +1277,11 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                 Text('Obrolan Civitas STIELM', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: FeedPalette.textPrimary)),
                 const Spacer(),
                 IconButton(
+                  icon: const Icon(Icons.group_add_rounded),
+                  onPressed: _openCreateGroupSheet,
+                  tooltip: 'Buat Grup Baru',
+                ),
+                IconButton(
                   icon: const Icon(Icons.sync_rounded),
                   onPressed: _refreshContacts,
                   tooltip: 'Sinkronkan',
@@ -1162,7 +1334,10 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                   return Center(child: CircularProgressIndicator(color: FeedPalette.accent));
                 }
                 final contacts = snapshot.data ?? [];
-                if (contacts.isEmpty) {
+                // Grup ikut diperhitungkan: pengguna bisa saja belum punya
+                // kontak apa pun tetapi sudah diundang ke sebuah grup, dan
+                // daftar itu tetap harus tampil.
+                if (contacts.isEmpty && _groups.isEmpty) {
                   return Center(
                     child: Text('Belum ada kontak civitas lain yang online.', style: TextStyle(color: FeedPalette.textSecondary)),
                   );
@@ -1174,11 +1349,44 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                       final allMessages = msgSnap.data ?? [];
                       final unreadCounts = <String, int>{};
                       final lastMessageMap = <String, Map<String, dynamic>>{};
+                      final groupLastMessageMap = <String, Map<String, dynamic>>{};
+                      final groupUnreadCounts = <String, int>{};
                       final myCleanNpm = widget.currentUserId.trim();
 
                       for (final m in allMessages) {
                         final sender = (m['sender_npm'] ?? '').toString().trim();
                         final receiver = (m['receiver_npm'] ?? '').toString().trim();
+
+                        // Pesan grup TIDAK punya penerima. Cabang ini WAJIB
+                        // diperiksa lebih dulu: tanpa itu `otherNpm` di bawah
+                        // akan bernilai PENGIRIMNYA, sehingga setiap pesan grup
+                        // tampil sebagai percakapan pribadi dengan orang itu.
+                        if (receiver.isEmpty) {
+                          final roomId = (m['room_id'] ?? '').toString().trim();
+                          if (roomId.isNotEmpty) {
+                            groupLastMessageMap.putIfAbsent(roomId, () => m);
+
+                            // Hanya dihitung bila daftar grup sudah termuat.
+                            // Tanpa penjagaan ini, `lastReadAt` yang belum
+                            // diketahui akan membuat SELURUH pesan grup
+                            // dianggap belum dibaca dan lencana melonjak
+                            // sekejap sebelum daftar grupnya tiba.
+                            final readAt = _lastReadAtFor(roomId);
+                            if (sender != myCleanNpm &&
+                                readAt != null &&
+                                ChatService.groupUnreadCount(
+                                      [m],
+                                      myNpm: myCleanNpm,
+                                      lastReadAt: readAt,
+                                    ) >
+                                    0) {
+                              groupUnreadCounts[roomId] =
+                                  (groupUnreadCounts[roomId] ?? 0) + 1;
+                            }
+                          }
+                          continue;
+                        }
+
                         final otherNpm = (sender == myCleanNpm) ? receiver : sender;
 
                         if (otherNpm.isEmpty) continue;
@@ -1227,17 +1435,63 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                               return name.contains(query) || npm.contains(query) || role.contains(query);
                             }).toList();
 
-                      if (visibleContacts.isEmpty) {
+                      final visibleGroups = query.isEmpty
+                          ? _groups
+                          : _groups.where((g) => g.name.toLowerCase().contains(query)).toList();
+
+                      // Obrolan pribadi dan grup disatukan ke SATU daftar yang
+                      // diurutkan waktu, seperti WhatsApp — bukan dua bagian
+                      // terpisah yang masing-masing berurut sendiri.
+                      final entries = <_ChatEntry>[];
+                      for (final c in visibleContacts) {
+                        final contactNpm = (c['npm'] ?? '').toString().trim();
+                        final msg = lastMessageMap[contactNpm];
+                        entries.add(_ChatEntry(
+                          contact: c,
+                          lastMessage: msg,
+                          unread: unreadCounts[contactNpm] ?? 0,
+                          lastTime: msg != null ? DateTime.tryParse(msg['created_at'] ?? '') : null,
+                        ));
+                      }
+                      for (final g in visibleGroups) {
+                        final msg = groupLastMessageMap[g.roomId];
+                        entries.add(_ChatEntry(
+                          group: g,
+                          lastMessage: msg,
+                          unread: groupUnreadCounts[g.roomId] ?? 0,
+                          // Grup tanpa pesan tetap punya waktu: waktu dibuat.
+                          lastTime: msg != null
+                              ? DateTime.tryParse(msg['created_at'] ?? '')
+                              : g.createdAt,
+                        ));
+                      }
+
+                      entries.sort((a, b) {
+                        final ta = a.lastTime;
+                        final tb = b.lastTime;
+                        if (ta != null && tb != null) return tb.compareTo(ta);
+                        if (ta != null) return -1;
+                        if (tb != null) return 1;
+                        return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+                      });
+
+                      if (entries.isEmpty) {
                         return Center(
                           child: Padding(
                             padding: const EdgeInsets.all(24),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.search_off_rounded, size: 48, color: FeedPalette.textMuted),
+                                Icon(
+                                  query.isEmpty ? Icons.forum_outlined : Icons.search_off_rounded,
+                                  size: 48,
+                                  color: FeedPalette.textMuted,
+                                ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  'Tidak ada kontak bernama "$_chatSearchQuery".',
+                                  query.isEmpty
+                                      ? 'Belum ada obrolan.\nKetuk ikon di kanan atas untuk membuat grup.'
+                                      : 'Tidak ada obrolan bernama "$_chatSearchQuery".',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(fontWeight: FontWeight.bold, color: FeedPalette.textSecondary),
                                 ),
@@ -1249,14 +1503,17 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
                       return ListView.separated(
                         padding: EdgeInsets.only(bottom: dockClearance(context)),
-                        itemCount: visibleContacts.length,
+                        itemCount: entries.length,
                         separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
                         itemBuilder: (context, i) {
-                          final c = visibleContacts[i];
+                          final entry = entries[i];
+                          if (entry.isGroup) return _buildGroupChatTile(entry);
+
+                          final c = entry.contact!;
                           final name = c['name'] ?? 'Civitas';
                           final userId = (c['npm'] ?? '-').toString().trim();
-                          final unread = unreadCounts[userId] ?? 0;
-                          final lastMsg = lastMessageMap[userId];
+                          final unread = entry.unread;
+                          final lastMsg = entry.lastMessage;
 
                           String subtitleText = 'Ketuk untuk memulai obrolan';
                           IconData? prefixIcon;
@@ -1402,6 +1659,159 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     );
   }
 
+  /// Baris daftar obrolan untuk sebuah grup.
+  ///
+  /// Susunannya sengaja dibuat kembar dengan baris obrolan pribadi di atas —
+  /// termasuk warna pil hijau dan ukuran avatar — supaya keduanya terbaca
+  /// sebagai satu daftar, bukan dua jenis baris yang berbeda.
+  Widget _buildGroupChatTile(_ChatEntry entry) {
+    final group = entry.group!;
+    final lastMsg = entry.lastMessage;
+    final unread = entry.unread;
+
+    String subtitleText = '${group.memberCount} anggota • ketuk untuk mulai';
+    IconData? prefixIcon;
+
+    if (lastMsg != null) {
+      final isMe = (lastMsg['sender_npm'] ?? '').toString().trim() == widget.currentUserId.trim();
+      final isDeleted = lastMsg['is_deleted'] == true;
+      final content = (lastMsg['content'] ?? '').toString().trim();
+      final attachType = (lastMsg['attachment_type'] ?? '').toString();
+
+      // Nama pengirim ditampilkan di depan isi pesan — sama seperti WhatsApp,
+      // supaya jelas siapa yang terakhir bicara di grup.
+      final senderLabel = isMe
+          ? 'Anda'
+          : FeedScreenState.extractFirstName((lastMsg['sender_name'] ?? '').toString());
+
+      if (isDeleted) {
+        subtitleText = '$senderLabel menghapus pesan';
+      } else if (content.isNotEmpty) {
+        subtitleText = '$senderLabel: $content';
+      } else if (attachType.isNotEmpty) {
+        final attachLabel = attachType == 'image'
+            ? 'Foto'
+            : (attachType == 'location' ? 'Lokasi' : 'Dokumen');
+        subtitleText = '$senderLabel: [$attachLabel]';
+        prefixIcon = attachType == 'image'
+            ? Icons.camera_alt_rounded
+            : (attachType == 'location' ? Icons.location_on_rounded : Icons.insert_drive_file_rounded);
+      }
+    }
+
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: GroupAvatar(name: group.name, photoUrl: group.photoUrl, radius: 24),
+      title: Row(
+        children: [
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    group.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
+                      fontSize: 15,
+                      color: FeedPalette.textPrimary,
+                    ),
+                  ),
+                ),
+                if (group.isAdmin) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: FeedPalette.accentSoft,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Admin',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: FeedPalette.accent,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (entry.lastTime != null)
+            Text(
+              _formatChatTime(entry.lastTime),
+              style: TextStyle(
+                fontSize: 11,
+                color: unread > 0 ? FeedPalette.accent : FeedPalette.textMuted,
+                fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+        ],
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Row(
+          children: [
+            if (prefixIcon != null) ...[
+              Icon(prefixIcon, size: 14, color: FeedPalette.textMuted),
+              const SizedBox(width: 4),
+            ],
+            Expanded(
+              child: Text(
+                subtitleText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: unread > 0 ? FeedPalette.textPrimary : FeedPalette.textSecondary,
+                  fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal,
+                ),
+              ),
+            ),
+            if (unread > 0)
+              Container(
+                margin: const EdgeInsets.only(left: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF25D366),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  // Dibatasi: jumlah pesan yang diunduh dibatasi 200 per
+                  // siklus polling, jadi angka di atas itu tidak akurat —
+                  // lebih baik menampilkan "99+" daripada angka yang salah.
+                  unread > 99 ? '99+' : '$unread',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ChatRoomScreen(
+              myNpm: widget.currentUserId,
+              myName: widget.currentUserName,
+              groupRoomId: group.roomId,
+              groupName: group.name,
+              groupPhotoUrl: group.photoUrl,
+              groupMemberCount: group.memberCount,
+            ),
+          ),
+        ).then((_) => _refreshContacts());
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -1541,17 +1951,18 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
             ),
           ),
           Expanded(
-            child: StreamBuilder<List<Map<String, dynamic>>>(
+            child: StreamBuilder<int>(
               stream: _navChatStream,
               builder: (context, snapshot) {
-                final incoming = snapshot.data ?? [];
-                final unreadCount = incoming.where((m) => m['is_read'] == false).length;
+                // Angkanya kini datang sudah jadi dari ChatService: pesan grup
+                // tidak punya satu penerima, jadi tidak bisa lagi dihitung
+                // dari daftar pesan seperti sebelumnya.
                 return _DockItem(
                   label: 'Chat',
                   icon: Icons.chat_bubble_outline_rounded,
                   activeIcon: Icons.chat_bubble_rounded,
                   imagePath: 'assets/images/widget_bottom_bar/chat.png',
-                  badgeCount: unreadCount,
+                  badgeCount: snapshot.data ?? 0,
                   isSelected: _currentNavIndex == 1,
                   onTap: () => _selectTab(1),
                 );
@@ -4042,4 +4453,32 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
       ),
     ));
   }
+}
+
+/// Satu baris di daftar Obrolan — entah obrolan pribadi atau grup.
+///
+/// Dipakai supaya keduanya bisa diurutkan bersama dalam satu daftar (seperti
+/// WhatsApp), bukan dipisah menjadi dua bagian yang masing-masing berurut
+/// sendiri. Salah satu dari [contact] atau [group] selalu terisi.
+class _ChatEntry {
+  final ChatGroup? group;
+  final Map<String, dynamic>? contact;
+  final Map<String, dynamic>? lastMessage;
+  final int unread;
+  final DateTime? lastTime;
+
+  const _ChatEntry({
+    this.group,
+    this.contact,
+    this.lastMessage,
+    this.unread = 0,
+    this.lastTime,
+  });
+
+  bool get isGroup => group != null;
+
+  /// Nama yang dipakai untuk mengurutkan saat dua baris sama-sama belum
+  /// punya pesan.
+  String get title =>
+      (group?.name ?? contact?['name'] ?? contact?['npm'] ?? '').toString();
 }

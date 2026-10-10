@@ -137,6 +137,24 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
           children: [
             Text('User ID: ${member.npm}', style: const TextStyle(fontWeight: FontWeight.w500)),
             Text('📚 ${member.totalBorrowings} buku dipinjam', style: const TextStyle(color: Colors.black54)),
+            if (member.alumni) ...[
+              const SizedBox(height: 4),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.school_rounded, size: 14, color: Color(0xFF0EA5E9)),
+                  const SizedBox(width: 4),
+                  Text(
+                    _alumniLabel(member),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0EA5E9),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
         trailing: Row(
@@ -277,6 +295,8 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
                 ],
               ),
               const Divider(height: 32),
+              _AlumniSection(member: member),
+              const Divider(height: 32),
               const Text(
                 '📋 Catatan Peminjaman Aktual',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
@@ -351,6 +371,166 @@ class _AdminMembersScreenState extends State<AdminMembersScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Keterangan singkat penanda alumni untuk kartu anggota.
+String _alumniLabel(Member member) {
+  final parts = <String>[];
+  final angkatan = member.angkatan?.trim() ?? '';
+  final lulus = member.tahunLulus?.trim() ?? '';
+  if (angkatan.isNotEmpty) parts.add('Angkatan $angkatan');
+  if (lulus.isNotEmpty) parts.add('Lulus $lulus');
+  return parts.isEmpty ? 'Alumni STIELM' : 'Alumni • ${parts.join(' • ')}';
+}
+
+/// Bagian "Status Alumni" di dalam lembar detail anggota.
+///
+/// Punya keadaan sendiri supaya perubahan yang belum disimpan tidak ikut
+/// membangun ulang seluruh lembar detail (yang di dalamnya ada kueri
+/// peminjaman lewat FutureBuilder).
+class _AlumniSection extends StatefulWidget {
+  const _AlumniSection({required this.member});
+
+  final Member member;
+
+  @override
+  State<_AlumniSection> createState() => _AlumniSectionState();
+}
+
+class _AlumniSectionState extends State<_AlumniSection> {
+  late bool _alumni;
+  late final TextEditingController _angkatanCtrl;
+  late final TextEditingController _tahunLulusCtrl;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _alumni = widget.member.alumni;
+    _angkatanCtrl = TextEditingController(text: widget.member.angkatan ?? '');
+    _tahunLulusCtrl = TextEditingController(text: widget.member.tahunLulus ?? '');
+  }
+
+  @override
+  void dispose() {
+    _angkatanCtrl.dispose();
+    _tahunLulusCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _isDirty =>
+      _alumni != widget.member.alumni ||
+      _angkatanCtrl.text.trim() != (widget.member.angkatan ?? '') ||
+      _tahunLulusCtrl.text.trim() != (widget.member.tahunLulus ?? '');
+
+  Future<void> _save() async {
+    setState(() => _isSaving = true);
+    final adminService = Provider.of<AdminService>(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+
+    final success = await adminService.updateMemberAlumni(
+      npm: widget.member.npm,
+      alumni: _alumni,
+      angkatan: _angkatanCtrl.text,
+      tahunLulus: _tahunLulusCtrl.text,
+    );
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? (_alumni
+                  ? '✅ ${widget.member.nama} ditandai sebagai alumni.'
+                  : '✅ Penanda alumni ${widget.member.nama} dicabut.')
+              : (adminService.errorMessage ??
+                  '❌ Gagal menyimpan. Sudahkah forum_alumni_and_group_chat.sql dijalankan?'),
+        ),
+        backgroundColor: success ? Colors.green : Colors.red,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '🎓 Status Alumni',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF0D47A1),
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Hanya alumni (dan Admin/Dosen/Staf) yang boleh membuat postingan di '
+          'Forum Alumni. Mahasiswa lain tetap bisa membaca dan berkomentar.',
+          style: TextStyle(fontSize: 12, color: Colors.black54, height: 1.35),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _alumni,
+          activeThumbColor: const Color(0xFF0EA5E9),
+          title: const Text(
+            'Alumni STIELM',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          ),
+          onChanged: _isSaving
+              ? null
+              : (value) => setState(() => _alumni = value),
+        ),
+        if (_alumni) ...[
+          TextField(
+            controller: _angkatanCtrl,
+            enabled: !_isSaving,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Angkatan (tahun masuk)',
+              hintText: 'mis. 2015',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _tahunLulusCtrl,
+            enabled: !_isSaving,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Tahun lulus',
+              hintText: 'mis. 2019',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0D47A1),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: (_isSaving || !_isDirty) ? null : _save,
+            icon: _isSaving
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.save_rounded, size: 18),
+            label: Text(_isSaving ? 'Menyimpan...' : 'Simpan Status Alumni'),
+          ),
+        ),
+      ],
     );
   }
 }

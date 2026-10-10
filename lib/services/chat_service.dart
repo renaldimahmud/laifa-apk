@@ -224,6 +224,7 @@ class ChatService {
     if (cleanNpm.isEmpty) return;
 
     while (true) {
+      List<Map<String, dynamic>> direct = [];
       try {
         final res = await _client
             .from('chat_messages')
@@ -231,11 +232,167 @@ class ChatService {
             .or('sender_npm.eq.$cleanNpm,receiver_npm.eq.$cleanNpm')
             .order('created_at', ascending: false)
             .limit(500);
-        yield List<Map<String, dynamic>>.from(res);
+        direct = List<Map<String, dynamic>>.from(res);
       } catch (e) {
         debugPrint('Error getAllRecentMessagesStream: $e');
       }
+
+      // Pesan grup diambil lewat kueri terpisah dan punya penanganan galatnya
+      // sendiri: filter `.or()` di atas TIDAK menemukan pesan grup (di sana
+      // pemilik akun bukan pengirim maupun penerima), dan bila tabel grup
+      // belum ada karena berkas SQL belum dijalankan, obrolan 1:1 tetap harus
+      // berjalan apa adanya.
+      final groupRows = await _fetchMyGroupMessages(cleanNpm);
+
+      final merged = <Map<String, dynamic>>[...direct, ...groupRows]
+        ..sort(_compareCreatedAtDesc);
+      yield merged.length > 500 ? merged.sublist(0, 500) : merged;
+
       await Future.delayed(const Duration(seconds: 3));
+    }
+  }
+
+  /// Urut menurun berdasarkan created_at, dibandingkan sebagai waktu — bukan
+  /// sebagai teks. Nilai `created_at` bisa datang dalam dua bentuk
+  /// ('...Z' dari aplikasi, '... +00:00' dari database) yang urutan
+  /// abjadnya tidak sama dengan urutan waktunya.
+  static int _compareCreatedAtDesc(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final da = DateTime.tryParse(a['created_at']?.toString() ?? '');
+    final db = DateTime.tryParse(b['created_at']?.toString() ?? '');
+    if (da == null && db == null) return 0;
+    if (da == null) return 1;
+    if (db == null) return -1;
+    return db.compareTo(da);
+  }
+
+  /// Pesan dari seluruh ruang grup yang diikuti [myNpm].
+  static Future<List<Map<String, dynamic>>> _fetchMyGroupMessages(String myNpm) async {
+    try {
+      final mem = await _client
+          .from('chat_group_members')
+          .select('room_id')
+          .eq('npm', myNpm.trim());
+      final rooms = (mem as List).map((e) => e['room_id'].toString()).toList();
+      if (rooms.isEmpty) return [];
+
+      final res = await _client
+          .from('chat_messages')
+          .select()
+          .inFilter('room_id', rooms)
+          .order('created_at', ascending: false)
+          .limit(200);
+      return List<Map<String, dynamic>>.from(res);
+    } catch (e) {
+      debugPrint('Error _fetchMyGroupMessages: $e');
+      return [];
+    }
+  }
+
+  /// Menghitung pesan grup yang belum dibaca pemilik akun.
+  ///
+  /// Fungsi murni supaya bisa dikunci unit test. Aturannya:
+  /// - hanya baris pesan grup (`receiver_npm` kosong) yang dihitung,
+  /// - kiriman sendiri tidak pernah dihitung,
+  /// - pesan yang lebih tua dari [lastReadAt] sudah dianggap terbaca.
+  static int groupUnreadCount(
+    List<Map<String, dynamic>> messages, {
+    required String myNpm,
+    required DateTime? lastReadAt,
+  }) {
+    final me = myNpm.trim();
+    return messages.where((m) {
+      if (m['receiver_npm'] != null) return false;
+      if (m['sender_npm']?.toString() == me) return false;
+      final created = DateTime.tryParse(m['created_at']?.toString() ?? '');
+      if (created == null) return false;
+      if (lastReadAt == null) return true;
+      return created.isAfter(lastReadAt);
+    }).length;
+  }
+
+  /// Menandai seluruh pesan grup di [roomId] sudah dibaca oleh [myNpm].
+  ///
+  /// Memakai `last_read_at` per anggota, BUKAN kolom `is_read` pada pesan:
+  /// `is_read` hanya satu boolean pada baris yang dibaca bersama, jadi tidak
+  /// bisa mewakili "sudah dibaca 4 dari 7 anggota". Kolom itu sengaja
+  /// dibiarkan apa adanya untuk pesan grup.
+  static Future<void> markGroupRead({
+    required String roomId,
+    required String myNpm,
+  }) async {
+    final cleanRoom = roomId.trim();
+    final cleanNpm = myNpm.trim();
+    if (cleanRoom.isEmpty || cleanNpm.isEmpty) return;
+    try {
+      await _client.from('chat_group_members').update({
+        'last_read_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('room_id', cleanRoom).eq('npm', cleanNpm);
+    } catch (e) {
+      debugPrint('Mark group read error: $e');
+    }
+  }
+
+  /// Jumlah total pesan belum dibaca (1:1 + seluruh grup), untuk lencana dock.
+  static Stream<int> getTotalUnreadCountStream(String myNpm) async* {
+    final cleanNpm = myNpm.trim();
+    if (cleanNpm.isEmpty) {
+      yield 0;
+      return;
+    }
+
+    while (true) {
+      var total = 0;
+      try {
+        final res = await _client
+            .from('chat_messages')
+            .select('id')
+            .eq('receiver_npm', cleanNpm)
+            .eq('is_read', false);
+        total += (res as List).length;
+      } catch (e) {
+        // Sengaja hanya menambah 0: bila kueri ini gagal, hitungan grup di
+        // bawah tetap dilaporkan — lencana tidak jatuh ke 0 begitu saja.
+        debugPrint('Error getTotalUnreadCountStream (1:1): $e');
+      }
+
+      total += await _countGroupUnread(cleanNpm);
+      yield total;
+      await Future.delayed(const Duration(seconds: 4));
+    }
+  }
+
+  static Future<int> _countGroupUnread(String myNpm) async {
+    try {
+      final mem = await _client
+          .from('chat_group_members')
+          .select('room_id, last_read_at')
+          .eq('npm', myNpm.trim());
+      final memberships =
+          (mem as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (memberships.isEmpty) return 0;
+
+      final rooms = memberships.map((e) => e['room_id'].toString()).toList();
+      final res = await _client
+          .from('chat_messages')
+          .select('room_id, sender_npm, receiver_npm, created_at')
+          .inFilter('room_id', rooms)
+          .order('created_at', ascending: false)
+          .limit(300);
+      final messages = List<Map<String, dynamic>>.from(res);
+
+      var count = 0;
+      for (final membership in memberships) {
+        final roomId = membership['room_id'].toString();
+        count += groupUnreadCount(
+          messages.where((m) => m['room_id'].toString() == roomId).toList(),
+          myNpm: myNpm,
+          lastReadAt: DateTime.tryParse(membership['last_read_at']?.toString() ?? ''),
+        );
+      }
+      return count;
+    } catch (e) {
+      debugPrint('Error _countGroupUnread: $e');
+      return 0;
     }
   }
 
@@ -316,12 +473,18 @@ class ChatService {
         .limit(50);
   }
 
+  /// Mengirim pesan teks.
+  ///
+  /// [receiverNpm]/[receiverName] boleh null HANYA untuk pesan grup: baris
+  /// tanpa penerima itulah yang menandai sebuah pesan sebagai pesan grup
+  /// (lihat ChatGroupService.isGroupRoom). Pemanggil obrolan 1:1 tetap
+  /// mengirimkan keduanya seperti semula.
   static Future<void> sendTextMessage({
     required String roomId,
     required String senderNpm,
     required String senderName,
-    required String receiverNpm,
-    required String receiverName,
+    String? receiverNpm,
+    String? receiverName,
     required String content,
   }) async {
     await _client.from('chat_messages').insert({
@@ -362,14 +525,13 @@ class ChatService {
   }
 
   static Future<void> sendDriveFileMessage({
-    
     required File file,
     required String fileName,
     required String roomId,
     required String senderNpm,
     required String senderName,
-    required String receiverNpm,
-    required String receiverName,
+    String? receiverNpm,
+    String? receiverName,
     required bool isImage,
   }) async {
     try {
@@ -402,8 +564,8 @@ class ChatService {
     required String roomId,
     required String senderNpm,
     required String senderName,
-    required String receiverNpm,
-    required String receiverName,
+    String? receiverNpm,
+    String? receiverName,
     required double latitude,
     required double longitude,
   }) async {

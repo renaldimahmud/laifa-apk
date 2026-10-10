@@ -27,6 +27,13 @@ class AdminService extends ChangeNotifier {
   List<Borrowing> get allBorrowings => _allBorrowings;
   List<ReadingStat> get topReaders => _topReaders;
 
+  /// Teks bersih dari server, atau null bila kosong — supaya pemanggil cukup
+  /// memeriksa null, bukan string kosong.
+  static String? _textOrNull(dynamic value) {
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? null : text;
+  }
+
   // ========== FETCH DASHBOARD DATA ==========
   Future<void> fetchDashboardData() async {
     _isLoading = true;
@@ -116,7 +123,7 @@ class AdminService extends ChangeNotifier {
     try {
       final res = await Supabase.instance.client
           .from('members')
-          .select('npm, nama')
+          .select('npm, nama, alumni, angkatan, tahun_lulus')
           .order('nama', ascending: true);
 
       _members = (res as List).map((item) {
@@ -124,6 +131,9 @@ class AdminService extends ChangeNotifier {
           npm: item['npm']?.toString().trim() ?? '',
           name: item['nama']?.toString().trim() ?? 'Tanpa Nama',
           totalBorrowings: 0,
+          alumni: item['alumni'] == true,
+          angkatan: _textOrNull(item['angkatan']),
+          tahunLulus: _textOrNull(item['tahun_lulus']),
         );
       }).where((m) => m.npm.isNotEmpty && m.npm != '-').toList();
 
@@ -157,6 +167,48 @@ class AdminService extends ChangeNotifier {
       return true;
     } catch (e) {
       debugPrint('❌ Error resetPassword Supabase: $e');
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // ========== TANDAI / LEPAS PENANDA ALUMNI ==========
+  //
+  /// Menyimpan penanda alumni seorang anggota beserta angkatan & tahun lulus.
+  ///
+  /// Penanda ini yang membuka hak MENULIS di grup Forum Alumni. Membaca dan
+  /// berkomentar di sana tidak perlu penanda apa pun. Aturan yang sama juga
+  /// dijaga trigger `enforce_forum_alumni_posters` di database, jadi hasil
+  /// yang tampak di sini tidak bisa dipalsukan dari sisi aplikasi.
+  ///
+  /// Kolom `alumni`/`angkatan`/`tahun_lulus` baru ada setelah
+  /// supabase/forum_alumni_and_group_chat.sql dijalankan.
+  Future<bool> updateMemberAlumni({
+    required String npm,
+    required bool alumni,
+    String? angkatan,
+    String? tahunLulus,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await Supabase.instance.client.from('members').update({
+        'alumni': alumni,
+        'angkatan': _textOrNull(angkatan),
+        // Dikosongkan bila alumni dimatikan, supaya tidak meninggalkan tahun
+        // lulus yang menggantung tanpa penandanya.
+        'tahun_lulus': alumni ? _textOrNull(tahunLulus) : null,
+      }).eq('npm', npm.trim());
+
+      await fetchMembers();
+      return true;
+    } catch (e) {
+      debugPrint('❌ Error updateMemberAlumni Supabase: $e');
       _errorMessage = e.toString();
       return false;
     } finally {

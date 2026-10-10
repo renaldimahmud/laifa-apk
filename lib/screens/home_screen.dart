@@ -583,6 +583,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 : (authService.currentRole ?? 'Mahasiswa'),
             currentUserProdi: authService.currentProdi ?? 'Umum',
             currentUserAksesPosting: authService.currentAksesPosting ?? '',
+            currentUserIsAlumni: authService.currentIsAlumni,
           ),
           _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
         ],

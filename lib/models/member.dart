@@ -3,10 +3,21 @@ class Member {
   final String name;
   final int totalBorrowings;
 
+  /// Kolom `members.alumni`. true = alumni STIELM, boleh menulis di Forum
+  /// Alumni. Diisi admin dari halaman Admin > Anggota.
+  final bool alumni;
+
+  /// Kolom `members.angkatan` / `members.tahun_lulus` — teks bebas, boleh kosong.
+  final String? angkatan;
+  final String? tahunLulus;
+
   Member({
     required this.npm,
     required this.name,
     this.totalBorrowings = 0,
+    this.alumni = false,
+    this.angkatan,
+    this.tahunLulus,
   });
 
   // Getter agar kompatibel dengan UI yang memanggil member.nama
@@ -33,15 +44,28 @@ class Member {
         name: nameVal.isNotEmpty ? nameVal : 'Tanpa Nama',
         npm: npmVal.isNotEmpty ? npmVal : '-',
         totalBorrowings: total,
+        alumni: json['alumni'] == true,
+        angkatan: _clean(json['angkatan']),
+        tahunLulus: _clean(json['tahun_lulus'] ?? json['tahunLulus']),
       );
     }
 
     return Member(name: 'Tanpa Nama', npm: '-');
   }
 
+  /// Mengubah nilai apa pun dari server menjadi teks bersih, atau null bila
+  /// kosong — supaya UI cukup memeriksa null, bukan string kosong.
+  static String? _clean(dynamic value) {
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? null : text;
+  }
+
   Map<String, dynamic> toJson() => {
     'npm': npm,
     'name': name,
     'total_borrowings': totalBorrowings,
+    'alumni': alumni,
+    'angkatan': angkatan,
+    'tahun_lulus': tahunLulus,
   };
 }

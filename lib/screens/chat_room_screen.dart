@@ -7,25 +7,52 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/chat_service.dart';
+import '../services/chat_group_service.dart';
+import '../widgets/group_avatar.dart';
 import '../widgets/secure_avatar_dialog.dart';
+import 'group_info_sheet.dart';
 
+/// Layar satu percakapan — dipakai untuk obrolan pribadi MAUPUN grup.
+///
+/// Mode grup dinyalakan dengan mengisi [groupRoomId]; saat itu [targetNpm] dan
+/// [targetName] tidak dipakai sama sekali. Sengaja tidak dibuat layar kedua:
+/// gelembung pesan, lampiran gambar/berkas/lokasi, edit, tarik pesan,
+/// multi-pilih, dan bilah inputnya identik untuk kedua mode, jadi menyalinnya
+/// hanya akan menghasilkan dua salinan yang menyimpang saat diperbaiki.
 class ChatRoomScreen extends StatefulWidget {
   final String myNpm;
   final String myName;
+
+  /// Lawan bicara obrolan 1:1. Kosong di mode grup.
   final String targetNpm;
   final String targetName;
   final String? targetAvatar;
   final String? targetRole;
 
+  /// Diisi HANYA untuk obrolan grup. Nilainya adalah room_id grup
+  /// (`group_<hex>`) yang sekaligus kunci tabel `chat_groups`.
+  final String? groupRoomId;
+  final String? groupName;
+  final String? groupPhotoUrl;
+  final int groupMemberCount;
+
   const ChatRoomScreen({
     super.key,
     required this.myNpm,
     required this.myName,
-    required this.targetNpm,
-    required this.targetName,
+    this.targetNpm = '',
+    this.targetName = '',
     this.targetAvatar,
     this.targetRole,
-  });
+    this.groupRoomId,
+    this.groupName,
+    this.groupPhotoUrl,
+    this.groupMemberCount = 0,
+  }) : assert(
+          groupRoomId != null || targetNpm != '',
+          'ChatRoomScreen butuh targetNpm (obrolan 1:1) atau groupRoomId (grup).',
+        );
+
   @override
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
@@ -45,15 +72,46 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   String _searchQuery = '';
   final Map<String, ChatMessage> _selectedMessages = <String, ChatMessage>{};
 
+  /// Mode grup: room_id datang dari pemanggil, bukan dihitung dari dua NPM.
+  bool get _isGroup => widget.groupRoomId != null && widget.groupRoomId!.isNotEmpty;
+
+  /// Judul grup disimpan sebagai keadaan, bukan dibaca langsung dari widget,
+  /// karena admin bisa mengganti namanya lewat lembar Info Grup tanpa menutup
+  /// layar ini.
+  late String _groupName;
+  String? _groupPhotoUrl;
+  late int _groupMemberCount;
+
   @override
   void initState() {
     super.initState();
-    _roomId = ChatService.getRoomId(widget.myNpm, widget.targetNpm);
-    ChatService.markMessagesAsRead(roomId: _roomId, myNpm: widget.myNpm);
-    // Ambil foto lawan bicara terbaru (paksa lewati cache agar tidak basi)
-    ChatService.fetchAvatar(widget.targetNpm, force: true).then((_) {
-      if (mounted) setState(() {});
-    });
+
+    // Kunci ruang grup selalu berawalan 'group_'. Diperiksa di sini, bukan di
+    // konstruktor, sebab `startsWith` bukan nilai konstanta dan konstruktornya
+    // `const` (lihat assert di sana). Salah memberi kunci ruang 1:1 akan
+    // menghasilkan "grup" tak terlihat yang pesannya menimpa obrolan pribadi.
+    assert(
+      !_isGroup || ChatGroupService.isGroupRoom(widget.groupRoomId!),
+      'groupRoomId harus kunci ruang grup (berawalan group_), bukan kunci ruang 1:1.',
+    );
+
+    _groupName = widget.groupName ?? 'Grup';
+    _groupPhotoUrl = widget.groupPhotoUrl;
+    _groupMemberCount = widget.groupMemberCount;
+
+    if (_isGroup) {
+      _roomId = widget.groupRoomId!;
+      // Status baca grup disimpan per anggota (last_read_at), bukan pada
+      // kolom `is_read` pesan.
+      ChatService.markGroupRead(roomId: _roomId, myNpm: widget.myNpm);
+    } else {
+      _roomId = ChatService.getRoomId(widget.myNpm, widget.targetNpm);
+      ChatService.markMessagesAsRead(roomId: _roomId, myNpm: widget.myNpm);
+      // Ambil foto lawan bicara terbaru (paksa lewati cache agar tidak basi)
+      ChatService.fetchAvatar(widget.targetNpm, force: true).then((_) {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   void _scrollToBottom() {
@@ -71,15 +129,39 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (text.isEmpty) return;
     _msgController.clear();
 
-    await ChatService.sendTextMessage(
-      roomId: _roomId,
-      senderNpm: widget.myNpm,
-      senderName: widget.myName,
-      receiverNpm: widget.targetNpm,
-      receiverName: widget.targetName,
-      content: text,
-    );
-    _scrollToBottom();
+    try {
+      await ChatService.sendTextMessage(
+        roomId: _roomId,
+        senderNpm: widget.myNpm,
+        senderName: widget.myName,
+        // Pesan grup TIDAK punya satu penerima: baris TANPA receiver itulah
+        // yang menandainya sebagai pesan grup. Mengirim string kosong di sini
+        // akan membuatnya terbaca sebagai obrolan pribadi tanpa lawan bicara.
+        receiverNpm: _isGroup ? null : widget.targetNpm,
+        receiverName: _isGroup ? null : widget.targetName,
+        content: text,
+      );
+      _scrollToBottom();
+    } catch (e) {
+      // Di grup, pengiriman bisa ditolak server karena keanggotaan sudah
+      // dicabut saat ruang ini masih terbuka. Tanpa penanganan ini teksnya
+      // terlanjur hilang dari kotak ketik dan pengguna tidak tahu mengapa
+      // pesannya tidak pernah muncul.
+      debugPrint('Gagal mengirim pesan: $e');
+      if (!mounted) return;
+      // Kembalikan teksnya supaya tidak perlu diketik ulang.
+      if (_msgController.text.trim().isEmpty) _msgController.text = text;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _isGroup
+                ? 'Pesan gagal terkirim. Anda mungkin sudah tidak menjadi anggota grup ini.'
+                : 'Pesan gagal terkirim. Periksa koneksi Anda.',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   Future<void> _pickAndSendImage() async {
@@ -102,8 +184,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         roomId: _roomId,
         senderNpm: widget.myNpm,
         senderName: widget.myName,
-        receiverNpm: widget.targetNpm,
-        receiverName: widget.targetName,
+        // Pesan grup TIDAK punya satu penerima: baris tanpa receiver itulah
+        // yang menandainya sebagai pesan grup.
+        receiverNpm: _isGroup ? null : widget.targetNpm,
+        receiverName: _isGroup ? null : widget.targetName,
         isImage: true,
       );
       _scrollToBottom();
@@ -167,8 +251,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         roomId: _roomId,
         senderNpm: widget.myNpm,
         senderName: widget.myName,
-        receiverNpm: widget.targetNpm,
-        receiverName: widget.targetName,
+        // Pesan grup TIDAK punya satu penerima: baris tanpa receiver itulah
+        // yang menandainya sebagai pesan grup.
+        receiverNpm: _isGroup ? null : widget.targetNpm,
+        receiverName: _isGroup ? null : widget.targetName,
         latitude: position.latitude,
         longitude: position.longitude,
       );
@@ -342,6 +428,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _toggleSelectMessage(ChatMessage msg) {
+    // Di grup, hanya pesan sendiri yang boleh ditandai untuk dihapus.
+    // ChatService.deleteMultipleMessages menghapus berdasarkan id saja, tanpa
+    // memeriksa pemiliknya — penjagaan inilah satu-satunya yang menghalangi
+    // anggota menghapus pesan anggota lain.
+    if (_isGroup && msg.senderNpm != widget.myNpm) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Hanya pesan Anda sendiri yang dapat ditandai di grup.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
     setState(() {
       if (_selectedMessages.containsKey(msg.id)) {
         _selectedMessages.remove(msg.id);
@@ -416,6 +515,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// sama dengan avatar di linimasa: layar dikunci (FLAG_SECURE) selama
   /// pop-up terbuka sehingga tidak bisa ditangkap layar.
   Widget _buildRoomTitle() {
+    if (_isGroup) return _buildGroupRoomTitle();
+
     final avatar = ChatService.getAvatar(widget.targetNpm) ?? widget.targetAvatar;
     final hasPhoto = avatar != null && avatar.isNotEmpty;
 
@@ -475,6 +576,113 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
       ],
     );
+  }
+
+  /// Judul bilah atas untuk obrolan grup: foto grup, nama, jumlah anggota.
+  /// Ketuk mana pun untuk membuka lembar Info Grup.
+  Widget _buildGroupRoomTitle() {
+    return Row(
+      children: [
+        GestureDetector(
+          onTap: _showGroupInfo,
+          child: GroupAvatar(
+            name: _groupName,
+            photoUrl: _groupPhotoUrl,
+            radius: 18,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _showGroupInfo,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _groupName,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  '$_groupMemberCount anggota • ketuk untuk info grup',
+                  style: const TextStyle(fontSize: 11, color: Colors.white70),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Membuka lembar Info Grup, lalu menerapkan perubahannya ke judul layar ini.
+  /// Lembar itu menutup diri dan mengembalikan hasilnya; layar ini TIDAK ikut
+  /// tertutup kecuali anggotanya memilih keluar dari grup.
+  Future<void> _showGroupInfo() async {
+    final result = await showModalBottomSheet<GroupInfoResult>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => GroupInfoSheet(
+        roomId: _roomId,
+        myNpm: widget.myNpm,
+        initialName: _groupName,
+        initialPhotoUrl: _groupPhotoUrl,
+        initialMemberCount: _groupMemberCount,
+      ),
+    );
+
+    if (!mounted || result == null) return;
+
+    if (result.leftGroup) {
+      Navigator.pop(context);
+      return;
+    }
+
+    setState(() {
+      _groupName = result.name;
+      _groupPhotoUrl = result.photoUrl;
+      _groupMemberCount = result.memberCount;
+    });
+  }
+
+  Future<void> _confirmLeaveGroup() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar dari grup?'),
+        content: Text(
+          'Anda akan keluar dari "$_groupName". Untuk ikut lagi, Anda perlu '
+          'dimasukkan ulang oleh admin grup.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Keluar', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    final ok = await ChatGroupService.leaveGroup(_roomId, widget.myNpm);
+    if (!mounted) return;
+
+    if (ok) {
+      Navigator.pop(context);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Gagal keluar dari grup. Coba lagi.')),
+      );
+    }
   }
 
   PreferredSizeWidget _buildSelectionAppBar() {
@@ -579,20 +787,50 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               onSelected: (val) {
                 if (val == 'clear_chat') {
                   _showClearChatDialog();
+                } else if (val == 'group_info') {
+                  _showGroupInfo();
+                } else if (val == 'leave_group') {
+                  _confirmLeaveGroup();
                 }
               },
-              itemBuilder: (context) => [
-                const PopupMenuItem(
-                  value: 'clear_chat',
-                  child: Row(
-                    children: [
-                      Icon(Icons.cleaning_services_rounded, color: Colors.red, size: 20),
-                      SizedBox(width: 10),
-                      Text('Bersihkan pesan', style: TextStyle(color: Colors.red)),
+              // Di grup, "Bersihkan pesan" sengaja TIDAK ditawarkan:
+              // clearRoomMessages menghapus SELURUH baris ber-room_id itu untuk
+              // semua anggota, bukan hanya di layar yang menekannya.
+              itemBuilder: (context) => _isGroup
+                  ? [
+                      const PopupMenuItem(
+                        value: 'group_info',
+                        child: Row(
+                          children: [
+                            Icon(Icons.info_outline_rounded, color: Color(0xFF0D47A1), size: 20),
+                            SizedBox(width: 10),
+                            Text('Info grup'),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'leave_group',
+                        child: Row(
+                          children: [
+                            Icon(Icons.logout_rounded, color: Colors.red, size: 20),
+                            SizedBox(width: 10),
+                            Text('Keluar dari grup', style: TextStyle(color: Colors.red)),
+                          ],
+                        ),
+                      ),
+                    ]
+                  : [
+                      const PopupMenuItem(
+                        value: 'clear_chat',
+                        child: Row(
+                          children: [
+                            Icon(Icons.cleaning_services_rounded, color: Colors.red, size: 20),
+                            SizedBox(width: 10),
+                            Text('Bersihkan pesan', style: TextStyle(color: Colors.red)),
+                          ],
+                        ),
+                      ),
                     ],
-                  ),
-                ),
-              ],
             ),
           ],
         ],
@@ -694,7 +932,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     Expanded(
                       child: msgs.isEmpty
                           ? Center(
-                              child: Text('Mulai obrolan dengan ${widget.targetName}', style: const TextStyle(color: Colors.grey)),
+                              child: Text(
+                                _isGroup
+                                    ? 'Belum ada pesan di "$_groupName". Mulai percakapan!'
+                                    : 'Mulai obrolan dengan ${widget.targetName}',
+                                style: const TextStyle(color: Colors.grey),
+                              ),
                             )
                           : _searchQuery.isNotEmpty && displayMsgs.isEmpty
                               ? Center(
@@ -869,6 +1112,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             child: Column(
               crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
+                if (_isGroup && !isMe && msg.senderName.trim().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      msg.senderName,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0D47A1),
+                      ),
+                    ),
+                  ),
                 _buildLocationCard(msg, isMe),
                 const SizedBox(height: 3),
                 Padding(
@@ -912,6 +1167,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           child: Column(
             crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
             children: [
+              // Nama pengirim hanya perlu di grup, dan hanya pada pesan orang
+              // lain — di obrolan 1:1 lawan bicaranya sudah tampil di judul.
+              if (_isGroup && !isMe && msg.senderName.trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text(
+                    msg.senderName,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0D47A1),
+                    ),
+                  ),
+                ),
               if (isDeleted)
                 Row(
                   mainAxisSize: MainAxisSize.min,
