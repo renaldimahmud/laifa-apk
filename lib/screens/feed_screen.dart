@@ -2646,7 +2646,13 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                       // Penyuntingan dibuka untuk pemilik kiriman DAN admin —
                       // admin perlu bisa membetulkan atau menurunkan isi tanpa
                       // harus menghapusnya lebih dulu.
-                      if (widget.currentUserId == authorId || isAdminViewer)
+                      //
+                      // Hanya bila kirimannya MEMANG punya teks. Kiriman yang
+                      // isinya cuma gambar membuka kotak sunting yang kosong,
+                      // dan teks kosong ditolak saat menyimpan — jadi menunya
+                      // hanya menawarkan jalan buntu.
+                      if ((widget.currentUserId == authorId || isAdminViewer) &&
+                          content.trim().isNotEmpty)
                         const PopupMenuItem(value: 'edit', child: Text('Edit Kiriman')),
                       if (isAdminViewer)
                         PopupMenuItem(
