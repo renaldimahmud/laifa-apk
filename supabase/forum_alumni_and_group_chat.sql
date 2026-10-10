@@ -57,8 +57,27 @@ grant select (npm, nama, role, status, prodi, created_at,
   on public.members to anon, authenticated;
 
 -- A3. Admin menulis penanda alumni lewat anon key (halaman Admin > Anggota).
---     Hanya tiga kolom ini yang boleh ditulis; `role`, `password`, dan
---     `akses_posting` tetap tertutup.
+--
+--     PERINGATAN — perintah di bawah TIDAK mempersempit apa pun, dan komentar
+--     yang dulu ada di sini salah. `grant update (kolom...)` hanya MENAMBAH
+--     hak; hak UPDATE tingkat tabel yang sudah dipegang anon sejak awal tidak
+--     ikut dicabut — yang dicabut harden_member_credentials.sql hanya SELECT.
+--     Diuji langsung ke database: anon masih bisa menulis SELURUH kolom
+--     `members`, termasuk `role`, `status`, `akses_posting`, `prodi`, `nama`,
+--     bahkan `password` (semuanya menjawab HTTP 204).
+--
+--     Akibatnya trigger Forum Alumni di A4 TIDAK sekuat kelihatannya: siapa
+--     pun yang memegang anon key dari dalam APK bisa menaikkan `role`-nya
+--     sendiri jadi 'Dosen', atau menyalakan `alumni` sendiri, lalu lolos.
+--     `alumni` memang HARUS bisa ditulis dari aplikasi — halaman
+--     Admin > Anggota memakainya — jadi celah ini melekat pada rancangan
+--     anon-key, bukan kecelakaan yang bisa ditambal di satu tempat.
+--
+--     Yang benar-benar menutupnya: (1) cabut `update` tingkat tabel lalu beri
+--     ulang hanya kolom yang dipakai aplikasi — `password, foto, avatar_url,
+--     foto_url, alumni, angkatan, tahun_lulus`; dan (2) pindahkan operasi
+--     istimewa (ganti sandi, ubah peran) ke fungsi `security definer` seperti
+--     verify_member_password. BELUM dikerjakan; jangan dianggap aman.
 grant update (alumni, angkatan, tahun_lulus)
   on public.members to anon, authenticated;
 
