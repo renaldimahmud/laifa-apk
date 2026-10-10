@@ -29,7 +29,7 @@ import 'book_detail_screen.dart';
 import 'scan_attendance_screen.dart';
 import 'kemahasiswaan_screen.dart';
 import 'ppkpt_hotline_screen.dart';
-import 'catalog_screen.dart';
+
 import 'history_screen.dart';
 import 'borrowing_screen.dart';
 import 'reading_stats_screen.dart';
@@ -1628,14 +1628,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         bookService.fetchBooks();
                       },
                     ),
-                    _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/katalog_koleksi_buku.png',
-                      label: 'Katalog Koleksi Buku',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const CatalogScreen()));
-                      },
-                    ),
+                    // Menu "Katalog Koleksi Buku" dihapus atas permintaan
+                    // pengelola — katalognya tidak dipakai lagi dari laci.
+                    //
+                    // Yang dihapus HANYA jalan masuk ini dan layarnya.
+                    // Katalog yang sama TETAP tampil di tab Perpustakaan
+                    // beranda beserta pencarian dan penyaringnya, dan menu
+                    // "Data Buku & Lokasi Rak" di bawah ini sama sekali tidak
+                    // tersentuh (ia membaca tabel `physical_books` di Supabase,
+                    // bukan katalog GAS).
                     _buildModernDrawerItem(
                       imagePath: 'assets/images/widget_ikon/data_buku_&_lokasi_rak.png',
                       label: 'Data Buku & Lokasi Rak',
