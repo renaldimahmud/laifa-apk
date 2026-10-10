@@ -56,29 +56,46 @@ grant select (npm, nama, role, status, prodi, created_at,
               alumni, angkatan, tahun_lulus)
   on public.members to anon, authenticated;
 
--- A3. Admin menulis penanda alumni lewat anon key (halaman Admin > Anggota).
+-- A3. HAK TULIS `members` DIPERSEMPIT.
 --
---     PERINGATAN — perintah di bawah TIDAK mempersempit apa pun, dan komentar
---     yang dulu ada di sini salah. `grant update (kolom...)` hanya MENAMBAH
---     hak; hak UPDATE tingkat tabel yang sudah dipegang anon sejak awal tidak
---     ikut dicabut — yang dicabut harden_member_credentials.sql hanya SELECT.
---     Diuji langsung ke database: anon masih bisa menulis SELURUH kolom
---     `members`, termasuk `role`, `status`, `akses_posting`, `prodi`, `nama`,
---     bahkan `password` (semuanya menjawab HTTP 204).
+--     Sebelumnya anon memegang UPDATE tingkat TABEL, sehingga bisa mengubah
+--     SELURUH kolom `members` — termasuk `role`, `status`, `akses_posting`,
+--     `prodi`, `nama`, bahkan `password`. Diuji langsung ke database: setiap
+--     kolom itu menjawab HTTP 204. Akibatnya penjaga Forum Alumni di A4 bisa
+--     dilewati hanya dengan menaikkan `role` sendiri jadi 'Dosen'.
 --
---     Akibatnya trigger Forum Alumni di A4 TIDAK sekuat kelihatannya: siapa
---     pun yang memegang anon key dari dalam APK bisa menaikkan `role`-nya
---     sendiri jadi 'Dosen', atau menyalakan `alumni` sendiri, lalu lolos.
---     `alumni` memang HARUS bisa ditulis dari aplikasi — halaman
---     Admin > Anggota memakainya — jadi celah ini melekat pada rancangan
---     anon-key, bukan kecelakaan yang bisa ditambal di satu tempat.
+--     PENTING: `grant update (kolom...)` saja TIDAK mempersempit apa pun — ia
+--     hanya MENAMBAH hak. Hak tingkat tabel yang sudah dipegang sejak awal
+--     tidak ikut tercabut (yang dicabut harden_member_credentials.sql hanya
+--     SELECT). Karena itu hak tingkat tabel dicabut lebih dulu, baru diberikan
+--     kembali hanya untuk kolom yang benar-benar dipakai aplikasi.
 --
---     Yang benar-benar menutupnya: (1) cabut `update` tingkat tabel lalu beri
---     ulang hanya kolom yang dipakai aplikasi — `password, foto, avatar_url,
---     foto_url, alumni, angkatan, tahun_lulus`; dan (2) pindahkan operasi
---     istimewa (ganti sandi, ubah peran) ke fungsi `security definer` seperti
---     verify_member_password. BELUM dikerjakan; jangan dianggap aman.
-grant update (alumni, angkatan, tahun_lulus)
+--     Daftar kolom di bawah diambil dari KODE, bukan dikira-kira:
+--       password, status              -> register_screen.dart (aktivasi akun)
+--       password                      -> change_password_screen.dart,
+--                                        admin_service.dart (reset sandi admin)
+--       alumni, angkatan, tahun_lulus -> admin_service.dart (Admin > Anggota)
+--       foto, avatar_url, foto_url    -> auth_service.dart (ganti foto profil)
+--     `status` paling mudah terlewat: pendaftaran ulang menulis `password` dan
+--     `status` sekaligus, jadi melupakannya langsung mematahkan aktivasi akun.
+--
+--     YANG MASIH TERBUKA — jangan dianggap aman:
+--       - `alumni` memang HARUS bisa ditulis dari aplikasi (halaman
+--         Admin > Anggota memakainya), jadi siapa pun masih bisa menandai
+--         dirinya sendiri sebagai alumni.
+--       - `password` juga HARUS bisa ditulis, sebab reset dan ganti sandi
+--         berjalan dengan anon key. Sandi akun mana pun karena itu masih bisa
+--         ditimpa.
+--       - Akar masalahnya lebih dalam: aplikasi ini tidak punya identitas di
+--         sisi server — anon key, tanpa Supabase Auth, tanpa RLS. Server tidak
+--         punya cara mengetahui siapa pemanggilnya, sehingga pemeriksaan
+--         "hanya admin" mustahil dilakukan di server; semua penjagaan admin
+--         hari ini hanya ada di sisi aplikasi. Penutup yang benar-benar rapat
+--         adalah Supabase Auth + RLS, dan itu pekerjaan tersendiri.
+revoke update on public.members from anon, authenticated;
+
+grant update (password, status, alumni, angkatan, tahun_lulus,
+              foto, avatar_url, foto_url)
   on public.members to anon, authenticated;
 
 -- A4. Penjaga sisi-server untuk grup 'Forum Alumni'.
@@ -347,12 +364,12 @@ grant select, insert, update, delete on public.chat_group_members to anon, authe
 -- ===========================================================================
 -- BAGIAN C — PEMERIKSAAN MANDIRI
 --   Jalankan berkas ini, lalu baca HANYA tabel terakhir yang muncul.
---   Baris 1-7 dan 12-16 harus LULUS. Baris 8: mahasiswa DITOLAK -> LULUS.
+--   Baris 1-7, 12-16, dan 18-19 harus LULUS. Baris 8: mahasiswa DITOLAK -> LULUS.
 --   Baris 9 dan 10: diterima -> LULUS.
 --   Baris 17 boleh LULUS (trigger keanggotaan bekerja) atau INFO (uji
 --   dilewati karena chat_messages menolak insert uji dasar) — bukan GAGAL.
---   Baris 11 boleh INFO — isinya daftar kolom `members` yang tidak terbaca
---   anon, dan `password` memang wajar ada.
+--   Baris 11 dan 20 boleh INFO — keduanya memang daftar untuk ditinjau, bukan
+--   pemeriksaan lulus/gagal.
 --   Baris 90 hanya muncul bila ada sisa baris uji yang gagal dihapus.
 -- ===========================================================================
 
@@ -484,6 +501,38 @@ from pg_indexes
 where schemaname = 'public' and tablename = 'chat_group_members'
   and indexdef ilike '%unique%'
   and indexdef ilike '%(room_id, npm)%';
+
+-- 18-20. HAK TULIS `members` (lihat A3).
+insert into _cek_fitur
+select 18, 'Kolom members yang dipakai aplikasi tetap bisa ditulis anon',
+  case when count(*) = 8 then 'LULUS' else 'GAGAL' end,
+  count(*) || ' dari 8: password, status, alumni, angkatan, tahun_lulus, ' ||
+    'foto, avatar_url, foto_url'
+from information_schema.column_privileges
+where table_schema = 'public' and table_name = 'members'
+  and grantee = 'anon' and privilege_type = 'UPDATE'
+  and column_name in ('password', 'status', 'alumni', 'angkatan', 'tahun_lulus',
+                      'foto', 'avatar_url', 'foto_url');
+
+-- Kalau baris ini GAGAL, anon masih bisa menaikkan `role`-nya sendiri dan
+-- penjaga Forum Alumni di A4 bisa dilewati.
+insert into _cek_fitur
+select 19, 'Kolom members rawan TIDAK bisa ditulis anon',
+  case when count(*) = 0 then 'LULUS' else 'GAGAL' end,
+  coalesce(string_agg(column_name, ', ' order by column_name), 'tidak ada')
+from information_schema.column_privileges
+where table_schema = 'public' and table_name = 'members'
+  and grantee = 'anon' and privilege_type = 'UPDATE'
+  and column_name in ('role', 'prodi', 'nama', 'akses_posting', 'npm', 'created_at');
+
+-- Daftar lengkapnya ditampilkan supaya bisa ditinjau sendiri, bukan sekadar
+-- dipercaya dari angka.
+insert into _cek_fitur
+select 20, 'INFO: seluruh kolom members yang masih bisa ditulis anon', 'INFO',
+  coalesce(string_agg(column_name, ', ' order by column_name), 'tidak ada')
+from information_schema.column_privileges
+where table_schema = 'public' and table_name = 'members'
+  and grantee = 'anon' and privilege_type = 'UPDATE';
 
 -- 16-17. UJI TULIS-BACA sungguhan pada tabel grup.
 --     Memeriksa metadata saja tidak membuktikan apa pun tentang perilakunya.
