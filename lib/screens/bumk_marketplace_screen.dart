@@ -1,7 +1,8 @@
 ﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import '../widgets/dock_metrics.dart';
+import '../widgets/net_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
@@ -1270,7 +1271,10 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
               )
             else
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 90),
+                // Layar ini hidup di dalam salah satu tab feed_screen yang
+                // memakai extendBody, jadi grid-nya harus menyisakan ruang
+                // dock kaca — lihat widgets/dock_metrics.dart.
+                padding: EdgeInsets.fromLTRB(12, 6, 12, dockClearance(context)),
                 sliver: SliverGrid(
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
@@ -1314,7 +1318,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                   children: [
                                     ClipRRect(
                                       borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                                      child: CachedNetworkImage(
+                                      child: NetImage(
                                         imageUrl: photos.isNotEmpty ? photos.first : (item['image_url'] ?? ''),
                                         width: double.infinity,
                                         height: double.infinity,
@@ -1713,7 +1717,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                               children: [
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(14),
-                                  child: CachedNetworkImage(
+                                  child: NetImage(
                                     imageUrl: existingUrls[i],
                                     width: 90,
                                     height: 94,
@@ -2169,7 +2173,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              CachedNetworkImage(
+              NetImage(
                 imageUrl: url,
                 fit: BoxFit.cover,
                 placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
@@ -2205,7 +2209,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
         aspectRatio: 1 / 1,
         child: GestureDetector(
           onTap: () => openViewer(0),
-          child: CachedNetworkImage(
+          child: NetImage(
             imageUrl: imageUrls.first,
             fit: BoxFit.cover,
             placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
@@ -2675,6 +2679,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                     npm: sellerNpm,
                     name: sellerName,
                     radius: 24,
+                    previewable: true,
+                    previewSubtitle: 'User ID: $sellerNpm',
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -2895,7 +2901,7 @@ class _MarketplacePhotoViewerState extends State<MarketplacePhotoViewer> {
             minScale: 0.8,
             maxScale: 4.0,
             child: Center(
-              child: CachedNetworkImage(
+              child: NetImage(
                 imageUrl: widget.imageUrls[i],
                 fit: BoxFit.contain,
                 placeholder: (_, __) => const Center(

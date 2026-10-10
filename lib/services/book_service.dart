@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../constants/api_constants.dart';
@@ -33,7 +34,17 @@ class BookService extends ChangeNotifier {
     try {
       var response = await client.post(
         Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          // Google Apps Script menjawab preflight CORS (OPTIONS) dengan 200
+          // TANPA header Access-Control-Allow-Origin. Karena itu
+          // 'application/json' membuat peramban memblokir request di PWA,
+          // sehingga daftar buku tidak pernah termuat. 'text/plain' termasuk
+          // tipe yang diizinkan CORS, jadi peramban mengirim request langsung
+          // tanpa preflight. Isi body tetap JSON dan dibaca server lewat
+          // e.postData.contents seperti biasa. APK tidak mengenal CORS, jadi
+          // header lamanya dipertahankan apa adanya.
+          'Content-Type': kIsWeb ? 'text/plain;charset=utf-8' : 'application/json',
+        },
         body: jsonEncode({'action': 'get_all_books'}),
       ).timeout(const Duration(seconds: 20));
 

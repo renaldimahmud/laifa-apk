@@ -1,9 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import 'net_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
+import 'secure_avatar_dialog.dart';
 
 /// Avatar user yang dipakai konsisten di seluruh aplikasi.
 ///
@@ -21,31 +22,64 @@ class UserAvatar extends StatelessWidget {
   final double radius;
   final String? explicitUrl;
 
+  /// Benar bila mengetuk avatar membuka pop-up foto profil
+  /// ([SecureAvatarDialog]).
+  ///
+  /// Dinyalakan di tempat yang menampilkan ORANG LAIN — daftar obrolan,
+  /// komentar, profil penjual BUMK — supaya tiap foto di aplikasi bisa dibuka
+  /// dengan cara yang sama dan orangnya mudah dikenali.
+  ///
+  /// Sengaja TIDAK default `true`: avatar milik sendiri sudah punya arti lain
+  /// saat diketuk (di laci: membuka pemilih foto), dan itu tidak boleh ikut
+  /// berubah hanya karena avatar ini dipakai di sana juga.
+  final bool previewable;
+
+  /// Keterangan tambahan di bawah nama pada pop-up, mis. "User ID: 2065".
+  final String? previewSubtitle;
+
   const UserAvatar({
     super.key,
     required this.npm,
     required this.name,
     this.radius = 20,
     this.explicitUrl,
+    this.previewable = false,
+    this.previewSubtitle,
   });
 
   @override
   Widget build(BuildContext context) {
     final url = _resolveUrl(context);
-    if (url == null) return _initialAvatar();
+    final Widget avatar = url == null
+        ? _initialAvatar()
+        : ClipOval(
+            child: SizedBox(
+              width: radius * 2,
+              height: radius * 2,
+              child: NetImage(
+                imageUrl: url,
+                fit: BoxFit.cover,
+                fadeInDuration: const Duration(milliseconds: 150),
+                placeholder: (_, __) => _initialAvatar(),
+                errorWidget: (_, __, ___) => _initialAvatar(),
+              ),
+            ),
+          );
 
-    return ClipOval(
-      child: SizedBox(
-        width: radius * 2,
-        height: radius * 2,
-        child: CachedNetworkImage(
-          imageUrl: url,
-          fit: BoxFit.cover,
-          fadeInDuration: const Duration(milliseconds: 150),
-          placeholder: (_, __) => _initialAvatar(),
-          errorWidget: (_, __, ___) => _initialAvatar(),
-        ),
+    if (!previewable) return avatar;
+
+    return GestureDetector(
+      // opaque: seluruh kotak avatar yang menangkap ketukan, bukan hanya bagian
+      // yang tergambar — inisial bulat lebih kecil dari kotaknya, dan di daftar
+      // obrolan avatar ini bersaing dengan onTap baris ListTile di sekitarnya.
+      behavior: HitTestBehavior.opaque,
+      onTap: () => SecureAvatarDialog.show(
+        context,
+        name: name,
+        photoUrl: url,
+        subtitle: previewSubtitle,
       ),
+      child: avatar,
     );
   }
 

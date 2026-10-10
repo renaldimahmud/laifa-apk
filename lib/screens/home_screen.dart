@@ -1,9 +1,10 @@
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/services.dart';
 import '../services/chat_service.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import '../widgets/net_image.dart';
 import 'login_screen.dart';
 import 'my_notes_screen.dart';
 import 'notifications_screen.dart';
@@ -432,6 +433,11 @@ class _HomeScreenState extends State<HomeScreen> {
         await _minimizeApp();
       },
       child: Scaffold(
+      // Layar di belakang laci digelapkan lebih tipis daripada bawaan Material
+      // (hitam 54%). Panelnya kini kaca yang memantulkan halaman di belakangnya;
+      // di bawah selimut sepekat itu pantulannya hilang dan panelnya kembali
+      // terlihat seperti kertas putih biasa.
+      drawerScrimColor: Colors.black.withValues(alpha: 0.30),
       appBar: AppBar(
         titleSpacing: 0,
         leading: Builder(
@@ -499,7 +505,12 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           PopupMenuButton<String>(
             onSelected: (value) {
-              if (value == 'about') {
+              if (value == 'display') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const SettingsScreen()),
+                );
+              } else if (value == 'about') {
                 _showAboutDialog(context);
               } else if (value == 'contact') {
                 showDialog(
@@ -511,11 +522,25 @@ class _HomeScreenState extends State<HomeScreen> {
               }
             },
             itemBuilder: (BuildContext context) => [
+              // Pintasan ke layar yang sama dengan menu "Pengaturan Tampilan"
+              // di laci: mode terang/gelap dan bahasa antarmuka. Ikon sengaja
+              // tanpa warna tetap supaya ikut tema aplikasi — di mode gelap
+              // warna hitam transparan yang dulu dipakai jadi tak terbaca.
+              const PopupMenuItem<String>(
+                value: 'display',
+                child: Row(
+                  children: [
+                    Icon(Icons.palette_outlined),
+                    SizedBox(width: 8),
+                    Text('Pengaturan Tampilan'),
+                  ],
+                ),
+              ),
               const PopupMenuItem<String>(
                 value: 'about',
                 child: Row(
                   children: [
-                    Icon(Icons.info_outline, color: Colors.black54),
+                    Icon(Icons.info_outline),
                     SizedBox(width: 8),
                     Text('Tentang Perpus'),
                   ],
@@ -525,7 +550,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 value: 'contact',
                 child: Row(
                   children: [
-                    Icon(Icons.contact_support_outlined, color: Colors.black54),
+                    Icon(Icons.contact_support_outlined),
                     SizedBox(width: 8),
                     Text('Hubungi Pak Perpus'),
                   ],
@@ -1094,7 +1119,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     width: double.infinity,
                     color: Colors.blue.shade50,
                     child: directCover.isNotEmpty
-                        ? CachedNetworkImage(
+                        ? NetImage(
                             imageUrl: directCover,
                             width: double.infinity,
                             fit: BoxFit.cover,
@@ -1281,232 +1306,294 @@ class _HomeScreenState extends State<HomeScreen> {
     final bookService = Provider.of<BookService>(context, listen: false);
 
     return Drawer(
-      child: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFFF9FBFE),
-              Color(0xFFF0F4F9),
-              Color(0xFFE8EEF5),
-            ],
+      // 320, lebih lebar dari bawaan 304: ikon 48 px butuh ruang, dan label
+      // terpanjang ("Katalog Koleksi Buku") tidak boleh terpotong.
+      width: 320,
+      // Panel kaca ala macOS, bukan lembar penuh yang menempel tepi layar:
+      // sudut membulat di tepi kanan, latar memantulkan halaman di belakangnya,
+      // dan bayangan lembut — `shape` sekaligus yang memotong isinya, jadi
+      // header fotonya ikut melengkung tanpa perlu ClipRRect tambahan.
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(26)),
+      ),
+      elevation: 18,
+      backgroundColor: Colors.transparent,
+      child: BackdropFilter(
+        // Inilah yang membuat panelnya terbaca sebagai kaca, bukan sekadar
+        // panel putih: halaman linimasa di belakangnya kabur. Sigmanya lebih
+        // kecil daripada dock karena panel ini dibuka sesekali, bukan menemani
+        // gulir — dan di web CanvasKit blur itu bagian yang mahal.
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          decoration: BoxDecoration(
+            // Putihnya sengaja tidak pekat-pekat amat: cukup untuk menahan
+            // kontras teks, tapi masih menyisakan kaburnya halaman di
+            // belakang. Di mode gelap gradiennya dibalik jadi slate tua —
+            // panel putih menyala di tengah tema gelap terbaca sebagai lubang
+            // bercahaya, bukan sebagai kaca.
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: _isDark
+                  ? [
+                      _drawerPanelTop,
+                      const Color(0xE6151F2E),
+                      const Color(0xDB0F172A),
+                    ]
+                  : [
+                      _drawerPanelTop,
+                      const Color(0xE6F0F4F9),
+                      const Color(0xDBE8EEF5),
+                    ],
+            ),
+            border: Border(
+              right: BorderSide(
+                // Garis tepi kaca: putih tipis di mode terang, putih lebih
+                // tipis lagi di mode gelap — di sana ia jadi pantulan tepi.
+                color: _isDark
+                    ? const Color(0x1AFFFFFF)
+                    : const Color(0x33FFFFFF),
+                width: 1,
+              ),
+            ),
           ),
-        ),
-        child: Column(
-          children: [
-            Stack(
-              children: [
-                Positioned.fill(
-                  child: Image.asset(
-                    'assets/images/halaman utama/a1.jpg',
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const SizedBox(),
+          child: Column(
+            children: [
+              Stack(
+                children: [
+                  Positioned.fill(
+                    child: Image.asset(
+                      'assets/images/halaman utama/a1.jpg',
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox(),
+                    ),
                   ),
-                ),
-                Positioned.fill(
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Color(0xF5063814),
-                          Color(0xEB0D5322),
-                          Color(0xF2083B87),
-                        ],
+                  Positioned.fill(
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color(0xF5063814),
+                            Color(0xEB0D5322),
+                            Color(0xF2083B87),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 16, 20, 22),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 2.2),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.35),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: GestureDetector(
-                                onTap: () => _pickDrawerPhoto(context, authService),
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 28,
-                                      backgroundColor: Colors.white,
-                                      child: ClipOval(
-                                        child: (authService.currentPhotoUrl != null && authService.currentPhotoUrl!.isNotEmpty)
-                                            ? Image.network(
-                                                authService.currentPhotoUrl!,
-                                                height: 56,
-                                                width: 56,
-                                                fit: BoxFit.cover,
-                                                errorBuilder: (_, __, ___) => Image.asset(
+                  // Foto header dilarutkan ke warna panel di bawahnya. Tanpa
+                  // ini batas foto dan panel terbaca sebagai garis datar yang
+                  // memotong laci jadi dua bagian — bagian paling kasar dari
+                  // seluruh panel. Sengaja ditaruh SEBELUM isi header, supaya
+                  // yang tersapu cuma fotonya, bukan nama dan User ID.
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 46,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            _drawerPanelTop.withValues(alpha: 0),
+                            _drawerPanelTop,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 16, 20, 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 2.2),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.35),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: GestureDetector(
+                                  onTap: () => _pickDrawerPhoto(context, authService),
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 28,
+                                        backgroundColor: Colors.white,
+                                        child: ClipOval(
+                                          child: (authService.currentPhotoUrl != null && authService.currentPhotoUrl!.isNotEmpty)
+                                              ? Image.network(
+                                                  authService.currentPhotoUrl!,
+                                                  height: 56,
+                                                  width: 56,
+                                                  fit: BoxFit.cover,
+                                                  errorBuilder: (_, __, ___) => Image.asset(
+                                                    'assets/images/depan.png',
+                                                    height: 40,
+                                                    width: 40,
+                                                    fit: BoxFit.contain,
+                                                    cacheWidth: 120,
+                                                    cacheHeight: 120,
+                                                  ),
+                                                )
+                                              : Image.asset(
                                                   'assets/images/depan.png',
                                                   height: 40,
                                                   width: 40,
                                                   fit: BoxFit.contain,
                                                   cacheWidth: 120,
                                                   cacheHeight: 120,
+                                                  errorBuilder: (_, __, ___) => const Icon(
+                                                    Icons.school_rounded,
+                                                    size: 32,
+                                                    color: Color(0xFF0D5322),
+                                                  ),
                                                 ),
-                                              )
-                                            : Image.asset(
-                                                'assets/images/depan.png',
-                                                height: 40,
-                                                width: 40,
-                                                fit: BoxFit.contain,
-                                                cacheWidth: 120,
-                                                cacheHeight: 120,
-                                                errorBuilder: (_, __, ___) => const Icon(
-                                                  Icons.school_rounded,
-                                                  size: 32,
-                                                  color: Color(0xFF0D5322),
-                                                ),
-                                              ),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      bottom: -2,
-                                      right: -2,
-                                      child: Container(
-                                        padding: const EdgeInsets.all(4),
-                                        decoration: const BoxDecoration(
-                                          color: Color(0xFF0D47A1),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                          Icons.camera_alt_rounded,
-                                          size: 13,
-                                          color: Colors.white,
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0F172A).withValues(alpha: 0.4),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 1),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.15),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.verified_rounded, color: Color(0xFF29B6F6), size: 14),
-                                SizedBox(width: 5),
-                                Text(
-                                  'SIVITAS AKADEMIKA',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.6,
+                                      Positioned(
+                                        bottom: -2,
+                                        right: -2,
+                                        child: Container(
+                                          padding: const EdgeInsets.all(4),
+                                          decoration: const BoxDecoration(
+                                            color: Color(0xFF0D47A1),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.camera_alt_rounded,
+                                            size: 13,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        currentNama,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 21,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.2,
-                          shadows: [
-                            Shadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 2)),
+                            const Spacer(),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F172A).withValues(alpha: 0.4),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 1),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.15),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.verified_rounded, color: Color(0xFF29B6F6), size: 14),
+                                  SizedBox(width: 5),
+                                  Text(
+                                    'SIVITAS AKADEMIKA',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.6,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 5),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.32),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.white24),
-                        ),
-                        child: Text(
-                          'User ID: $currentNpm',
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.95),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                            fontFamily: 'monospace',
+                        const SizedBox(height: 18),
+                        Text(
+                          currentNama,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.2,
+                            shadows: [
+                              Shadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 2)),
+                            ],
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 5),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.32),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: Text(
+                            'User ID: $currentNpm',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.95),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(0, 8, 0, 60),
-                physics: const BouncingScrollPhysics(),
-                children: [
-                  _buildSectionHeader('Utama & Komunitas'),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/beranda_linimasa.png',
-                    label: 'Beranda Linimasa',
-                    isHighlight: _selectedMenuIndex == 0,
-                    onTap: () {
-                      Navigator.pop(context);
-                      setState(() => _selectedMenuIndex = 0);
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/dosen_stielm.png',
-                    label: 'Dosen STIELM',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const DosenScreen()));
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/absen_mandiri_perpus.png',
-                    label: 'Absen Mandiri Perpus',
-                    isHighlight: true,
-                    iconColor: const Color(0xFF047857),
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const ScanAttendanceScreen()));
-                    },
-                  ),
+                ],
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(0, 8, 0, 60),
+                  physics: const BouncingScrollPhysics(),
+                  children: [
+                    _buildSectionHeader('Utama & Komunitas'),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/kemahasiswaan1.png',
+                      imagePath: 'assets/images/widget_ikon/beranda_linimasa.png',
+                      label: 'Beranda Linimasa',
+                      isCurrent: _selectedMenuIndex == 0,
+                      isHighlight: _selectedMenuIndex == 0,
+                      onTap: () {
+                        Navigator.pop(context);
+                        setState(() => _selectedMenuIndex = 0);
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/dosen_stielm.png',
+                      label: 'Dosen STIELM',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const DosenScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/absen_mandiri_perpus.png',
+                      label: 'Absen Mandiri Perpus',
+                      isHighlight: true,
+                      iconColor: const Color(0xFF047857),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const ScanAttendanceScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/kemahasiswaan.png',
                       label: 'Kemahasiswaan',
                       onTap: () {
                         Navigator.pop(context);
@@ -1514,7 +1601,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/ppkpt_hotline1.png',
+                      imagePath: 'assets/images/widget_ikon/ppkpt_hotline.png',
                       label: 'PPKPT Hotline',
                       onTap: () {
                         Navigator.pop(context);
@@ -1522,169 +1609,229 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
 
-                  _buildMetaDivider(),
+                    _buildMetaDivider(),
 
-                  _buildSectionHeader('Layanan Perpustakaan'),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/buku_kita.png',
-                    label: 'Buku Kita',
-                    isHighlight: _selectedMenuIndex == 1,
-                    onTap: () {
-                      Navigator.pop(context);
-                      setState(() {
-                        _selectedMenuIndex = 1;
-                        _selectedCategory = 'Semua';
-                        _searchController.clear();
-                      });
-                      bookService.fetchBooks();
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/katalog_koleksi_buku.png',
-                    label: 'Katalog Koleksi Buku',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const CatalogScreen()));
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/data_buku_&_lokasi_rak.png',
-                    label: 'Data Buku & Lokasi Rak',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const BookLocationScreen()));
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/layanan_jurnal_stielm.png',
-                    label: 'Layanan Jurnal STIELM',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const JournalScreen()));
-                    },
-                  ),
+                    _buildSectionHeader('Layanan Perpustakaan'),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/buku_kita.png',
+                      label: 'Buku Kita',
+                      isCurrent: _selectedMenuIndex == 1,
+                      isHighlight: _selectedMenuIndex == 1,
+                      onTap: () {
+                        Navigator.pop(context);
+                        setState(() {
+                          _selectedMenuIndex = 1;
+                          _selectedCategory = 'Semua';
+                          _searchController.clear();
+                        });
+                        bookService.fetchBooks();
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/katalog_koleksi_buku.png',
+                      label: 'Katalog Koleksi Buku',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const CatalogScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/data_buku_&_lokasi_rak.png',
+                      label: 'Data Buku & Lokasi Rak',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const BookLocationScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/layanan_jurnal_stielm.png',
+                      label: 'Layanan Jurnal STIELM',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const JournalScreen()));
+                      },
+                    ),
 
-                  _buildMetaDivider(),
+                    _buildMetaDivider(),
 
-                  _buildSectionHeader('Aktivitas Anda'),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/peminjaman_saya.png',
-                    label: 'Peminjaman Saya',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const BorrowingScreen()));
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/riwayat_peminjaman.png',
-                    label: 'Riwayat Peminjaman',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const HistoryScreen()));
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/statistik_literasi.png',
-                    label: 'Statistik Literasi',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const ReadingStatsScreen()));
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/catatan_saya.png',
-                    label: 'Catatan Saya',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const MyNotesScreen()));
-                    },
-                  ),
+                    _buildSectionHeader('Aktivitas Anda'),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/peminjaman_saya.png',
+                      label: 'Peminjaman Saya',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const BorrowingScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/riwayat_peminjaman.png',
+                      label: 'Riwayat Peminjaman',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const HistoryScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/statistik_literasi.png',
+                      label: 'Statistik Literasi',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const ReadingStatsScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/catatan_saya.png',
+                      label: 'Catatan Saya',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const MyNotesScreen()));
+                      },
+                    ),
 
-                  _buildMetaDivider(),
+                    _buildMetaDivider(),
 
-                  _buildSectionHeader('Bantuan & Informasi'),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/hubungi_pak_perpus.png',
-                    label: 'Hubungi Pak Perpus',
-                    iconColor: const Color(0xFF0D47A1),
-                    onTap: () {
-                      Navigator.pop(context);
-                      showDialog(
-                        context: context,
-                        builder: (_) => const ContactAdminDialog(),
-                      );
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/warta_&_notifikasi.png',
-                    label: 'Warta & Notifikasi',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const NotificationsScreen()));
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/pengaturan_tampilan.png',
-                    label: 'Pengaturan Tampilan',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const SettingsScreen()));
-                    },
-                  ),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/tentang_&_hak_cipta.png',
-                    label: 'Tentang & Hak Cipta',
-                    onTap: () {
-                      Navigator.pop(context);
-                      _showAboutDialog(context);
-                    },
-                  ),
+                    _buildSectionHeader('Bantuan & Informasi'),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/hubungi_pak_perpus.png',
+                      label: 'Hubungi Pak Perpus',
+                      iconColor: const Color(0xFF0D47A1),
+                      onTap: () {
+                        Navigator.pop(context);
+                        showDialog(
+                          context: context,
+                          builder: (_) => const ContactAdminDialog(),
+                        );
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/warta_&_notifikasi.png',
+                      label: 'Warta & Notifikasi',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const NotificationsScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/pengaturan_tampilan.png',
+                      label: 'Pengaturan Tampilan',
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.push(context, MaterialPageRoute(builder: (context) => const SettingsScreen()));
+                      },
+                    ),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/tentang_&_hak_cipta.png',
+                      label: 'Tentang & Hak Cipta',
+                      onTap: () {
+                        Navigator.pop(context);
+                        _showAboutDialog(context);
+                      },
+                    ),
 
-                  _buildMetaDivider(),
+                    _buildMetaDivider(),
 
-                  _buildSectionHeader('Login & Keamanan'),
-                  _buildModernDrawerItem(
-                    imagePath: 'assets/images/widget_ikon/keluar_akun.png',
-                    label: 'Keluar Akun',
-                    isDestructive: true,
-                    onTap: () {
-                      Navigator.pop(context);
-                      _showLogoutDialog(context, authService);
-                    },
-                  ),
-                  const SizedBox(height: 24),
-                ],
+                    _buildSectionHeader('Login & Keamanan'),
+                    _buildModernDrawerItem(
+                      imagePath: 'assets/images/widget_ikon/keluar.png',
+                      label: 'Keluar Akun',
+                      isDestructive: true,
+                      onTap: () {
+                        Navigator.pop(context);
+                        _showLogoutDialog(context, authService);
+                      },
+                    ),
+                    const SizedBox(height: 24),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
+
+  /// Benar bila mode gelap sedang berlaku.
+  ///
+  /// Laci ini panel kaca yang warnanya literal, jadi ia tidak bisa menumpang
+  /// `Theme.of` sepenuhnya — tapi juga tidak boleh dipatok terang: panel putih
+  /// menyala di tengah tema gelap terbaca sebagai lubang bercahaya, persis yang
+  /// dihindari di layar linimasa.
+  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
+
+  /// Warna teks utama baris laci. Kontras di mode terang 17:1, di mode gelap
+  /// 13:1 (diukur terhadap panelnya, bukan terhadap kanvas di belakangnya).
+  Color get _drawerText =>
+      _isDark ? const Color(0xFFF1F5F9) : const Color(0xFF0F172A);
+
+  /// Judul kelompok dan keterangan. Di mode gelap 5,7:1 — karena itu abu ini
+  /// tidak boleh digelapkan lagi.
+  Color get _drawerTextMuted =>
+      _isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+
+  /// Garis rambut pemisah kelompok.
+  Color get _drawerDivider =>
+      _isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1);
+
+  /// Panah di ujung kanan baris.
+  Color get _drawerChevron =>
+      _isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+
+  /// Warna baris yang ditandai, mis. "Beranda Linimasa" dan "Absen Mandiri
+  /// Perpus". Hijau tua aslinya tenggelam di panel gelap.
+  Color get _drawerHighlight =>
+      _isDark ? const Color(0xFF4ADE80) : const Color(0xFF0D5322);
+
+  /// Warna baris merusak, mis. "Keluar Akun".
+  Color get _drawerDanger =>
+      _isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
+
+  /// Warna ripel dan sorotan kursor.
+  Color get _drawerSplash => _isDark ? Colors.white : const Color(0xFF0D47A1);
+
+  /// Warna puncak panel laci. Dipakai dua tempat yang harus sama persis:
+  /// gradien panelnya sendiri, dan luruhan di dasar foto header.
+  Color get _drawerPanelTop =>
+      _isDark ? const Color(0xF01E293B) : const Color(0xF0F9FBFE);
 
   Widget _buildSectionHeader(String title) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+      padding: const EdgeInsets.fromLTRB(26, 20, 26, 8),
       child: Text(
         title,
-        style: const TextStyle(
-          fontSize: 12.5,
+        style: TextStyle(
+          fontSize: 11.5,
           fontWeight: FontWeight.w700,
-          color: Color(0xFF64748B),
-          letterSpacing: 0.2,
+          // Lebih tua dari sebelumnya (0xFF64748B): abu seterang itu hanya
+          // mencapai ~3,3:1 di atas panel kaca. Warnanya ikut mode karena
+          // panelnya sendiri berubah terang/gelap.
+          color: _drawerTextMuted,
+          letterSpacing: 0.9,
         ),
       ),
     );
   }
 
+  /// Pembatas antar kelompok menu.
+  ///
+  /// Dulu pita abu setinggi 7 px selebar panel. Di panel kaca pita seberat itu
+  /// terbaca sebagai garis tebal, bukan pemisah; sekarang garis rambut dengan
+  /// jarak lega — pola pemisah yang sama dengan daftar di macOS.
   Widget _buildMetaDivider() {
-    return Container(
-      height: 7,
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      color: const Color(0xFFE2E8F0).withValues(alpha: 0.65),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(26, 12, 26, 12),
+      child: Container(
+        height: 1,
+        color: _drawerDivider.withValues(alpha: 0.75),
+      ),
     );
   }
 
+  /// Satu baris menu di laci.
+  ///
+  /// Bentuknya mengikuti baris di macOS: ikon squircle besar, sorotan kursor
+  /// kotak membulat yang ditarik masuk dari tepi — bukan ripel persegi selebar
+  /// laci seperti bawaan Material — dan satu panah kecil di ujung kanan.
   Widget _buildModernDrawerItem({
     IconData? icon,
     String? imagePath,
@@ -1693,64 +1840,87 @@ class _HomeScreenState extends State<HomeScreen> {
     Color? iconColor,
     bool isHighlight = false,
     bool isDestructive = false,
+    bool isCurrent = false,
   }) {
-    final effectiveColor = isDestructive
-        ? const Color(0xFFDC2626)
-        : (iconColor ?? (isHighlight ? const Color(0xFF0D5322) : const Color(0xFF0F172A)));
+    final bool emphasized = isCurrent || isHighlight;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        splashColor: Colors.black.withValues(alpha: 0.05),
-        highlightColor: Colors.black.withValues(alpha: 0.03),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 26,
-                height: 26,
-                child: Center(
-                  child: imagePath != null && imagePath.isNotEmpty
-                      ? Image.asset(
-                          imagePath,
-                          width: 26,
-                          height: 26,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => Icon(
-                            icon ?? Icons.image_not_supported_rounded,
-                            size: 24,
+    final effectiveColor = isDestructive
+        ? _drawerDanger
+        : (iconColor ?? (emphasized ? _drawerHighlight : _drawerText));
+
+    // Sisi ikon. Ikon laci adalah squircle yang sama dengan ikon di dock, dan
+    // 48 px inilah ukuran yang membuat deretannya terbaca sebagai kumpulan
+    // aplikasi — bukan daftar teks berikon kecil.
+    const double side = 48;
+
+    return Padding(
+      // Sorotan ditarik masuk dari tepi laci; inilah yang membuat barisnya
+      // terbaca sebagai pilihan, bukan tombol selebar panel.
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+      child: Material(
+        // Halaman yang sedang dibuka diberi "well" tipis ala sidebar macOS —
+        // penanda posisi, bukan cuma warna hurufnya. Latarnya WAJIB lewat
+        // Material, bukan Container: ripel InkWell digambar di kanvas Material
+        // terdekat, jadi latar berupa Container justru menutupi ripelnya.
+        color: isCurrent
+            ? _drawerSplash.withValues(alpha: 0.10)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          splashColor: _drawerSplash.withValues(alpha: 0.07),
+          highlightColor: Colors.transparent,
+          hoverColor: _drawerSplash.withValues(alpha: 0.05),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: side,
+                  height: side,
+                  child: Center(
+                    child: imagePath != null && imagePath.isNotEmpty
+                        ? Image.asset(
+                            imagePath,
+                            width: side,
+                            height: side,
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.high,
+                            errorBuilder: (_, __, ___) => Icon(
+                              icon ?? Icons.image_not_supported_rounded,
+                              size: side - 4,
+                              color: effectiveColor,
+                            ),
+                          )
+                        : Icon(
+                            icon ?? Icons.circle,
+                            size: side - 4,
                             color: effectiveColor,
                           ),
-                        )
-                      : Icon(
-                          icon ?? Icons.circle,
-                          size: 24,
-                          color: effectiveColor,
-                        ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: isHighlight ? FontWeight.w700 : FontWeight.w600,
-                    color: effectiveColor,
-                    letterSpacing: -0.2,
                   ),
                 ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 22,
-                color: isDestructive
-                    ? const Color(0xFFDC2626).withValues(alpha: 0.5)
-                    : const Color(0xFF94A3B8),
-              ),
-            ],
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: emphasized ? FontWeight.w700 : FontWeight.w600,
+                      color: effectiveColor,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: isDestructive
+                      ? _drawerDanger.withValues(alpha: 0.5)
+                      : _drawerChevron,
+                ),
+              ],
+            ),
           ),
         ),
       ),

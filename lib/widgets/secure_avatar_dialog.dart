@@ -1,16 +1,27 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/feed_palette.dart';
+
 class SecureAvatarDialog extends StatefulWidget {
   final String name;
   final String? photoUrl;
   final String? subtitle;
+
+  /// Versi gelap, disalin dari tema konteks pemanggil oleh [show].
+  ///
+  /// Dialognya dipasang di Navigator akar, jadi di dalam dirinya sendiri yang
+  /// terbaca hanya tema aplikasi — bukan tema layar yang membukanya (linimasa
+  /// memakai paletnya sendiri lewat `theme/feed_palette.dart`). Karena itu
+  /// modenya dititipkan, bukan dibaca di dalam sini.
+  final bool dark;
 
   const SecureAvatarDialog({
     super.key,
     required this.name,
     this.photoUrl,
     this.subtitle,
+    this.dark = false,
   });
 
   static const MethodChannel _securityChannel = MethodChannel('perpus_stielm/security');
@@ -27,12 +38,19 @@ class SecureAvatarDialog extends StatefulWidget {
     } catch (_) {}
   }
 
+  /// Membuka pop-up foto profil.
+  ///
+  /// Mode terang/gelapnya dibaca dari [context] PEMANGGIL, bukan dari dalam
+  /// dialog — dan itu sekaligus memperbaiki satu cacat lama: pemanggil yang
+  /// tidak menyetel mode (ruang obrolan) selalu mendapat kartu putih, sehingga
+  /// di mode gelap pop-up-nya tampak sebagai lubang bercahaya.
   static Future<void> show(
     BuildContext context, {
     required String name,
     String? photoUrl,
     String? subtitle,
   }) {
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
     return showDialog(
       context: context,
       barrierDismissible: true,
@@ -41,6 +59,7 @@ class SecureAvatarDialog extends StatefulWidget {
         name: name,
         photoUrl: photoUrl,
         subtitle: subtitle,
+        dark: dark,
       ),
     );
   }
@@ -67,6 +86,8 @@ class _SecureAvatarDialogState extends State<SecureAvatarDialog> {
   @override
   Widget build(BuildContext context) {
     final hasPhoto = widget.photoUrl != null && widget.photoUrl!.isNotEmpty;
+    final bool dark = widget.dark;
+    final Color metaColor = dark ? FeedPalette.textSecondary : const Color(0xFF64748B);
 
     return Center(
       child: Material(
@@ -75,7 +96,7 @@ class _SecureAvatarDialogState extends State<SecureAvatarDialog> {
           width: MediaQuery.of(context).size.width * 0.85,
           constraints: const BoxConstraints(maxWidth: 360),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: dark ? FeedPalette.surface : Colors.white,
             borderRadius: BorderRadius.circular(16),
             boxShadow: const [
               BoxShadow(
@@ -92,7 +113,7 @@ class _SecureAvatarDialogState extends State<SecureAvatarDialog> {
               // Header nama & tombol tutup
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                color: const Color(0xFF0D47A1),
+                color: dark ? FeedPalette.accentSolid : const Color(0xFF0D47A1),
                 child: Row(
                   children: [
                     Expanded(
@@ -134,7 +155,7 @@ class _SecureAvatarDialogState extends State<SecureAvatarDialog> {
               AspectRatio(
                 aspectRatio: 1,
                 child: Container(
-                  color: const Color(0xFFF1F5F9),
+                  color: dark ? FeedPalette.surfaceHigh : const Color(0xFFF1F5F9),
                   child: hasPhoto
                       ? Image.network(
                           widget.photoUrl!,
@@ -154,17 +175,17 @@ class _SecureAvatarDialogState extends State<SecureAvatarDialog> {
               // Keterangan Keamanan Privasi
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                color: const Color(0xFFF8FAFC),
-                child: const Row(
+                color: dark ? FeedPalette.surface : const Color(0xFFF8FAFC),
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.shield_outlined, size: 14, color: Color(0xFF64748B)),
-                    SizedBox(width: 6),
+                    Icon(Icons.shield_outlined, size: 14, color: metaColor),
+                    const SizedBox(width: 6),
                     Text(
                       'Tangkapan layar diproteksi demi privasi',
                       style: TextStyle(
                         fontSize: 11.5,
-                        color: Color(0xFF64748B),
+                        color: metaColor,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -179,16 +200,17 @@ class _SecureAvatarDialogState extends State<SecureAvatarDialog> {
   }
 
   Widget _buildFallback() {
+    final Color seed = widget.dark ? FeedPalette.accent : const Color(0xFF0D47A1);
     return Center(
       child: CircleAvatar(
         radius: 64,
-        backgroundColor: const Color(0xFF0D47A1).withValues(alpha: 0.15),
+        backgroundColor: seed.withValues(alpha: widget.dark ? 0.20 : 0.15),
         child: Text(
           widget.name.isNotEmpty ? widget.name[0].toUpperCase() : '?',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 54,
             fontWeight: FontWeight.bold,
-            color: Color(0xFF0D47A1),
+            color: seed,
           ),
         ),
       ),

@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import 'dart:convert';
 import 'dart:io';
-import 'package:cached_network_image/cached_network_image.dart';
+import '../widgets/net_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -14,7 +14,10 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../services/chat_service.dart';
 import '../widgets/mention_composer.dart';
+import '../widgets/dock_metrics.dart';
+import '../widgets/mac_dock.dart';
 import '../widgets/user_avatar.dart';
+import '../theme/feed_palette.dart';
 import 'chat_room_screen.dart';
 import 'bumk_marketplace_screen.dart';
 
@@ -46,15 +49,18 @@ String reactionLabel(String emoji) {
   }
 }
 
+/// Warna label reaksi. Warnanya versi terang dari palet lama: dulu dipakai di
+/// atas kartu putih, sekarang di atas kartu gelap, dan merah 600 atau biru 600
+/// tenggelam di latar gelap.
 Color reactionColor(String emoji) {
   switch (canonicalReaction(emoji)) {
     case '❤️':
-    case '🥰': return const Color(0xFFE11D48);
+    case '🥰': return FeedPalette.reactionLove;
     case '😆':
-    case '😮': return const Color(0xFFD97706);
-    case '😢': return const Color(0xFF2563EB);
-    case '😡': return const Color(0xFFDC2626);
-    default: return const Color(0xFF1877F2);
+    case '😮': return FeedPalette.reactionHaha;
+    case '😢': return FeedPalette.reactionSad;
+    case '😡': return FeedPalette.reactionAngry;
+    default: return FeedPalette.reactionLike;
   }
 }
 
@@ -156,7 +162,14 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   }
 
   void _initChatResources() {
-    ChatService.syncUserProfile(npm: widget.currentUserId, name: widget.currentUserName);
+    // Role ikut dikirim: inilah satu-satunya tempat yang benar-benar tahu
+    // peran pemilik akun, dan tanpa ini kolom `role` di chat_profiles kembali
+    // terisi asal (lihat catatan di ChatService.syncUserProfile).
+    ChatService.syncUserProfile(
+      npm: widget.currentUserId,
+      name: widget.currentUserName,
+      role: widget.currentUserRole,
+    );
     _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
       _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
     _navChatStream = ChatService.getIncomingMessagesStream(widget.currentUserId);
@@ -424,7 +437,9 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => _CreatePostSheet(
+      // feedScoped: konteks di sini milik FeedScreenState, yang letaknya di
+      // ATAS pembungkus tema di build(), jadi modal ini tidak mewarisinya.
+      builder: (ctx) => feedScoped(ctx, _CreatePostSheet(
         userName: widget.currentUserName,
         userId: widget.currentUserId,
         roleLabel: effectiveRole,
@@ -432,7 +447,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
         categories: allowedCats,
         initialCategory: initialCategory,
         onPublish: (text, images, category) => _publishPost(text, images, category, effectiveRole),
-      ),
+      )),
     );
   }
 
@@ -592,11 +607,12 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     final editController = TextEditingController(text: currentContent);
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => feedScoped(ctx, AlertDialog(
         title: const Text('Edit Kiriman', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         content: TextField(
           controller: editController,
           maxLines: 4,
+          style: TextStyle(color: FeedPalette.textPrimary),
           decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
         actions: [
@@ -611,20 +627,20 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
             child: const Text('Simpan'),
           ),
         ],
-      ),
+      )),
     );
   }
 
   void _confirmDeletePost(String postId) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => feedScoped(ctx, AlertDialog(
         title: const Text('Hapus Postingan?'),
         content: const Text('Postingan akan dihapus dari linimasa.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
             onPressed: () async {
               Navigator.pop(ctx);
               setState(() { _cachedFeedDocs.removeWhere((p) => (p['id'] ?? '').toString() == postId); });
@@ -633,7 +649,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
             child: const Text('Hapus', style: TextStyle(color: Colors.white)),
           ),
         ],
-      ),
+      )),
     );
   }
 
@@ -642,14 +658,15 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => FullCommentSheet(
+      // feedScoped — alasan yang sama dengan _openCreatePostModal.
+      builder: (ctx) => feedScoped(ctx, FullCommentSheet(
         postId: postId,
         postAuthorId: postAuthorId,
         postAuthorName: postAuthorName,
         currentUserId: widget.currentUserId,
         currentUserName: widget.currentUserName,
         currentUserRole: widget.currentUserRole,
-      ),
+      )),
     );
   }
 
@@ -706,7 +723,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     final myPhotoUrl = Provider.of<AuthService>(context, listen: false).currentPhotoUrl;
 
     return Container(
-      color: Colors.white,
+      color: FeedPalette.canvas,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Column(
         children: [
@@ -714,7 +731,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
             children: [
               CircleAvatar(
                  radius: 20,
-                 backgroundColor: const Color(0xFF0D47A1),
+                 backgroundColor: FeedPalette.accentSolid,
                  backgroundImage: (myPhotoUrl != null && myPhotoUrl.isNotEmpty) ? NetworkImage(myPhotoUrl) : null,
                  child: (myPhotoUrl == null || myPhotoUrl.isEmpty)
                      ? Text(initial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))
@@ -727,18 +744,18 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                   children: [
                     Text(
                       '${_getGreeting()}, $firstName',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0F172A)),
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: FeedPalette.textPrimary),
                     ),
                     const SizedBox(height: 2),
-                    const Text(
+                    Text(
                       'Semoga hari ini penuh hal baik ✨',
-                      style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                      style: TextStyle(fontSize: 11.5, color: FeedPalette.textSecondary),
                     ),
                   ],
                 ),
               ),
               IconButton(
-                icon: Icon(_isSearchingPost ? Icons.close : Icons.search_rounded, color: const Color(0xFF334155)),
+                icon: Icon(_isSearchingPost ? Icons.close : Icons.search_rounded, color: FeedPalette.textSecondary),
                 onPressed: () {
                   setState(() {
                     _isSearchingPost = !_isSearchingPost;
@@ -750,7 +767,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                 },
               ),
               IconButton(
-                icon: const Icon(Icons.arrow_upward_rounded, color: Color(0xFF334155)),
+                icon: Icon(Icons.arrow_upward_rounded, color: FeedPalette.textSecondary),
                 tooltip: 'Ke Postingan Teratas',
                 onPressed: () {
                   if (_berandaScrollController.hasClients) {
@@ -768,16 +785,18 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
             const SizedBox(height: 8),
             Container(
               height: 40,
-              decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(20)),
+              decoration: BoxDecoration(color: FeedPalette.surfaceHigh, borderRadius: BorderRadius.circular(20)),
               child: TextField(
                 controller: _searchPostCtrl,
                 autofocus: true,
                 onChanged: (val) => setState(() => _searchPostQuery = val.trim().toLowerCase()),
-                decoration: const InputDecoration(
+                style: TextStyle(color: FeedPalette.textPrimary, fontSize: 13.5),
+                decoration: InputDecoration(
                   hintText: 'Cari kiriman di linimasa...',
-                  prefixIcon: Icon(Icons.search, size: 20, color: Colors.grey),
+                  hintStyle: TextStyle(color: FeedPalette.textMuted, fontSize: 13.5),
+                  prefixIcon: Icon(Icons.search, size: 20, color: FeedPalette.textMuted),
                   border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(vertical: 10),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
                 ),
               ),
             ),
@@ -790,7 +809,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   Widget _buildCategoryPills() {
     final cats = _getSubCategories(_selectedGroup);
     return Container(
-      color: Colors.white,
+      color: FeedPalette.canvas,
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -806,14 +825,14 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
                   decoration: BoxDecoration(
-                    color: isSel ? const Color(0xFF1769FF) : const Color(0xFFF1F5F9),
+                    color: isSel ? FeedPalette.accentSolid : FeedPalette.surfaceHigh,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: isSel ? const Color(0xFF1769FF) : const Color(0xFFE2E8F0)),
+                    border: Border.all(color: isSel ? FeedPalette.accentSolid : FeedPalette.border),
                   ),
                   child: Text(
                     cat,
                     style: TextStyle(
-                      color: isSel ? Colors.white : const Color(0xFF334155),
+                      color: isSel ? Colors.white : FeedPalette.textSecondary,
                       fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
                       fontSize: 12,
                     ),
@@ -829,7 +848,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
   Widget _buildBerandaBody({bool onlySharedLinks = false}) {
     if (_isLoadingPosts && _cachedFeedDocs.isEmpty) {
-      return const Center(child: CircularProgressIndicator(color: Color(0xFF1769FF)));
+      return Center(child: CircularProgressIndicator(color: FeedPalette.accent));
     }
 
     final rawDocs = _cachedFeedDocs;
@@ -874,16 +893,19 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     if (filteredDocs.isEmpty) {
       body = ListView(
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        // Status kosong pun butuh ruang dock: isinya ditengahkan di viewport
+        // yang kini memanjang sampai tepi bawah layar.
+        padding: EdgeInsets.only(bottom: dockClearance(context)),
         children: [
           const SizedBox(height: 60),
           Center(
             child: Column(
               children: [
-                Icon(onlySharedLinks ? Icons.link_off_rounded : Icons.forum_outlined, size: 54, color: Colors.grey.shade400),
+                Icon(onlySharedLinks ? Icons.link_off_rounded : Icons.forum_outlined, size: 54, color: FeedPalette.textMuted),
                 const SizedBox(height: 10),
                 Text(
                   onlySharedLinks ? 'Belum ada postingan yang membagikan tautan/video' : 'Belum ada postingan di kategori ini',
-                  style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey),
+                  style: TextStyle(fontWeight: FontWeight.bold, color: FeedPalette.textSecondary),
                 ),
               ],
             ),
@@ -899,7 +921,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
         cacheExtent: 2500,
         addAutomaticKeepAlives: true,
         addRepaintBoundaries: true,
-        padding: const EdgeInsets.only(top: 4, bottom: 90),
+        padding: EdgeInsets.only(top: 4, bottom: dockClearance(context)),
         itemCount: filteredDocs.length,
         itemBuilder: (context, index) {
           final data = filteredDocs[index];
@@ -928,8 +950,8 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
     return RefreshIndicator(
       onRefresh: () => _fetchPosts(isRefresh: true),
-      color: const Color(0xFF1769FF),
-      backgroundColor: Colors.white,
+      color: FeedPalette.accent,
+      backgroundColor: FeedPalette.surfaceHigh,
       child: body,
     );
   }
@@ -962,28 +984,28 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     ];
 
     return Container(
-      color: const Color(0xFFF8FAFC),
+      color: FeedPalette.canvas,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            color: Colors.white,
+            color: FeedPalette.canvas,
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Partisi Ruang Beranda & Grup', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                Text('Partisi Ruang Beranda & Grup', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: FeedPalette.textPrimary)),
                 const SizedBox(height: 4),
-                const Text('Pilih partisi jenjang studi untuk memfilter linimasa dan subkategori.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                Text('Pilih partisi jenjang studi untuk memfilter linimasa dan subkategori.', style: TextStyle(fontSize: 12, color: FeedPalette.textSecondary)),
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(color: FeedPalette.accentSoft, borderRadius: BorderRadius.circular(10)),
                   child: Row(
                     children: [
-                      const Icon(Icons.info_outline, size: 16, color: Color(0xFF1769FF)),
+                      Icon(Icons.info_outline, size: 16, color: FeedPalette.accent),
                       const SizedBox(width: 8),
-                      Text('Grup aktif saat ini: $_selectedGroup', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF1769FF))),
+                      Text('Grup aktif saat ini: $_selectedGroup', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: FeedPalette.accent)),
                     ],
                   ),
                 ),
@@ -993,7 +1015,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
           const Divider(height: 1),
           Expanded(
             child: ListView.separated(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, dockClearance(context)),
               itemCount: groupsInfo.length,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
               itemBuilder: (context, idx) {
@@ -1026,18 +1048,16 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                   child: Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: FeedPalette.surface,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: isSelected ? const Color(0xFF1769FF) : const Color(0xFFE2E8F0), width: isSelected ? 1.8 : 1),
-                      boxShadow: [
-                        BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 6, offset: const Offset(0, 2)),
-                      ],
+                      border: Border.all(color: isSelected ? FeedPalette.accent : FeedPalette.border, width: isSelected ? 1.8 : 1),
+                      boxShadow: FeedPalette.cardShadow,
                     ),
                     child: Row(
                       children: [
                         CircleAvatar(
                           radius: 24,
-                          backgroundColor: color.withValues(alpha: 0.12),
+                          backgroundColor: color.withValues(alpha: 0.20),
                           child: Icon(icon, color: color, size: 26),
                         ),
                         const SizedBox(width: 14),
@@ -1047,20 +1067,20 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                             children: [
                               Row(
                                 children: [
-                                  Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: Color(0xFF0F172A))),
+                                  Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: FeedPalette.textPrimary)),
                                   const SizedBox(width: 6),
                                   if (!isAccessible)
-                                    const Icon(Icons.lock_rounded, size: 14, color: Colors.grey)
+                                    Icon(Icons.lock_rounded, size: 14, color: FeedPalette.textMuted)
                                   else if (isSelected)
-                                    const Icon(Icons.check_circle_rounded, size: 15, color: Color(0xFF1769FF)),
+                                    Icon(Icons.check_circle_rounded, size: 15, color: FeedPalette.accent),
                                 ],
                               ),
                               const SizedBox(height: 3),
-                              Text(desc, style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), height: 1.3)),
+                              Text(desc, style: TextStyle(fontSize: 11.5, color: FeedPalette.textSecondary, height: 1.3)),
                             ],
                           ),
                         ),
-                        const Icon(Icons.chevron_right_rounded, color: Colors.grey),
+                        Icon(Icons.chevron_right_rounded, color: FeedPalette.textMuted),
                       ],
                     ),
                   ),
@@ -1078,16 +1098,16 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     // punya Material terdekat untuk menggambar ripple-nya. Bila dibungkus
     // ColoredBox, Flutter melempar assertion dan ripple-nya tak terlihat.
     return Material(
-      color: Colors.white,
+      color: FeedPalette.canvas,
       child: Column(
         children: [
           Container(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: Row(
               children: [
-                const Icon(Icons.chat_bubble_outline_rounded, color: Color(0xFF0D47A1)),
+                Icon(Icons.chat_bubble_outline_rounded, color: FeedPalette.accent),
                 const SizedBox(width: 8),
-                const Text('Obrolan Civitas STIELM', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                Text('Obrolan Civitas STIELM', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: FeedPalette.textPrimary)),
                 const Spacer(),
                 IconButton(
                   icon: const Icon(Icons.sync_rounded),
@@ -1103,10 +1123,11 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
               controller: _chatSearchCtrl,
               onChanged: (val) => setState(() => _chatSearchQuery = val),
               textInputAction: TextInputAction.search,
+              style: TextStyle(color: FeedPalette.textPrimary, fontSize: 13.5),
               decoration: InputDecoration(
                 hintText: 'Cari nama atau User ID...',
-                hintStyle: const TextStyle(fontSize: 13.5, color: Colors.grey),
-                prefixIcon: const Icon(Icons.search_rounded, size: 20, color: Color(0xFF64748B)),
+                hintStyle: TextStyle(fontSize: 13.5, color: FeedPalette.textMuted),
+                prefixIcon: Icon(Icons.search_rounded, size: 20, color: FeedPalette.textMuted),
                 suffixIcon: _chatSearchQuery.isEmpty
                     ? null
                     : IconButton(
@@ -1121,14 +1142,14 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                 contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide(color: Colors.grey.shade300),
+                  borderSide: BorderSide(color: FeedPalette.border),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide(color: Colors.grey.shade300),
+                  borderSide: BorderSide(color: FeedPalette.border),
                 ),
                 filled: true,
-                fillColor: const Color(0xFFF1F5F9),
+                fillColor: FeedPalette.surfaceHigh,
               ),
             ),
           ),
@@ -1138,12 +1159,12 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
               future: _contactsFuture, // Cache stabil, tidak pernah re-fetch saat sekadar ganti tab
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator(color: Color(0xFF0D47A1)));
+                  return Center(child: CircularProgressIndicator(color: FeedPalette.accent));
                 }
                 final contacts = snapshot.data ?? [];
                 if (contacts.isEmpty) {
-                  return const Center(
-                    child: Text('Belum ada kontak civitas lain yang online.', style: TextStyle(color: Colors.grey)),
+                  return Center(
+                    child: Text('Belum ada kontak civitas lain yang online.', style: TextStyle(color: FeedPalette.textSecondary)),
                   );
                 }
 
@@ -1213,12 +1234,12 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.search_off_rounded, size: 48, color: Colors.grey),
+                                Icon(Icons.search_off_rounded, size: 48, color: FeedPalette.textMuted),
                                 const SizedBox(height: 8),
                                 Text(
                                   'Tidak ada kontak bernama "$_chatSearchQuery".',
                                   textAlign: TextAlign.center,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey),
+                                  style: TextStyle(fontWeight: FontWeight.bold, color: FeedPalette.textSecondary),
                                 ),
                               ],
                             ),
@@ -1227,6 +1248,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                       }
 
                       return ListView.separated(
+                        padding: EdgeInsets.only(bottom: dockClearance(context)),
                         itemCount: visibleContacts.length,
                         separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
                         itemBuilder: (context, i) {
@@ -1264,22 +1286,43 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
                           return ListTile(
                             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                            // Ketuk fotonya untuk melihat foto profilnya —
+                            // perlakuan yang sama dengan komentar, linimasa,
+                            // dan profil penjual BUMK.
                             leading: UserAvatar(
                               npm: userId,
                               name: name.toString(),
                               radius: 24,
+                              previewable: true,
+                              previewSubtitle: 'User ID: $userId',
                             ),
                             title: Row(
                               children: [
                                 Expanded(
-                                  child: Text(
-                                    name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
-                                      fontSize: 15,
-                                    ),
+                                  child: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
+                                            fontSize: 15,
+                                          ),
+                                        ),
+                                      ),
+                                      // Lencana centang biru untuk dosen dan
+                                      // staf: penanda yang sama dengan yang
+                                      // dipakai di linimasa dan kepala ruang
+                                      // obrolan, supaya artinya konsisten.
+                                      if (ChatService.isVerifiedUser(
+                                          c['role']?.toString(), userId)) ...[
+                                        const SizedBox(width: 4),
+                                        Icon(Icons.verified,
+                                            size: 15, color: FeedPalette.accent),
+                                      ],
+                                    ],
                                   ),
                                 ),
                                 if (lastTime != null)
@@ -1287,7 +1330,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                                     _formatChatTime(lastTime),
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color: unread > 0 ? const Color(0xFF0D47A1) : Colors.grey[600],
+                                      color: unread > 0 ? FeedPalette.accent : FeedPalette.textMuted,
                                       fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
                                     ),
                                   ),
@@ -1298,7 +1341,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                               child: Row(
                                 children: [
                                   if (prefixIcon != null) ...[
-                                    Icon(prefixIcon, size: 14, color: Colors.grey[600]),
+                                    Icon(prefixIcon, size: 14, color: FeedPalette.textMuted),
                                     const SizedBox(width: 4),
                                   ],
                                   Expanded(
@@ -1308,7 +1351,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 13,
-                                        color: unread > 0 ? const Color(0xFF0F172A) : Colors.grey[600],
+                                        color: unread > 0 ? FeedPalette.textPrimary : FeedPalette.textSecondary,
                                         fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal,
                                       ),
                                     ),
@@ -1363,6 +1406,14 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   Widget build(BuildContext context) {
     super.build(context);
 
+    // Linimasa mengikuti mode terang/gelap aplikasi. `Theme.of` di sini
+    // mendaftarkan ketergantungan pada tema aplikasi, jadi sakelar mode gelap
+    // di Pengaturan Tampilan langsung membangun ulang layar ini.
+    //
+    // Wajib dipanggil SEBELUM Scaffold di bawah: warna kanvas, dock, dan
+    // seluruh anaknya membaca getter FeedPalette saat dibangun.
+    FeedPalette.applyBrightness(Theme.of(context).brightness);
+
     return PopScope(
       canPop: _currentNavIndex == 0,
       onPopInvokedWithResult: (bool didPop, dynamic result) {
@@ -1374,7 +1425,12 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
         }
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFFF1F5F9),
+        backgroundColor: FeedPalette.canvas,
+        // Isi tab dibiarkan memanjang ke bawah sampai tepi layar supaya lewat
+        // di balik pil kaca dock dan blur-nya benar-benar bekerja. Konsekuensi
+        // yang wajib diingat: tiap daftar di dalam tab harus memakai
+        // dockClearance() sebagai padding bawah — lihat dock_metrics.dart.
+        extendBody: true,
       body: Column(
         children: [
           if (_isPublishingPost)
@@ -1384,39 +1440,41 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
               index: _currentNavIndex,
               children: [
                 // Tab 0: Beranda
-                Column(
+                feedScoped(context, Column(
                   children: [
                     _buildGreetingAndSearchHeader(),
                     _buildCategoryPills(),
-                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                    Divider(height: 1, color: FeedPalette.borderSoft),
                     Expanded(child: _buildBerandaBody(onlySharedLinks: false)),
                   ],
-                ),
+                )),
                 // Tab 1: Chat (Hanya dibangun saat dikunjungi)
-                _visitedTabs.contains(1) ? _buildChatTabView() : const SizedBox.shrink(),
+                _visitedTabs.contains(1) ? feedScoped(context, _buildChatTabView()) : const SizedBox.shrink(),
                 // Tab 2: Shared
                 _visitedTabs.contains(2)
-                    ? Column(
+                    ? feedScoped(context, Column(
                         children: [
                           Container(
-                            color: Colors.white,
+                            color: FeedPalette.surface,
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                            child: const Row(
+                            child: Row(
                               children: [
-                                Icon(Icons.share_outlined, color: Color(0xFF1769FF)),
-                                SizedBox(width: 8),
-                                Text('Linimasa Tautan & Video Bersama', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                Icon(Icons.share_outlined, color: FeedPalette.accent),
+                                const SizedBox(width: 8),
+                                const Text('Linimasa Tautan & Video Bersama', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                               ],
                             ),
                           ),
                           const Divider(height: 1),
                           Expanded(child: _buildBerandaBody(onlySharedLinks: true)),
                         ],
-                      )
+                      ))
                     : const SizedBox.shrink(),
                 // Tab 3: Grup
-                _visitedTabs.contains(3) ? _buildGrupTabView() : const SizedBox.shrink(),
+                _visitedTabs.contains(3) ? feedScoped(context, _buildGrupTabView()) : const SizedBox.shrink(),
                 // Tab 4: BUMK
+                // Sengaja TIDAK dibungkus feedScoped: layar ini terang
+                // tersendiri, lihat catatan di theme/feed_palette.dart.
                 _visitedTabs.contains(4)
                     ? BumkMarketplaceScreen(
                         key: _bumkKey,
@@ -1430,60 +1488,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
           ),
         ],
       ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: _navGradientColors,
-            stops: _navGradientStops,
-          ),
-          border: const Border(top: BorderSide(color: Color(0x40FFFFFF), width: 1)),
-          boxShadow: [
-            BoxShadow(color: const Color(0xFF0C3E8C).withValues(alpha: 0.30), blurRadius: 18, offset: const Offset(0, -4)),
-          ],
-        ),
-        child: SafeArea(
-          child: Container(
-            height: 64,
-            // Selubung gelap tipis dari atas ke bawah: meredupkan sisi kuning
-            // yang terang saja, sehingga gradasinya tetap terlihat utuh.
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x00000000), Color(0x26000000)],
-              ),
-            ),
-            child: Row(
-              children: [
-                Expanded(child: Center(child: _buildBottomNavItem(0, Icons.home_rounded, 'Beranda'))),
-                Expanded(
-                  child: Center(
-                    child: StreamBuilder<List<Map<String, dynamic>>>(
-                      stream: _navChatStream,
-                      builder: (context, snapshot) {
-                        final incoming = snapshot.data ?? [];
-                        final unreadCount = incoming.where((m) => m['is_read'] == false).length;
-                        return _buildBottomNavItem(
-                          1,
-                          Icons.chat_bubble_outline_rounded,
-                          'Chat',
-                          activeIcon: Icons.chat_bubble_rounded,
-                          badgeCount: unreadCount,
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                Expanded(child: Center(child: _buildBottomNavItem(2, Icons.share_outlined, 'Shared', activeIcon: Icons.share_rounded))),
-                Expanded(child: Center(child: _buildBottomNavItem(3, Icons.groups_outlined, 'Grup', activeIcon: Icons.groups_rounded))),
-                Expanded(child: Center(child: _buildBottomNavItem(4, Icons.storefront_outlined, 'BUMK', activeIcon: Icons.storefront_rounded))),
-              ],
-            ),
-          ),
-        ),
-      ),
+      bottomNavigationBar: _buildMacDock(),
       floatingActionButton: FloatingActionButton(
         onPressed: () {
           if (_currentNavIndex == 4) {
@@ -1492,7 +1497,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
             _handleCreatePostTap(initialCategory: _effectiveInitialCategory);
           }
         },
-        backgroundColor: const Color(0xFF1769FF),
+        backgroundColor: FeedPalette.accentSolid,
         foregroundColor: Colors.white,
         elevation: 6,
         shape: const CircleBorder(),
@@ -1502,123 +1507,288 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   );
   }
 
-  // ---- Palet bottom bar: biru kampus melebur ke kuning emas ----
-  // Biru TIDAK diinterpolasi panjang ke kuning: titik tengah campuran dua warna
-  // itu jatuh di abu-abu kehijauan yang terbaca kotor sekaligus memucatkan
-  // tulisan putih di tengah bar. Jadi biru ditahan rata sampai 0.47, lalu
-  // lompat ke kuning lewat seam pendek 6% yang berpusat tepat di tengah bar
-  // (0.50), dan ujungnya memakai amber lebih tua supaya teks putih di sisi
-  // emas tetap terbaca.
-  // Warna sengaja diredam (bukan biru/kuning jenuh penuh) agar tidak mencolok.
-  static const List<Color> _navGradientColors = [
-    Color(0xFF0C3E8C),
-    Color(0xFF1660D6),
-    Color(0xFF1660D6),
-    Color(0xFFE3AF33),
-    Color(0xFFD08D1E),
-  ];
-  static const List<double> _navGradientStops = [0.0, 0.24, 0.47, 0.53, 1.0];
-
-  /// Bayangan tipis pada ikon & label: pengangkat kontras tulisan putih di
-  /// atas sisi kuning yang terang.
-  static const List<Shadow> _navTextShadows = [
-    Shadow(color: Color(0x73000000), blurRadius: 3, offset: Offset(0, 1)),
-  ];
-
-  Widget _buildBottomNavItem(
-    int index,
-    IconData icon,
-    String label, {
-    IconData? activeIcon,
-    int badgeCount = 0,
-  }) {
-    final isSelected = _currentNavIndex == index;
-
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _currentNavIndex = index;
-          _visitedTabs.add(index);
-        });
-      },
-      borderRadius: BorderRadius.circular(18),
-      splashColor: Colors.white.withValues(alpha: 0.20),
-      highlightColor: Colors.white.withValues(alpha: 0.12),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        // Padding sengaja tetap sama di kedua keadaan: kapsul aktif hanya
-        // menambah lapisan dekorasi, jadi ikon tidak bergeser saat berpindah tab.
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          // Kapsul kaca (frosted) untuk tab aktif: putih transparan + garis tepi
-          // putih tipis, sehingga gradasi di belakangnya masih menembus.
-          color: isSelected ? Colors.white.withValues(alpha: 0.22) : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: isSelected ? Colors.white.withValues(alpha: 0.60) : Colors.transparent,
+  /// Dock ala macOS: pil kaca yang mengambang dengan margin, bukan bar
+  /// bergradasi selebar layar. Isi tab lewat di baliknya (Scaffold memakai
+  /// `extendBody`), jadi blur-nya benar-benar mengaburkan konten yang bergulir,
+  /// bukan latar yang rata. Tepinya cukup digaris tipis putih — pola yang sama
+  /// dengan dock asli.
+  ///
+  /// Empat hal ditambahkan karena tidak semua perangkat secerdas kursor
+  /// macOS: nama tab yang tetap terbaca — tapi lewat tooltip, bukan huruf di
+  /// bawah ikon, sebab baris label itulah yang dulu menahan ikonnya tetap
+  /// kecil; titik penanda tab aktif ala "aplikasi sedang berjalan"; getaran
+  /// halus saat berpindah tab; dan pembesaran ikon saat kursor menyorot, yang
+  /// di web/PWA justru menghidupkan kembali perilaku asli dock macOS (lihat
+  /// `_DockItem`).
+  ///
+  /// Karena dock mengambang di atas konten, setiap daftar di dalam tab wajib
+  /// menyisakan `dockClearance(context)` di bawahnya. Ukuran, palet, dan aturan
+  /// itu tinggal di widgets/dock_metrics.dart.
+  Widget _buildMacDock() {
+    // Bentuk kacanya ada di MacDockShell. Jangan menyisipkan pembungkus yang
+    // mengisi ruang di antara shell dan isinya — slot bottomNavigationBar
+    // setinggi layar penuh, dan itu pernah membuat pilnya tampil di tengah.
+    return MacDockShell(
+      child: Row(
+        children: [
+          Expanded(
+            child: _DockItem(
+              label: 'Beranda',
+              icon: Icons.home_rounded,
+              imagePath: 'assets/images/widget_bottom_bar/beranda.png',
+              isSelected: _currentNavIndex == 0,
+              onTap: () => _selectTab(0),
+            ),
           ),
-          boxShadow: isSelected
-              ? [BoxShadow(color: Colors.black.withValues(alpha: 0.22), blurRadius: 10, offset: const Offset(0, 3))]
-              : null,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
+          Expanded(
+            child: StreamBuilder<List<Map<String, dynamic>>>(
+              stream: _navChatStream,
+              builder: (context, snapshot) {
+                final incoming = snapshot.data ?? [];
+                final unreadCount = incoming.where((m) => m['is_read'] == false).length;
+                return _DockItem(
+                  label: 'Chat',
+                  icon: Icons.chat_bubble_outline_rounded,
+                  activeIcon: Icons.chat_bubble_rounded,
+                  imagePath: 'assets/images/widget_bottom_bar/chat.png',
+                  badgeCount: unreadCount,
+                  isSelected: _currentNavIndex == 1,
+                  onTap: () => _selectTab(1),
+                );
+              },
+            ),
+          ),
+          Expanded(
+            child: _DockItem(
+              label: 'Shared',
+              icon: Icons.share_outlined,
+              activeIcon: Icons.share_rounded,
+              imagePath: 'assets/images/widget_bottom_bar/shared.png',
+              isSelected: _currentNavIndex == 2,
+              onTap: () => _selectTab(2),
+            ),
+          ),
+          Expanded(
+            child: _DockItem(
+              label: 'Grup',
+              icon: Icons.groups_outlined,
+              activeIcon: Icons.groups_rounded,
+              imagePath: 'assets/images/widget_bottom_bar/grup.png',
+              isSelected: _currentNavIndex == 3,
+              onTap: () => _selectTab(3),
+            ),
+          ),
+          Expanded(
+            child: _DockItem(
+              label: 'BUMK',
+              icon: Icons.storefront_outlined,
+              activeIcon: Icons.storefront_rounded,
+              imagePath: 'assets/images/widget_bottom_bar/bumk.png',
+              isSelected: _currentNavIndex == 4,
+              onTap: () => _selectTab(4),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Pindah tab dari dock. Getaran hanya saat tab benar-benar berpindah;
+  /// menekan tab yang sedang aktif tak perlu terasa.
+  void _selectTab(int index) {
+    if (_currentNavIndex != index) HapticFeedback.selectionClick();
+    setState(() {
+      _currentNavIndex = index;
+      _visitedTabs.add(index);
+    });
+  }
+}
+
+/// Satu tab di dalam dock.
+///
+/// Dibuat widget sendiri, bukan method di _FeedScreenState, karena status
+/// hover harus lokal. Kalau disimpan di State induk, setiap kursor masuk atau
+/// keluar dock akan membangun ulang seluruh layar linimasa beserta kelima
+/// tabnya — mahal, dan di web justru terasa karena kursor menyapu dock.
+class _DockItem extends StatefulWidget {
+  const _DockItem({
+    required this.label,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+    this.activeIcon,
+    this.imagePath,
+    this.badgeCount = 0,
+  });
+
+  final String label;
+  final IconData icon;
+  final IconData? activeIcon;
+  final String? imagePath;
+  final int badgeCount;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  State<_DockItem> createState() => _DockItemState();
+}
+
+class _DockItemState extends State<_DockItem> {
+  /// Hanya pernah true di perangkat berkursor. Di layar sentuh tidak ada event
+  /// hover, jadi nilainya tetap false dan tidak ada bedanya dengan sebelumnya.
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    // Nilai dari widget disalin ke variabel lokal lebih dulu: null-nya jadi
+    // bisa dipromosikan analyzer, dan isi build di bawah tetap terbaca seperti
+    // sebelumnya tanpa "widget." di mana-mana.
+    final String label = widget.label;
+    final IconData icon = widget.icon;
+    final IconData? activeIcon = widget.activeIcon;
+    final String? imagePath = widget.imagePath;
+    final int badgeCount = widget.badgeCount;
+    final bool isSelected = widget.isSelected;
+
+    // Kursor yang menyorot membesarkan ikon — perilaku asli dock macOS, dan
+    // satu-satunya bagian dock yang bisa lebih hidup di web/PWA daripada di
+    // APK. Tab aktif tetap membesar walau tanpa kursor, sedikit lebih kecil.
+    final double iconScale = _isHovered ? 1.20 : (isSelected ? 1.12 : 1.0);
+    final bool isEmphasized = isSelected || _isHovered;
+
+    // Nama tab tidak lagi dicetak sebagai huruf di bawah ikon. Yang bicara
+    // adalah ikon squircle-nya sendiri, persis dock macOS — dan justru karena
+    // baris label itu hilang, ikonnya bisa sebesar 52 px tanpa membuat pilnya
+    // tumbuh tinggi. Jangan kembalikan labelnya sebagai teks.
+    //
+    // Namanya tidak hilang dari aplikasi: ia pindah ke tooltip, yang di
+    // perangkat berkursor muncul saat kursor menyorot (seperti label dock
+    // macOS) dan di layar sentuh saat ditekan lama. Semantik bawaan Tooltip
+    // sekaligus membuat pembaca layar tetap membacakan nama tiap tab.
+    return Tooltip(
+      message: label,
+      preferBelow: false,
+      waitDuration: const Duration(milliseconds: 150),
+      showDuration: const Duration(seconds: 2),
+      child: InkWell(
+        onTap: widget.onTap,
+        mouseCursor: SystemMouseCursors.click,
+        // onHover dipakai alih-alih membungkus MouseRegion: hasilnya sama, tapi
+        // tidak menambah lapisan widget di atas area sentuh.
+        onHover: (hovering) => setState(() => _isHovered = hovering),
+        // Sorotan kursor disamakan dengan aksen dock, bukan abu-abu bawaan
+        // Material, supaya tidak terlihat seperti tombol biasa.
+        hoverColor: kDockAccent.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(20),
+        splashColor: kDockAccent.withValues(alpha: 0.10),
+        highlightColor: kDockAccent.withValues(alpha: 0.06),
+        child: Center(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            // Padding tetap sama di kedua keadaan: "well" tab aktif hanya
+            // menambah lapisan dekorasi, jadi isi tab tidak bergeser.
+            // Horizontal sengaja kecil: kolom 1/5 layar di ponsel 320 px hanya
+            // menyisakan ~56 px dari padding ini, sedangkan ikonnya 52 px.
+            padding: const EdgeInsets.symmetric(
+              horizontal: 4,
+              vertical: kDockItemPaddingVertical,
+            ),
+            decoration: BoxDecoration(
+              // Well tipis di bawah tab aktif — sinyal kedua setelah ikon yang
+              // membesar. Alpha-nya sengaja kecil supaya pil tetap terbaca
+              // sebagai kaca, bukan tombol solid.
+              color: isSelected ? kDockAccent.withValues(alpha: 0.08) : Colors.transparent,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  isSelected ? (activeIcon ?? icon) : icon,
-                  color: Colors.white,
-                  size: 22,
-                  shadows: _navTextShadows,
-                ),
-                if (badgeCount > 0)
-                  Positioned(
-                    top: -5,
-                    right: -8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1.5),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEF4444),
-                        shape: badgeCount < 10 ? BoxShape.circle : BoxShape.rectangle,
-                        borderRadius: badgeCount < 10 ? null : BorderRadius.circular(10),
-                        border: Border.all(color: Colors.white, width: 1.5),
-                      ),
-                      constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                      alignment: Alignment.center,
-                      child: Text(
-                        badgeCount > 99 ? '99+' : '$badgeCount',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          height: 1.0,
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Tab bisa memakai gambar (imagePath) atau ikon Material.
+                    // Gambar tampil apa adanya sebagai lencana berwarna; ikon
+                    // Material diwarnai slate agar senada dengan pil terang.
+                    // Karena gambar tak punya varian outline/isi, penanda tab
+                    // aktif dipindah ke pembesaran ikon — setempo dengan well,
+                    // sekaligus jadi umpan balik saat kursor menyorot.
+                    AnimatedScale(
+                      scale: iconScale,
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      child: imagePath != null
+                          ? Image.asset(
+                              imagePath,
+                              width: kDockIconSize,
+                              height: kDockIconSize,
+                              fit: BoxFit.contain,
+                              filterQuality: FilterQuality.high,
+                              errorBuilder: (_, __, ___) => Icon(
+                                isSelected ? (activeIcon ?? icon) : icon,
+                                color: isEmphasized ? kDockActive : kDockInactive,
+                                // Ikon Material punya jarak sendiri di dalam
+                                // glyph-nya, jadi dibuat lebih kecil supaya
+                                // bobot optisnya setara gambar lencana.
+                                size: kDockIconSize - 6,
+                              ),
+                            )
+                          : Icon(
+                              isSelected ? (activeIcon ?? icon) : icon,
+                              color: isEmphasized ? kDockActive : kDockInactive,
+                              size: kDockIconSize - 6,
+                            ),
+                    ),
+                    if (badgeCount > 0)
+                      Positioned(
+                        top: -5,
+                        right: -8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEF4444),
+                            shape: badgeCount < 10 ? BoxShape.circle : BoxShape.rectangle,
+                            borderRadius: badgeCount < 10 ? null : BorderRadius.circular(10),
+                            border: Border.all(color: Colors.white, width: 1.5),
+                          ),
+                          constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                          alignment: Alignment.center,
+                          child: Text(
+                            badgeCount > 99 ? '99+' : '$badgeCount',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              height: 1.0,
+                            ),
+                          ),
                         ),
                       ),
+                  ],
+                ),
+                const SizedBox(height: kDockItemGap),
+                // Titik penanda tab aktif — peniru indikator "aplikasi sedang
+                // berjalan" di dock macOS. Tingginya selalu 4 px dan yang
+                // berubah hanya opacity, supaya ikon tidak naik-turun saat
+                // berpindah tab.
+                AnimatedOpacity(
+                  opacity: isSelected ? 1 : 0,
+                  duration: const Duration(milliseconds: 240),
+                  child: Container(
+                    width: kDockDotSize,
+                    height: kDockDotSize,
+                    decoration: BoxDecoration(
+                      color: kDockAccent,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(color: kDockAccent.withValues(alpha: 0.55), blurRadius: 5),
+                      ],
                     ),
                   ),
+                ),
               ],
             ),
-            const SizedBox(height: 3),
-            // FittedBox: jaga label tetap utuh di kolom selebar 1/5 layar,
-            // termasuk saat pengguna memperbesar ukuran font Android.
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  letterSpacing: 0.2,
-                  color: Colors.white,
-                  shadows: _navTextShadows,
-                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1712,7 +1882,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
               // Material, bukan Container: InkWell menuntut leluhur Material, dan
               // halaman showGeneralDialog tidak menyediakannya seperti bottom sheet.
               child: Material(
-                color: Colors.white,
+                color: FeedPalette.surfaceHigh,
                 elevation: 8,
                 borderRadius: BorderRadius.circular(30),
                 clipBehavior: Clip.antiAlias,
@@ -1843,20 +2013,27 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     final timeAgo = widget.formatTimeAgo(widget.data['created_at']);
     final bool canDelete = widget.currentUserId == authorId || widget.currentUserRole.toLowerCase().contains('admin');
 
+    // Kartu mengambang, bukan pita selebar layar: ditarik masuk dari tepi
+    // (cardInset), bersudut bulat, dan berlatar selapis lebih terang daripada
+    // kanvas. Inilah satu-satunya alasan kiriman terasa sebagai bidang
+    // tersendiri di tema gelap — garis rambut saja tidak cukup, sebab latar
+    // gelap tidak punya bayangan yang bisa memisahkan bidang.
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          top: BorderSide(color: Color(0xFFE2E8F0), width: 0.5),
-          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 0.5),
-        ),
+      margin: const EdgeInsets.fromLTRB(FeedPalette.cardInset, 0, FeedPalette.cardInset, FeedPalette.cardGap),
+      // Gambar kiriman menempel ke tepi kartu, jadi sudut bulatnya harus
+      // dipotong di sini. Tanpa ini gambar menonjol keluar dari lengkungan.
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: FeedPalette.surface,
+        borderRadius: BorderRadius.circular(FeedPalette.cardRadius),
+        border: Border.all(color: FeedPalette.border, width: 0.8),
+        boxShadow: FeedPalette.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 10, 8),
+            padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
             child: Row(
               children: [
                 GestureDetector(
@@ -1868,7 +2045,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                     ),
                     child: CircleAvatar(
                       radius: 20,
-                      backgroundColor: const Color(0xFF0D47A1),
+                      backgroundColor: FeedPalette.accentSolid,
                       backgroundImage: (authorPhoto != null && authorPhoto.isNotEmpty)
                           ? NetworkImage(authorPhoto)
                           : null,
@@ -1887,25 +2064,25 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                           Flexible(
                             child: Text(
                               author,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A)),
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: FeedPalette.textPrimary),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           if (ChatService.isVerifiedUser(widget.data['author_role']?.toString(), authorId)) ...[
                             const SizedBox(width: 4),
-                            const Icon(Icons.verified, color: Color(0xFF1769FF), size: 15),
+                            Icon(Icons.verified, color: FeedPalette.accent, size: 15),
                           ],
                         ],
                       ),
                       const SizedBox(height: 2),
-                      Text('$timeAgo • $category', style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
+                      Text('$timeAgo • $category', style: TextStyle(fontSize: 11.5, color: FeedPalette.textSecondary)),
                     ],
                   ),
                 ),
                 if (canDelete)
                   PopupMenuButton<String>(
-                    icon: Icon(Icons.more_horiz_rounded, size: 20, color: Colors.grey.shade600),
+                    icon: Icon(Icons.more_horiz_rounded, size: 20, color: FeedPalette.textSecondary),
                     onSelected: (val) {
                       if (val == 'edit') {
                         widget.onEditPost?.call(widget.postId, content);
@@ -1917,7 +2094,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                     itemBuilder: (ctx) => [
                       if (widget.currentUserId == authorId)
                         const PopupMenuItem(value: 'edit', child: Text('Edit Kiriman')),
-                      const PopupMenuItem(value: 'delete', child: Text('Hapus Kiriman', style: TextStyle(color: Colors.red))),
+                      PopupMenuItem(value: 'delete', child: Text('Hapus Kiriman', style: TextStyle(color: FeedPalette.danger))),
                     ],
                   ),
               ],
@@ -1925,12 +2102,12 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
           ),
           if (content.trim().isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
               child: ytId != null
                   ? SmartVideoTitleDisplay(content: content, videoId: ytId, fontSize: 14)
                   : tiktokUrl != null
                       ? SmartTiktokTitleDisplay(content: content, tiktokUrl: tiktokUrl, fontSize: 14)
-                      : MentionText(content, style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF1E293B))),
+                      : MentionText(content, style: TextStyle(fontSize: 14, height: 1.4, color: FeedPalette.textPrimary)),
             ),
           if (allImageUrls.isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -1945,7 +2122,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    CachedNetworkImage(
+                    NetImage(
                       imageUrl: 'https://img.youtube.com/vi/$ytId/hqdefault.jpg',
                       fit: BoxFit.cover,
                       memCacheWidth: 720,
@@ -1967,8 +2144,11 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
             const SizedBox(height: 6),
             TiktokFeedPreviewCard(tiktokUrl: tiktokUrl, onTap: () => widget.onOpenTiktok(widget.postId, tiktokUrl)),
           ],
+          // Garis rambut di atas baris aksi: memisahkan aksi dari isi kiriman
+          // tanpa perlu menebalkan tepinya.
+          Container(height: 1, color: FeedPalette.borderSoft),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             child: Row(
               children: [
                 CompositedTransformTarget(
@@ -1981,14 +2161,14 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                         if (myReaction != null)
                           Text(myReaction, style: const TextStyle(fontSize: 19))
                         else
-                          const Icon(Icons.favorite_border_rounded, size: 22, color: Color(0xFF64748B)),
+                          Icon(Icons.favorite_border_rounded, size: 22, color: FeedPalette.textSecondary),
                         const SizedBox(width: 6),
                         Text(
                           myReaction != null ? reactionLabel(myReaction) : 'Suka',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
-                            color: myReaction != null ? reactionColor(myReaction) : const Color(0xFF475569),
+                            color: myReaction != null ? reactionColor(myReaction) : FeedPalette.textSecondary,
                           ),
                         ),
                       ],
@@ -2000,9 +2180,9 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
+                      color: FeedPalette.surfaceHigh,
                       borderRadius: BorderRadius.circular(11),
-                      border: Border.all(color: const Color(0xFFE2E8F0), width: 0.8),
+                      border: Border.all(color: FeedPalette.border, width: 0.8),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -2016,7 +2196,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                         ],
                         Text(
                           '$likes',
-                          style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B), fontWeight: FontWeight.bold),
+                          style: TextStyle(fontSize: 10.5, color: FeedPalette.textSecondary, fontWeight: FontWeight.bold),
                         ),
                       ],
                     ),
@@ -2027,9 +2207,9 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                   onTap: () => widget.onOpenComments(widget.postId, authorId, author),
                   child: Row(
                     children: [
-                      const Icon(Icons.chat_bubble_outline_rounded, size: 21, color: Color(0xFF64748B)),
+                      Icon(Icons.chat_bubble_outline_rounded, size: 21, color: FeedPalette.textSecondary),
                       const SizedBox(width: 6),
-                      Text('$commentsCount', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF475569))),
+                      Text('$commentsCount', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: FeedPalette.textSecondary)),
                     ],
                   ),
                 ),
@@ -2037,7 +2217,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                 IconButton(
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
-                  icon: const Icon(Icons.share_outlined, size: 21, color: Color(0xFF64748B)),
+                  icon: Icon(Icons.share_outlined, size: 21, color: FeedPalette.textSecondary),
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: content));
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tautan kiriman disalin')));
@@ -2049,7 +2229,7 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                     : IconButton(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
-                        icon: const Icon(Icons.bookmark_border_rounded, size: 23, color: Color(0xFF64748B)),
+                        icon: Icon(Icons.bookmark_border_rounded, size: 23, color: FeedPalette.textSecondary),
                         onPressed: () => _savePostContentToDevice(imageUrl, content),
                       ),
               ],
@@ -2169,9 +2349,9 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      decoration: BoxDecoration(
+        color: FeedPalette.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.only(
         left: 20, right: 20, top: 14,
@@ -2185,7 +2365,7 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
             Center(
               child: Container(
                 width: 40, height: 4,
-                decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(color: FeedPalette.sheetHandle, borderRadius: BorderRadius.circular(10)),
               ),
             ),
             const SizedBox(height: 12),
@@ -2207,7 +2387,7 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(widget.userName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                      Text('${widget.roleLabel} • ${widget.groupLabel}', style: const TextStyle(fontSize: 11.5, color: Color(0xFF1769FF))),
+                      Text('${widget.roleLabel} • ${widget.groupLabel}', style: TextStyle(fontSize: 11.5, color: FeedPalette.accent)),
                     ],
                   ),
                 ),
@@ -2231,12 +2411,13 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
               controller: _ctrl,
               focusNode: _focus,
               maxLines: 4,
+              style: TextStyle(color: FeedPalette.textPrimary, fontSize: 14),
               decoration: InputDecoration(
                 hintText: 'Apa insight atau info yang ingin dibagikan? Ketik @ untuk menandai orang.',
-                hintStyle: TextStyle(fontSize: 13.5, color: Colors.grey.shade400),
+                hintStyle: TextStyle(fontSize: 13.5, color: FeedPalette.textMuted),
                 filled: true,
-                fillColor: const Color(0xFFF8FAFC),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: Colors.grey.shade200)),
+                fillColor: FeedPalette.surfaceHigh,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: FeedPalette.border)),
               ),
             ),
             if (_images.isNotEmpty) ...[
@@ -2277,13 +2458,13 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
                   onPressed: () => _pickImage(ImageSource.gallery),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.camera_alt_rounded, color: Color(0xFF1769FF)),
+                  icon: Icon(Icons.camera_alt_rounded, color: FeedPalette.accent),
                   onPressed: () => _pickImage(ImageSource.camera),
                 ),
                 const Spacer(),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1769FF),
+                    backgroundColor: FeedPalette.accentSolid,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
@@ -2320,17 +2501,17 @@ class PostImageCarousel extends StatelessWidget {
         onTap: () => onOpenFullscreen?.call(urls.first, urls, 0),
         child: Container(
           width: double.infinity,
-          color: const Color(0xFF0F172A),
-          child: CachedNetworkImage(
+          color: FeedPalette.surface,
+          child: NetImage(
             imageUrl: urls.first,
             fit: BoxFit.fitWidth,
             width: double.infinity,
             memCacheWidth: 720,
-            placeholder: (_, __) => Container(height: 280, color: const Color(0xFFF1F5F9)),
+            placeholder: (_, __) => const SizedBox(height: 280),
             errorWidget: (_, __, ___) => Container(
               height: 200,
-              color: const Color(0xFFF1F5F9),
-              child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 40)),
+              color: FeedPalette.surfaceHigh,
+              child: Center(child: Icon(Icons.broken_image_rounded, color: FeedPalette.textMuted, size: 40)),
             ),
           ),
         ),
@@ -2464,16 +2645,16 @@ class PostImageCarousel extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            CachedNetworkImage(
+            NetImage(
               imageUrl: urls[index],
               fit: BoxFit.cover,
               width: double.infinity,
               height: double.infinity,
               memCacheWidth: 360,
-              placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
+              placeholder: (_, __) => Container(color: FeedPalette.surfaceHigh),
               errorWidget: (_, __, ___) => Container(
-                color: const Color(0xFFF1F5F9),
-                child: const Center(child: Icon(Icons.broken_image_rounded, color: Colors.grey, size: 28)),
+                color: FeedPalette.surfaceHigh,
+                child: Center(child: Icon(Icons.broken_image_rounded, color: FeedPalette.textMuted, size: 28)),
               ),
             ),
             if (overflowCount > 0)
@@ -2547,7 +2728,7 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (textWithoutLink.isNotEmpty) ...[
-          Text(textWithoutLink, style: TextStyle(fontSize: widget.fontSize, height: 1.4, color: const Color(0xFF1E293B))),
+          Text(textWithoutLink, style: TextStyle(fontSize: widget.fontSize, height: 1.4, color: FeedPalette.textPrimary)),
           const SizedBox(height: 6),
         ],
         Row(
@@ -2560,7 +2741,7 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
             Expanded(
               child: Text(
                 _videoTitle ?? 'Memuat judul video...',
-                style: TextStyle(fontSize: widget.fontSize, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A), height: 1.3),
+                style: TextStyle(fontSize: widget.fontSize, fontWeight: FontWeight.bold, color: FeedPalette.textPrimary, height: 1.3),
               ),
             ),
           ],
@@ -2623,17 +2804,17 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (textWithoutLink.isNotEmpty) ...[
-          Text(textWithoutLink, style: TextStyle(fontSize: widget.fontSize, height: 1.4, color: const Color(0xFF1E293B))),
+          Text(textWithoutLink, style: TextStyle(fontSize: widget.fontSize, height: 1.4, color: FeedPalette.textPrimary)),
           const SizedBox(height: 6),
         ],
         Row(
           children: [
-            const Padding(
-              padding: EdgeInsets.only(top: 2, right: 6),
-              child: Icon(Icons.music_note, color: Colors.black, size: 16),
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 6),
+              child: Icon(Icons.music_note, color: FeedPalette.textSecondary, size: 16),
             ),
             Expanded(
-              child: Text(_title ?? 'Video TikTok', style: TextStyle(fontSize: widget.fontSize, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A), height: 1.3)),
+              child: Text(_title ?? 'Video TikTok', style: TextStyle(fontSize: widget.fontSize, fontWeight: FontWeight.bold, color: FeedPalette.textPrimary, height: 1.3)),
             ),
           ],
         ),
@@ -2712,7 +2893,7 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
         onPageChanged: (i) => setState(() => _curr = i),
         itemBuilder: (ctx, i) => InteractiveViewer(
           child: Center(
-            child: CachedNetworkImage(
+            child: NetImage(
               imageUrl: _urls[i],
               fit: BoxFit.contain,
               memCacheWidth: 1080,
@@ -2933,7 +3114,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
   void _showReactionPickerForComment(String commentId) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: FeedPalette.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (bCtx) => SafeArea(
         child: Padding(
@@ -2941,7 +3122,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Tanggapi Komentar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF334155))),
+              Text('Tanggapi Komentar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: FeedPalette.textSecondary)),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -2977,16 +3158,17 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
           controller: editCtrl,
           maxLines: 3,
           autofocus: true,
+          style: TextStyle(color: FeedPalette.textPrimary),
           decoration: InputDecoration(
             filled: true,
-            fillColor: const Color(0xFFF1F5F9),
+            fillColor: FeedPalette.surfaceHigh,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dCtx), child: const Text('Batal', style: TextStyle(color: Colors.grey))),
+          TextButton(onPressed: () => Navigator.pop(dCtx), child: Text('Batal', style: TextStyle(color: FeedPalette.textSecondary))),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1769FF), foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(backgroundColor: FeedPalette.accentSolid, foregroundColor: Colors.white),
             onPressed: () async {
               final newText = editCtrl.text.trim();
               if (newText.isEmpty) return;
@@ -3014,7 +3196,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: FeedPalette.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (bCtx) => SafeArea(
         child: Padding(
@@ -3045,7 +3227,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
               const Divider(height: 1),
               if (isMyComment)
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.edit, color: Colors.black87, size: 18)),
+                  leading: CircleAvatar(backgroundColor: FeedPalette.surfaceHigh, child: Icon(Icons.edit, color: FeedPalette.textPrimary, size: 18)),
                   title: const Text('Edit komentar', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () {
                     Navigator.pop(bCtx);
@@ -3053,7 +3235,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   },
                 ),
               ListTile(
-                leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.reply, color: Colors.black87, size: 18)),
+                leading: CircleAvatar(backgroundColor: FeedPalette.surfaceHigh, child: Icon(Icons.reply, color: FeedPalette.textPrimary, size: 18)),
                 title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
@@ -3061,7 +3243,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                 },
               ),
               ListTile(
-                leading: const CircleAvatar(backgroundColor: Color(0xFFF1F5F9), child: Icon(Icons.copy_rounded, color: Colors.black87, size: 18)),
+                leading: CircleAvatar(backgroundColor: FeedPalette.surfaceHigh, child: Icon(Icons.copy_rounded, color: FeedPalette.textPrimary, size: 18)),
                 title: const Text('Salin', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
@@ -3071,8 +3253,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
               ),
               if (canDelete)
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFFEE2E8), child: Icon(Icons.delete, color: Colors.redAccent, size: 18)),
-                  title: const Text('Hapus komentar', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  leading: CircleAvatar(backgroundColor: FeedPalette.dangerSoft, child: Icon(Icons.delete, color: FeedPalette.danger, size: 18)),
+                  title: Text('Hapus komentar', style: TextStyle(color: FeedPalette.danger, fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () async {
                     Navigator.pop(bCtx);
                     final client = Supabase.instance.client;
@@ -3113,7 +3295,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: FeedPalette.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(
         child: Container(
@@ -3122,9 +3304,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Pilih Emotikon',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A)),
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: FeedPalette.textPrimary),
               ),
               const SizedBox(height: 10),
               Expanded(
@@ -3169,9 +3351,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.82,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      decoration: BoxDecoration(
+        color: FeedPalette.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
@@ -3183,7 +3365,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
             child: Container(
               width: 40,
               height: 4,
-              decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10)),
+              decoration: BoxDecoration(color: FeedPalette.sheetHandle, borderRadius: BorderRadius.circular(10)),
             ),
           ),
           Padding(
@@ -3191,9 +3373,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Komentar & Diskusi', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF0F172A))),
+                Text('Komentar & Diskusi', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: FeedPalette.textPrimary)),
                 IconButton(
-                  icon: const Icon(Icons.close_rounded, color: Colors.black54),
+                  icon: Icon(Icons.close_rounded, color: FeedPalette.textSecondary),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
@@ -3209,12 +3391,12 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   .order('created_at', ascending: true),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator(color: Color(0xFF1769FF)));
+                  return Center(child: CircularProgressIndicator(color: FeedPalette.accent));
                 }
                 final comments = snapshot.data ?? [];
                 if (comments.isEmpty) {
-                  return const Center(
-                    child: Text('Belum ada komentar. Tulis yang pertama!', style: TextStyle(color: Colors.grey, fontSize: 13)),
+                  return Center(
+                    child: Text('Belum ada komentar. Tulis yang pertama!', style: TextStyle(color: FeedPalette.textSecondary, fontSize: 13)),
                   );
                 }
                 return ListView.separated(
@@ -3250,16 +3432,18 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                           if (isReply)
                             Container(
                               margin: const EdgeInsets.only(top: 8, right: 6),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.subdirectory_arrow_right_rounded,
                                 size: 18,
-                                color: Color(0xFF94A3B8),
+                                color: FeedPalette.textMuted,
                               ),
                             ),
                           UserAvatar(
                             npm: cAuthorId,
                             name: cAuthor,
                             radius: isReply ? 14 : 17,
+                            previewable: true,
+                            previewSubtitle: 'User ID: $cAuthorId',
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -3280,7 +3464,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFFF1F5F9),
+                                          color: FeedPalette.surfaceHigh,
                                           borderRadius: BorderRadius.circular(18),
                                         ),
                                         child: Column(
@@ -3288,18 +3472,18 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                           children: [
                                             Text(
                                               cAuthor,
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontWeight: FontWeight.bold,
                                                 fontSize: 12.5,
-                                                color: Color(0xFF0F172A),
+                                                color: FeedPalette.textPrimary,
                                               ),
                                             ),
                                             const SizedBox(height: 3),
                                             MentionText(
                                               cText,
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 13.5,
-                                                color: Color(0xFF1E293B),
+                                                color: FeedPalette.textPrimary,
                                                 height: 1.35,
                                               ),
                                             ),
@@ -3317,16 +3501,10 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                             decoration: BoxDecoration(
-                                              color: Colors.white,
+                                              color: FeedPalette.surfaceHigh,
                                               borderRadius: BorderRadius.circular(12),
-                                              border: Border.all(color: const Color(0xFFE2E8F0), width: 0.8),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: Colors.black.withValues(alpha: 0.12),
-                                                  blurRadius: 4,
-                                                  offset: const Offset(0, 1),
-                                                ),
-                                              ],
+                                              border: Border.all(color: FeedPalette.border, width: 0.8),
+                                              boxShadow: FeedPalette.floatingShadow,
                                             ),
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
@@ -3336,7 +3514,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                                   const SizedBox(width: 3),
                                                   Text(
                                                     '$totalReactions',
-                                                    style: const TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.bold),
+                                                    style: TextStyle(fontSize: 10, color: FeedPalette.textSecondary, fontWeight: FontWeight.bold),
                                                   ),
                                                 ],
                                               ],
@@ -3350,7 +3528,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                   padding: const EdgeInsets.only(left: 8, top: 6),
                                   child: Row(
                                     children: [
-                                      Text(cTime, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B), fontWeight: FontWeight.w500)),
+                                      Text(cTime, style: TextStyle(fontSize: 11, color: FeedPalette.textSecondary, fontWeight: FontWeight.w500)),
                                       const SizedBox(width: 14),
                                       InkWell(
                                         onTap: () {
@@ -3368,7 +3546,7 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                             style: TextStyle(
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.bold,
-                                              color: hasReacted ? reactionColor(userReaction) : const Color(0xFF64748B),
+                                              color: hasReacted ? reactionColor(userReaction) : FeedPalette.textSecondary,
                                             ),
                                           ),
                                         ),
@@ -3376,14 +3554,14 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                       const SizedBox(width: 14),
                                       InkWell(
                                         onTap: () => _triggerReply(cAuthor),
-                                        child: const Padding(
-                                          padding: EdgeInsets.symmetric(vertical: 2),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(vertical: 2),
                                           child: Text(
                                             'Balas',
                                             style: TextStyle(
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.bold,
-                                              color: Color(0xFF64748B),
+                                              color: FeedPalette.textSecondary,
                                             ),
                                           ),
                                         ),
@@ -3405,11 +3583,11 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
           if (_showMentionSuggestions && _mentionSuggestions.isNotEmpty)
             Container(
               constraints: const BoxConstraints(maxHeight: 185),
-              decoration: const BoxDecoration(
-                color: Colors.white,
+              decoration: BoxDecoration(
+                color: FeedPalette.surface,
                 border: Border(
-                  top: BorderSide(color: Color(0xFFE2E8F0)),
-                  bottom: BorderSide(color: Color(0xFFE2E8F0)),
+                  top: BorderSide(color: FeedPalette.border),
+                  bottom: BorderSide(color: FeedPalette.border),
                 ),
               ),
               child: ListView.separated(
@@ -3441,27 +3619,27 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                               children: [
                                 Text(
                                   name,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 13,
-                                    color: Color(0xFF0F172A),
+                                    color: FeedPalette.textPrimary,
                                   ),
                                 ),
                                 if (npm.isNotEmpty)
                                   Text(
                                     '$npm • $role',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 10.5,
-                                      color: Color(0xFF64748B),
+                                      color: FeedPalette.textSecondary,
                                     ),
                                   ),
                               ],
                             ),
                           ),
-                          const Icon(
+                          Icon(
                             Icons.alternate_email_rounded,
                             size: 15,
-                            color: Color(0xFF1769FF),
+                            color: FeedPalette.accent,
                           ),
                         ],
                       ),
@@ -3473,14 +3651,14 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
           if (_replyingToAuthor != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              color: const Color(0xFFEFF6FF),
+              color: FeedPalette.accentSoft,
               child: Row(
                 children: [
-                  const Icon(Icons.reply_rounded, size: 16, color: Color(0xFF1D4ED8)),
+                  Icon(Icons.reply_rounded, size: 16, color: FeedPalette.accent),
                   const SizedBox(width: 8),
                   Text(
                     'Membalas ke $_replyingToAuthor...',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF1E40AF), fontWeight: FontWeight.bold),
+                    style: TextStyle(fontSize: 12, color: FeedPalette.accent, fontWeight: FontWeight.bold),
                   ),
                   const Spacer(),
                   InkWell(
@@ -3490,16 +3668,16 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                         _ctrl.clear();
                       });
                     },
-                    child: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF1D4ED8)),
+                    child: Icon(Icons.close_rounded, size: 18, color: FeedPalette.accent),
                   ),
                 ],
               ),
             ),
           Container(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+            decoration: BoxDecoration(
+              color: FeedPalette.surface,
+              border: Border(top: BorderSide(color: FeedPalette.border)),
             ),
             child: Row(
               children: [
@@ -3512,9 +3690,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
+                      color: FeedPalette.surfaceHigh,
                       borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                      border: Border.all(color: FeedPalette.border),
                     ),
                     child: Row(
                       children: [
@@ -3522,10 +3700,10 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                           child: TextField(
                             controller: _ctrl,
                             focusNode: _focus,
-                            style: const TextStyle(fontSize: 13.5, color: Color(0xFF0F172A)),
+                            style: TextStyle(fontSize: 13.5, color: FeedPalette.textPrimary),
                             decoration: InputDecoration(
                               hintText: _replyingToAuthor != null ? 'Tulis balasan...' : 'Tulis komentar...',
-                              hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
+                              hintStyle: TextStyle(fontSize: 12.5, color: FeedPalette.textMuted),
                               border: InputBorder.none,
                               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                             ),
@@ -3534,9 +3712,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                         InkWell(
                           onTap: _openEmojiSheetForComment,
                           borderRadius: BorderRadius.circular(16),
-                          child: const Padding(
-                            padding: EdgeInsets.all(6),
-                            child: Icon(Icons.sentiment_satisfied_alt_rounded, color: Color(0xFF64748B), size: 20),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(Icons.sentiment_satisfied_alt_rounded, color: FeedPalette.textSecondary, size: 20),
                           ),
                         ),
                         const SizedBox(width: 4),
@@ -3708,8 +3886,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   borderRadius: BorderRadius.circular(20),
                   child: Container(
                     padding: const EdgeInsets.all(9),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF1769FF),
+                    decoration: BoxDecoration(
+                      color: FeedPalette.accentSolid,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.send_rounded, color: Colors.white, size: 16),
@@ -3770,7 +3948,10 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // feedScoped: halaman ini di-push, jadi ia tidak mewarisi tema linimasa.
+    // Tanpa pembungkus ini latar Scaffold-nya putih (tema aplikasi) dan kolom
+    // komentar di bawahnya tampak sebagai panel gelap di atas halaman putih.
+    return feedScoped(context, Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF0D47A1),
         foregroundColor: Colors.white,
@@ -3794,7 +3975,7 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 
@@ -3835,7 +4016,8 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // feedScoped — alasan yang sama dengan DedicatedVideoPage.
+    return feedScoped(context, Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
@@ -3858,6 +4040,6 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 }

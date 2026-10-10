@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import '../widgets/net_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -513,7 +513,7 @@ class NotificationsScreen extends StatelessWidget {
                   width: double.infinity,
                   color: const Color(0xFFE2E8F0),
                   child: hasCover
-                      ? CachedNetworkImage(
+                      ? NetImage(
                           imageUrl: directCover,
                           fit: BoxFit.cover,
                           placeholder: (_, __) => _buildFallbackCover(book.title),

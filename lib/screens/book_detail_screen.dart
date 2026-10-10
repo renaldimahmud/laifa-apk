@@ -1,5 +1,6 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import '../widgets/net_image.dart';
 import '../widgets/deepseek_assistant_sheet.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -9,6 +10,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../services/auth_service.dart';
 import '../services/borrowing_service.dart';
+import '../widgets/web_iframe.dart';
 
 class BookDetailScreen extends StatefulWidget {
   final dynamic book;
@@ -26,7 +28,9 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   double _bubbleX = 20.0;
   double _bubbleY = 120.0;
 
+  /// Di web tidak diisi sama sekali: pembaca PDF di sana memakai iframe.
   late WebViewController _webViewController;
+  late final String _readerUrl;
 
   String _extractFileId(String url) {
     final trimmed = url.trim();
@@ -51,6 +55,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     } else {
       targetUrl = widget.book.pdfUrl;
     }
+    _readerUrl = targetUrl;
+
+    // Peramban tidak punya WebView: webview_flutter tidak mendaftarkan
+    // implementasi web, jadi membuat WebViewController di sana langsung
+    // melempar error dan layar detail buku gagal dibuka. Di web pembaca PDF
+    // memakai iframe (lihat _buildReader), jadi controller-nya tidak dibuat.
+    if (kIsWeb) return;
 
     _webViewController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -140,6 +151,22 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     );
   }
 
+  /// Pembaca PDF: WebView di APK, iframe di PWA. Keduanya memuat URL yang sama
+  /// (_readerUrl), jadi isi dan perilakunya tetap seragam.
+  Widget _buildReader() {
+    if (kIsWeb) return WebIframe(src: _readerUrl);
+    return WebViewWidget(controller: _webViewController);
+  }
+
+  void _openTranslator(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => const _QuickTranslatorModal(),
+    );
+  }
+
   Widget _buildReadingView(BuildContext context, dynamic book) {
     final screenSize = MediaQuery.of(context).size;
     return Scaffold(
@@ -153,6 +180,15 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
           tooltip: 'Tutup Pembaca PDF',
         ),
         actions: [
+          // Di web gelembung penerjemah tidak bisa dipakai karena iframe pembaca
+          // menelan ketukan (lihat catatan di bawah), jadi tombolnya dipindah ke
+          // AppBar — area ini tidak tertutup iframe dan ketukan sampai normal.
+          if (kIsWeb)
+            IconButton(
+              icon: const Icon(Icons.g_translate_rounded, size: 24),
+              tooltip: 'STIELM Translator',
+              onPressed: () => _openTranslator(context),
+            ),
           _DeepSeekButton(
             onTap: () => DeepSeekAssistantSheet.show(context),
           ),
@@ -164,54 +200,53 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
           Positioned.fill(
             top: -56,
             child: ClipRect(
-              child: WebViewWidget(controller: _webViewController),
+              child: _buildReader(),
             ),
           ),
-          Positioned(
-            left: _bubbleX.clamp(10.0, screenSize.width - 70.0),
-            top: _bubbleY.clamp(20.0, screenSize.height - 180.0),
-            child: GestureDetector(
-              onPanUpdate: (details) {
-                setState(() {
-                  _bubbleX += details.delta.dx;
-                  _bubbleY += details.delta.dy;
-                });
-              },
-              child: Material(
-                elevation: 8,
-                shape: const CircleBorder(),
-                color: const Color(0xFF0D47A1),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () {
-                    showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (ctx) => const _QuickTranslatorModal(),
-                    );
-                  },
-                  child: Container(
-                    width: 54,
-                    height: 54,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.25),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+          // Gelembung penerjemah tidak ditampilkan di web. Flutter melukiskan
+          // widget di atas platform view, tapi ketukan tetap milik iframe,
+          // jadi gelembungnya terlihat namun tidak pernah bereaksi. Di
+          // Android/iOS WebView tidak berperilaku begitu, jadi gelembungnya
+          // tetap dipakai apa adanya.
+          if (!kIsWeb)
+            Positioned(
+              left: _bubbleX.clamp(10.0, screenSize.width - 70.0),
+              top: _bubbleY.clamp(20.0, screenSize.height - 180.0),
+              child: GestureDetector(
+                onPanUpdate: (details) {
+                  setState(() {
+                    _bubbleX += details.delta.dx;
+                    _bubbleY += details.delta.dy;
+                  });
+                },
+                child: Material(
+                  elevation: 8,
+                  shape: const CircleBorder(),
+                  color: const Color(0xFF0D47A1),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => _openTranslator(context),
+                    child: Container(
+                      width: 54,
+                      height: 54,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.25),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(Icons.g_translate_rounded, color: Colors.white, size: 26),
                     ),
-                    child: const Icon(Icons.g_translate_rounded, color: Colors.white, size: 26),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -273,7 +308,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                           BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 20, offset: const Offset(0, 10)),
                         ],
                         image: directCover.isNotEmpty
-                            ? DecorationImage(image: CachedNetworkImageProvider(directCover), fit: BoxFit.cover)
+                            ? DecorationImage(image: netImageProvider(directCover), fit: BoxFit.cover)
                             : null,
                       ),
                       child: directCover.isEmpty ? Icon(Icons.book, size: 60, color: Colors.grey.shade300) : null,

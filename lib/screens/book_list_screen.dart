@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import '../widgets/net_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/book_service.dart';
@@ -127,7 +127,7 @@ class _BookListScreenState extends State<BookListScreen> {
                   height: 76,
                   color: Colors.blue.shade50,
                   child: directCover.isNotEmpty
-                      ? CachedNetworkImage(
+                      ? NetImage(
                           imageUrl: directCover,
                           fit: BoxFit.cover,
                           placeholder: (_, __) => const Center(

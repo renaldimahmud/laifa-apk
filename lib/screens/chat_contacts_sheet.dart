@@ -181,6 +181,8 @@ class _ChatContactsSheetState extends State<ChatContactsSheet> {
                                       npm: userId.toString(),
                                       name: name.toString(),
                                       radius: 20,
+                                      previewable: true,
+                                      previewSubtitle: 'User ID: $userId',
                                     ),
                                     if (unread > 0)
                                       Positioned(
@@ -198,12 +200,30 @@ class _ChatContactsSheetState extends State<ChatContactsSheet> {
                                       ),
                                   ],
                                 ),
-                                title: Text(
-                                  name,
-                                  style: TextStyle(
-                                    fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
-                                    color: const Color(0xFF0F2C59),
-                                  ),
+                                title: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
+                                          color: const Color(0xFF0F2C59),
+                                        ),
+                                      ),
+                                    ),
+                                    // Lencana centang biru untuk dosen dan staf.
+                                    // Warna literal biru terang, bukan
+                                    // FeedPalette: lembar ini memang memakai
+                                    // warnanya sendiri, bukan palet linimasa.
+                                    if (ChatService.isVerifiedUser(
+                                        role.toString(), userId.toString())) ...[
+                                      const SizedBox(width: 4),
+                                      const Icon(Icons.verified,
+                                          size: 15, color: Color(0xFF1769FF)),
+                                    ],
+                                  ],
                                 ),
                                 subtitle: Text('User ID: $userId • $role'),
                                 trailing: Row(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/chat_service.dart';
+import '../theme/feed_palette.dart';
 import 'secure_avatar_dialog.dart';
 import 'user_avatar.dart';
 
@@ -11,6 +12,9 @@ import 'user_avatar.dart';
 /// Dimuat sekali per proses (data civitas jarang berubah) lalu dipakai ulang.
 /// Berupa [ChangeNotifier] agar penyorot teks ikut membangun ulang begitu data
 /// selesai dimuat.
+///
+/// Indeksnya dipakai HANYA untuk menentukan tag mana yang bisa diketuk.
+/// Warnanya tidak lagi bergantung di sini — lihat [MentionText].
 class MentionNameIndex extends ChangeNotifier {
   MentionNameIndex._();
 
@@ -37,11 +41,15 @@ class MentionNameIndex extends ChangeNotifier {
 
   Future<void> _load() async {
     try {
+      // 1000 baris, tanpa ORDER BY. Sebelumnya `order('name').limit(250)`,
+      // yang mengambil 250 nama paling awal menurut abjad — orang bernama R
+      // sampai Z praktis tidak pernah masuk, jadi tag mereka tidak bisa
+      // diketuk. Urutan hasil tidak dipakai di sini: `sortedNames` mengurutkan
+      // ulang berdasarkan panjang.
       final res = await Supabase.instance.client
           .from('chat_profiles')
           .select('npm, name, role')
-          .order('name', ascending: true)
-          .limit(250);
+          .limit(1000);
       for (final row in List<Map<String, dynamic>>.from(res)) {
         final name = (row['name'] ?? '').toString().trim();
         if (name.isEmpty) continue;
@@ -69,11 +77,25 @@ class MentionNameIndex extends ChangeNotifier {
 final RegExp _kWhitespace = RegExp(r'\s');
 final RegExp _kWordBoundary = RegExp(r'[\s.,!?;:)]');
 
-/// Merender teks biasa dengan setiap token `@Nama` yang cocok dengan civitas
-/// ditampilkan biru tebal dan bisa diketuk untuk membuka kartu profil.
+/// Karakter yang masih dianggap bagian dari nama pada tag yang tidak ada di
+/// indeks. Titik, apostrof, dan tanda hubung ikut supaya "Dr. Ahmad" atau
+/// "Nur'aini" tidak terpotong.
+final RegExp _kNameChar = RegExp(r"[A-Za-z0-9._'&-]");
+
+/// Merender teks biasa dengan setiap token `@Nama` ditampilkan biru tebal.
 ///
-/// Token yang tidak dikenal tetap teks biasa, sehingga email ("a@b.com") dan
-/// nama acak tidak ikut tersorot.
+/// Dua tingkat perlakuan, dan bedanya disengaja:
+/// - Nama yang cocok dengan civitas (lihat `MentionNameIndex`) bisa DICETUK
+///   untuk membuka kartu profilnya.
+/// - Tag lain tetap biru, hanya tidak bisa dicetuk — tidak ada profil yang
+///   bisa dibuka.
+///
+/// Sebelumnya tag yang tidak ada di indeks jatuh jadi teks biasa, sehingga tag
+/// yang sah sering tampil polos hanya karena orangnya kebetulan tidak masuk
+/// indeks (yang dibatasi 1000 nama). Warna tidak lagi bergantung pada data itu.
+///
+/// Email tidak ikut tersorot: '@' hanya dianggap tag bila berada di awal teks
+/// atau didahului spasi, jadi "a@b.com" aman.
 class MentionText extends StatefulWidget {
   const MentionText(
     this.text, {
@@ -112,7 +134,7 @@ class _MentionTextState extends State<MentionText> {
 
   @override
   Widget build(BuildContext context) {
-    final baseStyle = widget.style ?? const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF1E293B));
+    final baseStyle = widget.style ?? TextStyle(fontSize: 14, height: 1.4, color: FeedPalette.textPrimary);
     final spans = _parseMentions(widget.text, baseStyle);
 
     if (spans == null) {
@@ -132,13 +154,13 @@ class _MentionTextState extends State<MentionText> {
     );
   }
 
-  /// Mengembalikan null bila tidak ada mention yang dikenali, agar pemanggil
-  /// bisa memakai Text biasa (lebih murah).
+  /// Mengembalikan null bila tidak ada tag sama sekali, agar pemanggil bisa
+  /// memakai Text biasa (lebih murah).
   List<InlineSpan>? _parseMentions(String text, TextStyle baseStyle) {
-    final index = MentionNameIndex.instance;
-    if (!index.isLoaded || text.isEmpty) return null;
+    if (text.isEmpty) return null;
 
-    final names = index.sortedNames;
+    final index = MentionNameIndex.instance;
+    final names = index.isLoaded ? index.sortedNames : const <String>[];
 
     final spans = <InlineSpan>[];
     var cursor = 0;
@@ -149,6 +171,8 @@ class _MentionTextState extends State<MentionText> {
       // '@' harus di awal teks atau didahului spasi.
       if (i > 0 && !_kWhitespace.hasMatch(text[i - 1])) continue;
 
+      // Nama civitas dicocokkan lebih dulu, terpanjang lebih dulu, supaya nama
+      // majemuk menang dan ketukannya membuka profil yang benar.
       final rest = text.substring(i + 1).toLowerCase();
       String? matched;
       for (final name in names) {
@@ -161,28 +185,39 @@ class _MentionTextState extends State<MentionText> {
           }
         }
       }
-      if (matched == null) continue;
+
+      // Tidak ketemu di indeks? Tetap sebuah tag — warnanya tidak boleh
+      // bergantung pada lengkapnya data. Panjang tokennya dipotong di karakter
+      // yang tidak mungkin bagian dari nama.
+      final int end =
+          matched != null ? i + 1 + matched.length : _mentionTokenEnd(text, i + 1);
+      if (end <= i + 1) continue; // '@' telanjang, bukan tag
 
       if (i > cursor) {
         spans.add(TextSpan(text: text.substring(cursor, i)));
       }
-      final profile = index.lookup(matched)!;
-      final displayName = text.substring(i + 1, i + 1 + matched.length);
-      spans.add(WidgetSpan(
-        alignment: PlaceholderAlignment.baseline,
-        baseline: TextBaseline.alphabetic,
-        child: GestureDetector(
-          onTap: () => _openProfile(displayName, profile),
-          child: Text(
-            '@$displayName',
-            style: baseStyle.copyWith(
-              color: const Color(0xFF1769FF),
-              fontWeight: FontWeight.bold,
-            ),
+
+      final String displayName = text.substring(i + 1, end);
+      final TextStyle mentionStyle = baseStyle.copyWith(
+        color: FeedPalette.accent,
+        fontWeight: FontWeight.bold,
+      );
+      final profile = matched == null ? null : index.lookup(matched);
+
+      if (profile == null) {
+        spans.add(TextSpan(text: '@$displayName', style: mentionStyle));
+      } else {
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: GestureDetector(
+            onTap: () => _openProfile(displayName, profile),
+            child: Text('@$displayName', style: mentionStyle),
           ),
-        ),
-      ));
-      cursor = i + 1 + matched.length;
+        ));
+      }
+
+      cursor = end;
       found = true;
       i = cursor - 1;
     }
@@ -192,6 +227,16 @@ class _MentionTextState extends State<MentionText> {
       spans.add(TextSpan(text: text.substring(cursor)));
     }
     return spans;
+  }
+
+  /// Akhir token `@Nama` yang tidak ada di indeks: berhenti di karakter yang
+  /// tidak mungkin bagian dari nama (mis. '@Budi, tolong' -> 'Budi').
+  int _mentionTokenEnd(String text, int start) {
+    var j = start;
+    while (j < text.length && _kNameChar.hasMatch(text[j])) {
+      j++;
+    }
+    return j;
   }
 
   void _openProfile(String name, Map<String, dynamic> profile) {
@@ -223,11 +268,11 @@ class MentionSuggestions extends StatelessWidget {
     // milik composer, dan dua scrollable vertikal bersarang saling berebut gestur.
     // Jumlah saran dibatasi kecil sehingga tidak perlu menggulir sendiri.
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: FeedPalette.surface,
         border: Border(
-          top: BorderSide(color: Color(0xFFE2E8F0)),
-          bottom: BorderSide(color: Color(0xFFE2E8F0)),
+          top: BorderSide(color: FeedPalette.border),
+          bottom: BorderSide(color: FeedPalette.border),
         ),
       ),
       child: Column(
@@ -259,17 +304,17 @@ class MentionSuggestions extends StatelessWidget {
                 children: [
                   Text(
                     name,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: FeedPalette.textPrimary),
                   ),
                   if (npm.isNotEmpty)
                     Text(
                       '$npm • ${u['role'] ?? 'Mahasiswa'}',
-                      style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+                      style: TextStyle(fontSize: 10.5, color: FeedPalette.textSecondary),
                     ),
                 ],
               ),
             ),
-            const Icon(Icons.alternate_email_rounded, size: 15, color: Color(0xFF1769FF)),
+            Icon(Icons.alternate_email_rounded, size: 15, color: FeedPalette.accent),
           ],
         ),
       ),

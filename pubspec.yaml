@@ -25,7 +25,11 @@ dependencies:
   intl: ^0.20.3
   youtube_player_iframe: ^6.0.2
   visibility_detector: ^0.4.0+2
+  web: ^1.1.1
   cached_network_image: ^4.0.0
+  # Enum ImageRenderMethodForWeb tidak di-ekspor ulang oleh cached_network_image,
+  # padahal dipakai lib/widgets/net_image.dart untuk memilih jalur render di web.
+  cached_network_image_platform_interface: ^5.0.3
   flutter_local_notifications: ^22.3.0
   package_info_plus: ^10.2.1
   supabase_flutter: ^2.17.2
@@ -42,6 +46,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/widget_ikon/
+    - assets/images/widget_bottom_bar/
     - assets/images/
     - assets/images/ai/
     - assets/images/halaman utama/
@@ -50,25 +55,36 @@ flutter:
     - assets/images/login wallpaper/
     - assets/images/widget_background/
   fonts:
-    # Poppins di-subset ke Latin + tanda baca + mata uang saja (155 KB -> 21 KB
-    # per bobot). Enam bobot disertakan karena kode memakai
-    # FontWeight.w500, w600, w700, w800, dan w900, plus normal.
-    # Untuk membuat ulang: pyftsubset Poppins-<Weight>.ttf
-    #   --unicodes="U+0000-00FF,U+0100-017F,U+2000-206F,U+20A0-20BF,U+2122,U+2190-2193"
-    #   --layout-features='kern,liga,clig,calt' --no-hinting --desubroutinize
-    - family: Poppins
+    # Inter adalah SATU-SATUNYA font teks aplikasi ini — APK maupun PWA. Jangan
+    # menambahkan keluarga kedua, dan jangan memakai 'monospace' atau
+    # 'system-ui' di kode: dua tempat yang dulu begitu (koordinat GPS, jam
+    # layar login) kini ikut Inter.
+    #
+    # Enam bobot statis (400-900) di-instance dari berkas variabel resmi
+    # Google Fonts (Inter[opsz,wght].ttf) pada opsz=14 — nilai bawaannya, yaitu
+    # potongan optis untuk teks antarmuka. Hasilnya lalu di-subset ke Latin +
+    # tanda baca + mata uang + panah. Inter lebih besar daripada Poppins
+    # (60 KB vs 21 KB per bobot) karena glifnya memang lebih rumit; ukurannya
+    # sudah dirampingkan sejauh bisa tanpa memotong cakupan karakter.
+    #
+    # Untuk membuat ulang:
+    #   fontTools.varLib.instancer -> Inter-<Weight>.ttf (wght dipin, opsz=14)
+    #   pyftsubset Inter-<Weight>.ttf
+    #     --unicodes="U+0000-00FF,U+0100-017F,U+2000-206F,U+20A0-20BF,U+2122,U+2190-2193"
+    #     --layout-features='kern,liga,clig,calt' --no-hinting --desubroutinize
+    - family: Inter
       fonts:
-        - asset: assets/fonts/Poppins-Regular.ttf
+        - asset: assets/fonts/Inter-Regular.ttf
           weight: 400
-        - asset: assets/fonts/Poppins-Medium.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
           weight: 500
-        - asset: assets/fonts/Poppins-SemiBold.ttf
+        - asset: assets/fonts/Inter-SemiBold.ttf
           weight: 600
-        - asset: assets/fonts/Poppins-Bold.ttf
+        - asset: assets/fonts/Inter-Bold.ttf
           weight: 700
-        - asset: assets/fonts/Poppins-ExtraBold.ttf
+        - asset: assets/fonts/Inter-ExtraBold.ttf
           weight: 800
-        - asset: assets/fonts/Poppins-Black.ttf
+        - asset: assets/fonts/Inter-Black.ttf
           weight: 900
 
 flutter_launcher_icons:

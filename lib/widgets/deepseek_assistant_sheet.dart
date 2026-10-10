@@ -2,13 +2,25 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 class DeepSeekAssistantSheet extends StatefulWidget {
   const DeepSeekAssistantSheet({super.key});
 
+  static const String _chatUrl = 'https://chat.deepseek.com';
+
   static void show(BuildContext context) {
+    // Peramban tidak bisa memuat chat.deepseek.com selengkap WebView di APK:
+    // cookie pihak ketiga diblokir di dalam iframe dan Google menolak halaman
+    // loginnya dibingkai, jadi sesi DeepSeek tidak akan bertahan. Di PWA
+    // tombol ini membuka tab baru supaya login pengguna tetap utuh.
+    if (kIsWeb) {
+      _openInNewTab();
+      return;
+    }
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -16,6 +28,17 @@ class DeepSeekAssistantSheet extends StatefulWidget {
       enableDrag: false,
       builder: (context) => const DeepSeekAssistantSheet(),
     );
+  }
+
+  static Future<void> _openInNewTab() async {
+    try {
+      await launchUrl(
+        Uri.parse(_chatUrl),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (e) {
+      debugPrint('❌ [DeepSeek] Gagal membuka tab baru: $e');
+    }
   }
 
   @override

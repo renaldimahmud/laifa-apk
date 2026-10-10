@@ -41,6 +41,27 @@
     sesaat di awal.
   -->
   <style>
+    /*
+      Inter — keluarga huruf yang sama dengan yang dibundel di aplikasi
+      (assets/fonts/Inter-*.ttf). Flutter menyalin berkas font ke
+      assets/assets/fonts/ saat build, jadi layar loading ini memakai huruf yang
+      persis sama dengan layar berikutnya, bukan huruf bawaan sistem.
+      font-display: swap supaya teks langsung tampil walau fontnya belum tiba.
+    */
+    @font-face {
+      font-family: 'Inter';
+      src: url('assets/assets/fonts/Inter-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Inter';
+      src: url('assets/assets/fonts/Inter-SemiBold.ttf') format('truetype');
+      font-weight: 600;
+      font-style: normal;
+      font-display: swap;
+    }
     html, body {
       margin: 0;
       padding: 0;
@@ -70,7 +91,7 @@
       animation: loading-pulse 1200ms ease-in-out infinite;
     }
     #loading .name {
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       font-size: 20px;
       font-weight: 600;
       letter-spacing: 0.5px;
@@ -107,7 +128,7 @@
     <div class="spinner"></div>
   </div>
   <noscript>
-    <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#fff;font-family:system-ui,sans-serif;background:#001F3F;">
+    <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#fff;font-family:'Inter',system-ui,sans-serif;background:#001F3F;">
       Aplikasi ini memerlukan JavaScript. Aktifkan JavaScript di peramban Anda lalu muat ulang halaman.
     </div>
   </noscript>

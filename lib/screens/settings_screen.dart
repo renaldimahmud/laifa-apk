@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
@@ -6,6 +6,67 @@ import '../services/settings_service.dart';
 import '../theme/theme_provider.dart';
 import '../l10n/app_localizations.dart';
 import 'privacy_policy_screen.dart';
+
+/// Warna layar pengaturan, dipisah per mode.
+///
+/// Kartu dan teksnya literal, jadi tidak bisa menumpang `Theme.of` begitu saja.
+/// Nilainya dikumpulkan di sini supaya mode terang dan gelap tidak bisa
+/// melenceng sendiri-sendiri saat salah satu diubah.
+///
+/// Sakelar mode gelap di layar ini langsung mengubah [tone], jadi perubahan
+/// terlihat di tempat — bukan setelah keluar-masuk layar.
+class _Tone {
+  const _Tone({
+    required this.surface,
+    required this.border,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.chip,
+    required this.divider,
+    required this.shadow,
+    required this.isDark,
+  });
+
+  final Color surface;
+  final Color border;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color chip;
+  final Color divider;
+  final Color shadow;
+  final bool isDark;
+
+  static const _Tone light = _Tone(
+    surface: Colors.white,
+    border: Color(0xFFE2E8F0),
+    textPrimary: Color(0xFF0F172A),
+    textSecondary: Color(0xFF64748B),
+    chip: Color(0xFFF1F5F9),
+    divider: Color(0xFFF1F5F9),
+    shadow: Color(0x08000000),
+    isDark: false,
+  );
+
+  static const _Tone dark = _Tone(
+    surface: Color(0xFF1E293B),
+    border: Color(0xFF334155),
+    textPrimary: Color(0xFFF1F5F9),
+    textSecondary: Color(0xFF94A3B8),
+    chip: Color(0xFF334155),
+    divider: Color(0xFF334155),
+    shadow: Color(0x2E000000),
+    isDark: true,
+  );
+
+  static _Tone of(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? dark : light;
+
+  /// Latar kotak ikon. Di mode terang dipakai pastel yang sudah ditentukan tiap
+  /// tile; di mode gelap pastel itu terlalu menyala, jadi diganti tinta dari
+  /// warna ikonnya sendiri.
+  Color iconBackground(Color iconColor, Color lightPastel) =>
+      isDark ? iconColor.withValues(alpha: 0.18) : lightPastel;
+}
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -16,11 +77,13 @@ class SettingsScreen extends StatelessWidget {
     final settingsService = Provider.of<SettingsService>(context);
     final themeProvider = Provider.of<ThemeProvider>(context);
     final l10n = AppLocalizations.of(context);
+    final tone = _Tone.of(context);
 
     final isDark = themeProvider.themeMode == ThemeMode.dark;
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+      backgroundColor:
+          isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
       appBar: AppBar(
         elevation: 0,
         title: const Text(
@@ -34,15 +97,17 @@ class SettingsScreen extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         children: [
           // 1. Profil Pengguna Card
-          _buildProfileCard(authService),
+          _buildProfileCard(authService, tone),
 
           const SizedBox(height: 24),
 
           // 2. Seksi Aplikasi
-          _buildSectionHeader(l10n?.translate('app') ?? 'Aplikasi'),
+          _buildSectionHeader(l10n?.translate('app') ?? 'Aplikasi', tone),
           _buildSettingsGroup(
+            tone: tone,
             children: [
               _buildSettingTile(
+                tone: tone,
                 icon: Icons.dark_mode_outlined,
                 iconColor: const Color(0xFF8B5CF6),
                 iconBg: const Color(0xFFEDE9FE),
@@ -51,13 +116,13 @@ class SettingsScreen extends StatelessWidget {
                 trailing: Switch.adaptive(
                   value: isDark,
                   onChanged: (_) => themeProvider.toggleTheme(),
-                  activeTrackColor: const Color(0xFF0D47A1),
                 ),
               ),
-              const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF1F5F9)),
-              _buildLanguageTile(context, settingsService, l10n),
-              const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF1F5F9)),
+              _divider(tone),
+              _buildLanguageTile(context, settingsService, l10n, tone),
+              _divider(tone),
               _buildSettingTile(
+                tone: tone,
                 icon: Icons.notifications_active_outlined,
                 iconColor: const Color(0xFFF59E0B),
                 iconBg: const Color(0xFFFEF3C7),
@@ -76,7 +141,6 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     );
                   },
-                  activeTrackColor: const Color(0xFF0D47A1),
                 ),
               ),
             ],
@@ -85,15 +149,17 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 24),
 
           // 3. Seksi Tentang
-          _buildSectionHeader(l10n?.translate('about') ?? 'Tentang & Dukungan'),
+          _buildSectionHeader(l10n?.translate('about') ?? 'Tentang & Dukungan', tone),
           _buildSettingsGroup(
+            tone: tone,
             children: [
               _buildSettingTile(
+                tone: tone,
                 icon: Icons.privacy_tip_outlined,
                 iconColor: const Color(0xFF0284C7),
                 iconBg: const Color(0xFFE0F2FE),
                 title: l10n?.translate('privacy') ?? 'Kebijakan Privasi',
-                trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF94A3B8)),
+                trailing: Icon(Icons.arrow_forward_ios_rounded, size: 14, color: tone.textSecondary),
                 onTap: () {
                   Navigator.push(
                     context,
@@ -101,17 +167,19 @@ class SettingsScreen extends StatelessWidget {
                   );
                 },
               ),
-              const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF1F5F9)),
+              _divider(tone),
               _buildSettingTile(
+                tone: tone,
                 icon: Icons.help_outline_rounded,
                 iconColor: const Color(0xFF10B981),
                 iconBg: const Color(0xFFD1FAE5),
                 title: l10n?.translate('help') ?? 'Bantuan & Panduan',
-                trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF94A3B8)),
+                trailing: Icon(Icons.arrow_forward_ios_rounded, size: 14, color: tone.textSecondary),
                 onTap: () => _showHelpDialog(context, l10n),
               ),
-              const Divider(height: 1, indent: 56, endIndent: 16, color: Color(0xFFF1F5F9)),
+              _divider(tone),
               _buildSettingTile(
+                tone: tone,
                 icon: Icons.verified_user_outlined,
                 iconColor: const Color(0xFF64748B),
                 iconBg: const Color(0xFFF1F5F9),
@@ -119,7 +187,7 @@ class SettingsScreen extends StatelessWidget {
                 trailing: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
+                    color: tone.chip,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: FutureBuilder<PackageInfo>(
@@ -128,7 +196,7 @@ class SettingsScreen extends StatelessWidget {
                       final version = snapshot.data?.version;
                       return Text(
                         version == null ? 'v...' : 'v$version',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: tone.textSecondary),
                       );
                     },
                   ),
@@ -144,17 +212,24 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Widget _divider(_Tone tone) => Divider(
+        height: 1,
+        indent: 56,
+        endIndent: 16,
+        color: tone.divider,
+      );
+
   // Profil User Card
-  Widget _buildProfileCard(AuthService auth) {
+  Widget _buildProfileCard(AuthService auth, _Tone tone) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: tone.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: tone.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
+            color: tone.shadow,
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -189,10 +264,10 @@ class SettingsScreen extends StatelessWidget {
               children: [
                 Text(
                   auth.currentNama ?? 'Mahasiswa',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 17,
-                    color: Color(0xFF0F172A),
+                    color: tone.textPrimary,
                     letterSpacing: 0.2,
                   ),
                   maxLines: 1,
@@ -202,13 +277,13 @@ class SettingsScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
+                    color: tone.chip,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     'User ID: ${auth.currentNpm ?? '-'}',
-                    style: const TextStyle(
-                      color: Color(0xFF64748B),
+                    style: TextStyle(
+                      color: tone.textSecondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -222,13 +297,13 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionHeader(String title) {
+  Widget _buildSectionHeader(String title, _Tone tone) {
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(
         title.toUpperCase(),
-        style: const TextStyle(
-          color: Color(0xFF64748B),
+        style: TextStyle(
+          color: tone.textSecondary,
           fontWeight: FontWeight.w700,
           fontSize: 11.5,
           letterSpacing: 0.8,
@@ -237,15 +312,15 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSettingsGroup({required List<Widget> children}) {
+  Widget _buildSettingsGroup({required List<Widget> children, required _Tone tone}) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: tone.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: tone.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
+            color: tone.shadow,
             blurRadius: 8,
             offset: const Offset(0, 3),
           ),
@@ -258,6 +333,7 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Widget _buildSettingTile({
+    required _Tone tone,
     required IconData icon,
     required Color iconColor,
     required Color iconBg,
@@ -278,7 +354,7 @@ class SettingsScreen extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: iconBg,
+                  color: tone.iconBackground(iconColor, iconBg),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(icon, color: iconColor, size: 20),
@@ -290,17 +366,17 @@ class SettingsScreen extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF0F172A),
+                        color: tone.textPrimary,
                       ),
                     ),
                     if (subtitle != null) ...[
                       const SizedBox(height: 2),
                       Text(
                         subtitle,
-                        style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                        style: TextStyle(fontSize: 11.5, color: tone.textSecondary),
                       ),
                     ],
                   ],
@@ -314,7 +390,12 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildLanguageTile(BuildContext context, SettingsService settings, AppLocalizations? l10n) {
+  Widget _buildLanguageTile(
+    BuildContext context,
+    SettingsService settings,
+    AppLocalizations? l10n,
+    _Tone tone,
+  ) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
@@ -322,7 +403,7 @@ class SettingsScreen extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: const Color(0xFFE0E7FF),
+              color: tone.iconBackground(const Color(0xFF4F46E5), const Color(0xFFE0E7FF)),
               borderRadius: BorderRadius.circular(10),
             ),
             child: const Icon(Icons.language_rounded, color: Color(0xFF4F46E5), size: 20),
@@ -334,16 +415,16 @@ class SettingsScreen extends StatelessWidget {
               children: [
                 Text(
                   l10n?.translate('language') ?? 'Bahasa',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF0F172A),
+                    color: tone.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
+                Text(
                   'Pilihan bahasa antarmuka',
-                  style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                  style: TextStyle(fontSize: 11.5, color: tone.textSecondary),
                 ),
               ],
             ),
@@ -351,14 +432,15 @@ class SettingsScreen extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
             decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9),
+              color: tone.chip,
               borderRadius: BorderRadius.circular(10),
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
                 value: settings.language,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: Color(0xFF64748B)),
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                icon: Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: tone.textSecondary),
+                dropdownColor: tone.surface,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: tone.textPrimary),
                 onChanged: (String? newValue) {
                   if (newValue != null) {
                     settings.setLanguage(newValue);
@@ -408,7 +490,7 @@ class SettingsScreen extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Tutup', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0D47A1))),
+            child: const Text('Tutup', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -460,11 +542,10 @@ class SettingsScreen extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('OK', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0D47A1))),
+            child: const Text('OK', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
     );
   }
 }
-

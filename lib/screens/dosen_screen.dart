@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import '../widgets/net_image.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -303,7 +303,7 @@ class _DosenScreenState extends State<DosenScreen> with AutomaticKeepAliveClient
                 padding: const EdgeInsets.all(2),
                 child: ClipOval(
                   child: dosen.hasValidNetworkImage
-                      ? CachedNetworkImage(
+                      ? NetImage(
                           imageUrl: dosen.formattedImageUrl,
                           fit: BoxFit.cover,
                           placeholder: (_, __) => _buildAvatarFallback(),

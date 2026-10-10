@@ -123,7 +123,28 @@ class ChatService {
     }
   }
 
-  /// Centang biru HANYA untuk non-mahasiswa (Dosen, Staf, Admin, dll)
+  /// Centang biru HANYA untuk non-mahasiswa (Dosen, Staf, Admin, dll).
+  ///
+  /// Yang menentukan adalah BENTUK USER ID, bukan kolom `role`.
+  ///
+  /// Kolom `role` di `chat_profiles` terbukti tidak bisa dipercaya: pada
+  /// 2026-10-10 seluruh 95 barisnya berisi 'Mahasiswa' — termasuk "Ujang
+  /// Mulyanto" (npm 3000), "Ahdi Nurudin" (2068), dan "Admin Perpustakaan"
+  /// (admin_master). Penyebabnya ada di [syncUserProfile], yang dulu selalu
+  /// menulis role bawaan 'Mahasiswa' karena pemanggilnya tidak pernah
+  /// mengirimnya. Karena itu 'Mahasiswa' TIDAK lagi diperlakukan sebagai
+  /// penolakan — kalau tetap dianggap penolakan, centangnya tidak akan pernah
+  /// muncul untuk siapa pun.
+  ///
+  /// Aturan penggantinya cocok dengan SELURUH isi tabel saat itu:
+  ///   mahasiswa = 7 digit NPM (mis. 2501040)          -> tanpa centang
+  ///   dosen     = 4 digit (mis. 3000, 2065) atau
+  ///               10 digit NIDN (mis. 0405049502)      -> centang
+  ///   staf      = 5 digit
+  ///   admin     = ID teks ("admin", "admin_master")
+  ///
+  /// Role tetap dihormati sebagai penanda POSITIF, supaya aturannya tidak
+  /// meleset kalau kolomnya suatu saat benar-benar terisi.
   static bool isVerifiedUser(String? role, String npm) {
     final cleanRole = (role ?? '').trim().toLowerCase();
     if (cleanRole.contains('admin') ||
@@ -133,22 +154,18 @@ class ChatService {
         cleanRole.contains('pegawai')) {
       return true;
     }
-    if (cleanRole.contains('mahasiswa')) {
-      return false;
-    }
 
-    final rawId = npm.trim();
-    if (rawId.isEmpty) return false;
-    if (rawId.toLowerCase() == 'admin') return true;
+    final rawId = npm.trim().toLowerCase();
+    if (rawId.isEmpty || rawId == 'guest') return false;
+    if (rawId == 'admin') return true;
 
-    // Format ID civitas kampus STIE LM:
-    // Mahasiswa = 7 digit angka (NPM) -> TIDAK centang biru
+    // Selain 7 digit (Dosen 4 digit / >=10 digit NIDN, Staf 5 digit, ID teks)
+    // = centang biru.
     final digits = rawId.replaceAll(RegExp(r'\D'), '');
     if (digits.length == 7) {
       return false;
     }
 
-    // Selain 7 digit (Dosen 4 digit / >=10 digit NIDN, Staf 5 digit, ID teks) = Centang biru
     return true;
   }
 
@@ -157,18 +174,30 @@ class ChatService {
     return '${list[0]}_${list[1]}';
   }
 
+  /// Menyimpan (atau memperbarui) baris profil obrolan.
+  ///
+  /// [role] sengaja TIDAK punya nilai bawaan dan hanya ikut ditulis kalau
+  /// benar-benar diberikan. Sebelumnya bawaannya 'Mahasiswa' dan pemanggilnya
+  /// tidak pernah mengirim role, jadi tiap kali tab obrolan dibuka kolom `role`
+  /// SEMUA orang ditimpa jadi 'Mahasiswa' — termasuk dosen dan admin. Seluruh
+  /// 95 baris `chat_profiles` berisi 'Mahasiswa' karena itu (lihat
+  /// [isVerifiedUser]). Tabel yang tidak tahu harus menulis apa lebih baik
+  /// diam daripada menulis nilai yang salah.
   static Future<void> syncUserProfile({
     required String npm,
     required String name,
-    String role = 'Mahasiswa',
+    String? role,
   }) async {
     try {
       final payload = <String, dynamic>{
         'npm': npm.trim(),
         'name': name.trim(),
-        'role': role,
         'last_seen': DateTime.now().toUtc().toIso8601String(),
       };
+      final String? cleanRole = role?.trim();
+      if (cleanRole != null && cleanRole.isNotEmpty) {
+        payload['role'] = cleanRole;
+      }
       await _client.from('chat_profiles').upsert(payload);
     } catch (e) {
       debugPrint('Sync user profile error: $e');

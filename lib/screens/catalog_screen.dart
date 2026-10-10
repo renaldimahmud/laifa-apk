@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import '../widgets/net_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/book_service.dart';
@@ -148,7 +148,7 @@ class CatalogScreen extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: hasCover
-                      ? CachedNetworkImage(
+                      ? NetImage(
                           imageUrl: directCover,
                           fit: BoxFit.cover,
                           placeholder: (context, url) => Container(

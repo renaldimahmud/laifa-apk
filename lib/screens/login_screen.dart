@@ -486,7 +486,6 @@ class _LiveDigitalClockState extends State<LiveDigitalClock> {
               fontSize: 24,
               fontWeight: FontWeight.w900,
               letterSpacing: 2.2,
-              fontFamily: 'monospace',
             ),
           ),
           const SizedBox(height: 4),

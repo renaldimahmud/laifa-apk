@@ -1,5 +1,175 @@
 # Catatan Rilis
 
+## [Belum dirilis]
+
+### Tampilan
+- **Layar linimasa mengikuti mode terang/gelap aplikasi.**
+  - Dulu linimasa selalu gelap — warnanya dipatok di
+    `lib/theme/feed_palette.dart` — sehingga sakelar mode gelap tidak
+    berpengaruh di sana. Paletnya kini punya dua versi: kanvas putih keabu-abuan
+    dengan kartu putih di mode terang, kanvas abu tua kebiruan di mode gelap.
+    Kartu kiriman tetap bidang mengambang 12 px dari tepi di kedua mode; yang
+    berbalik hanya arah kontrasnya — di mode terang pemisahnya bayangan tipis,
+    bukan latar yang lebih gelap.
+  - Mode gelapnya dilembutkan. Kanvas `0xFF0B0F14` terasa terlalu pekat dan
+    menyatu dengan bezel; sekarang `0xFF1B2430`, kartu kiriman `0xFF171E27` jadi
+    `0xFF232E3C`, dan tiap lapisan ikut naik satu tingkat. Kontras tiap pasangan
+    teks/latar dihitung ulang dan dikunci `test/feed_palette_test.dart`.
+  - Sifat `const` pada literal warna di `feed_screen.dart` dilepas (± 140 baris)
+    sebab warna baru diketahui saat aplikasi jalan. Yang dikorbankan hanya
+    pembangunan ulang objek warna saat widget dibuat — tata letak dan gulirnya
+    tidak berubah.
+  - Tema per mode disusun dari mode yang diminta, bukan dari palet yang
+    kebetulan sedang berlaku. Sebelum diperbaiki, cache `ThemeData` per mode
+    bisa terlanjur menyimpan tema terang berisi warna gelap lalu terkunci
+    begitu selamanya. Dikunci `test/feed_palette_test.dart`.
+  - **Bottom bar (dock kaca) tidak diubah.** Kacanya memang putih dengan
+    tulisan gelap, jadi justru paling pas di mode terang, dan di mode gelap
+    tetap seperti semula — persis dock macOS.
+  - Tab BUMK tetap layar terang tersendiri: `bumk_marketplace_screen.dart`
+    memakai warnanya sendiri.
+- **Menu titik tiga di Beranda Linimasa punya pintasan "Pengaturan Tampilan".**
+  - Isinya sama dengan menu di laci: mode gelap/terang dan bahasa antarmuka.
+    Keduanya tersimpan di perangkat, dan pilihannya langsung berlaku ke seluruh
+    layar — termasuk linimasa, yang sebelumnya kebal terhadapnya.
+  - Layar pengaturannya ikut mode gelap; sebelumnya kartunya selalu putih
+    sehingga tampak terbelah saat mode gelap menyala.
+  - Ikon menu titik tiga tidak lagi dipatok hitam transparan agar terbaca di
+    kedua mode.
+- **Font aplikasi menjadi Inter — satu-satunya font teks, tanpa pengecualian.**
+  - Enam bobot statis (400–900) di-instance dari berkas variabel resmi Google
+    Fonts (`Inter[opsz,wght].ttf`) pada opsz=14, lalu di-subset ke Latin + tanda
+    baca + mata uang + panah. Ukurannya ± 60 KB per bobot — Inter memang lebih
+    besar daripada Poppins (21 KB), tetapi cakupan karakternya sama persis, jadi
+    tidak ada huruf yang mendadak jatuh ke font cadangan. Ukuran sudah
+    dirampingkan sejauh bisa tanpa memotong cakupan.
+  - Dua tempat yang dulu memaksa `fontFamily: 'monospace'` — koordinat GPS di
+    ruang obrolan dan jam besar di layar login — kini ikut Inter.
+  - Layar loading PWA di `web/index.html` memuat Inter lewat `@font-face` dari
+    berkas yang sama, jadi tidak ada lagi kedipan huruf bawaan sistem sebelum
+    Flutter menggambar frame pertamanya.
+  - Berkas Poppins dan Plus Jakarta Sans dibiarkan di `assets/fonts/` tetapi
+    tidak lagi didaftarkan di `pubspec.yaml`, jadi tidak ikut dibundel.
+- **Dock bottom bar: ikon diperbesar, label huruf dihapus.**
+  - Ikon tiap tab naik dari 30 ke 52 px, dan tulisan "Beranda / Chat / Shared /
+    Grup / BUMK" di bawahnya dihilangkan — kini ikon squircle-nya sendiri yang
+    bicara, ala dock macOS.
+  - Nama tab tidak hilang dari aplikasi: ia pindah ke tooltip (muncul saat
+    kursor menyorot, atau saat ditekan lama di layar sentuh) dan ke semantik
+    bawaan Tooltip, jadi pembaca layar tetap membacakannya.
+  - Tinggi pil hanya tumbuh 4 px (76 → 80), sebab 18 px bekas baris label
+    dipakai ulang oleh ikonnya. Hubungan "ikon besar tapi pil tidak ikut naik"
+    itu dikunci `test/dock_metrics_test.dart` lewat `kDockItemContentHeight`.
+  - Kacanya dibuat lebih tembus: lapisan putihnya dari 86%→66% jadi 55%→38%,
+    dan blur-nya dinaikkan (sigma 22 → 24; di web 12 → 16). Di dock macOS yang
+    menahan gambar di belakangnya adalah blur, bukan lapisan putihnya — putih
+    yang tebal justru membuat pilnya terbaca sebagai plastik, bukan kaca.
+    Konten yang lewat di belakang dock kini tembus samar dan terblur, seperti
+    dock asli di atas wallpaper.
+- **Laci menu utama bergaya panel macOS.**
+  - Panelnya kini kaca: sudut membulat di tepi kanan, `BackdropFilter`
+    mengaburkan halaman di belakangnya, garis tepi tipis, dan bayangan lembut.
+    Selimut di belakang laci ikut ditipiskan (hitam 54% → 30%) supaya pantulan
+    kacanya tidak hilang di balik kegelapan.
+  - Ikon menu 26 → 48 px, laci dilebarkan 304 → 320 px supaya label terpanjang
+    tetap utuh. Barisnya lebih lega, sorotan kursor kini kotak membulat yang
+    ditarik masuk dari tepi (bukan ripel persegi selebar panel seperti bawaan
+    Material), dan labelnya naik ke 15,5 px dengan tracking lebih rapat.
+  - Foto header dilarutkan ke warna panel di bawahnya. Sebelumnya batas foto
+    dan panel adalah garis datar yang memotong laci jadi dua bagian — bagian
+    paling kasar dari seluruh panel.
+  - Halaman yang sedang dibuka (`Beranda Linimasa` / `Buku Kita`) diberi well
+    tipis ala sidebar macOS: penanda posisi, bukan cuma warna hurufnya.
+    Latarnya lewat `Material`, bukan `Container` — ripel InkWell digambar di
+    kanvas Material terdekat, jadi latar berupa Container justru menutupinya.
+  - Pita abu setinggi 7 px antar kelompok diganti garis rambut 1 px, dan warna
+    judul kelompoknya digelapkan — abu yang lama hanya mencapai ~3,3:1 di atas
+    panel kaca.
+  - Panelnya ikut mode terang/gelap. Sebelum ini laci tetap putih menyala di
+    mode gelap dan terbaca sebagai lubang bercahaya di tengah linimasa gelap;
+    sekarang gradien, teks, panah, garis pemisah, dan warna barisnya beralih ke
+    slate tua dengan teks terang — kontras teks utama 13:1, judul kelompok
+    5,7:1, diukur di atas panel itu sendiri.
+- **Foto profil bisa diketuk di mana-mana.**
+  - Avatar di daftar obrolan, komentar, dan profil penjual BUMK membuka pop-up
+    foto profil yang sama dengan yang sudah dipakai di linimasa dan kepala
+    ruang obrolan. Isinya foto besar, nama, dan User ID.
+  - Tag `@Nama` di dalam teks juga sudah membuka pop-up yang sama sejak
+    sebelumnya — itu jalur yang berbeda, lewat `MentionText`.
+  - Avatar milik sendiri sengaja tidak ikut: di laci, ketukannya sudah berarti
+    "ganti foto profil".
+  - Mode terang/gelap pop-up-nya kini dibaca dari layar yang membukanya. Dulu
+    ruang obrolan selalu mendapat kartu putih, sehingga di mode gelap
+    pop-up-nya tampak sebagai lubang bercahaya.
+- **Tag `@Nama` selalu biru, tidak lagi bergantung pada lengkapnya indeks.**
+  - Sebelumnya tag hanya disorot kalau namanya ada di `MentionNameIndex`, yang
+    dibatasi 250 nama paling awal menurut abjad — orang bernama R sampai Z
+    praktis tidak pernah masuk, jadi tag yang sah sering tampil polos.
+    Sekarang warna tidak bergantung pada data itu; indeks hanya menentukan tag
+    mana yang bisa diketuk untuk membuka kartu profil.
+  - Indeksnya dinaikkan ke 1000 nama dan `ORDER BY`-nya dilepas (dulu urut
+    abjad + `limit(250)`, jadi yang termuat hanya nama berawalan A–C).
+- **Lencana centang biru untuk dosen dan staf di daftar obrolan.**
+  - Penanda yang sama dengan linimasa dan kepala ruang obrolan, diletakkan
+    tepat di sebelah nama.
+
+### Perbaikan
+- **Kolom `role` di `chat_profiles` tidak lagi ditimpa jadi 'Mahasiswa'.**
+  - `syncUserProfile` punya nilai bawaan `role = 'Mahasiswa'` dan kedua
+    pemanggilnya tidak pernah mengirim role, jadi **tiap kali tab obrolan
+    dibuka** kolom itu ditimpa untuk semua orang. Pada 2026-10-10 seluruh 95
+    baris `chat_profiles` berisi 'Mahasiswa' — termasuk "Ujang Mulyanto"
+    (npm 3000) dan "Admin Perpustakaan" — dan itulah sebabnya centang biru
+    tidak pernah muncul walau sudah dipasang di linimasa dan ruang obrolan.
+  - Sekarang role hanya ditulis kalau benar-benar diketahui, dan pemanggil di
+    linimasa mengirim peran aslinya. Terbukti saat diuji: baris npm 2065
+    berubah sendiri dari 'Mahasiswa' jadi 'Dosen' begitu aplikasi dibuka.
+  - Aturan centang biru kini bersandar pada bentuk User ID (mahasiswa 7 digit;
+    dosen 4 digit atau 10 digit NIDN; staf 5 digit; admin berawalan "admin"),
+    sebab itulah satu-satunya isi tabel yang bisa dipercaya. Role tetap
+    dihormati sebagai penanda positif. Dikunci `test/verified_user_test.dart`.
+- **PWA: menu Buku Kita bisa dipakai seperti di APK.**
+  - Daftar buku tidak lagi gagal termuat. `BookService` mengirim permintaan ke
+    Google Apps Script dengan `Content-Type: application/json`, dan header itu
+    memicu preflight CORS (`OPTIONS`) yang dijawab Apps Script tanpa
+    `Access-Control-Allow-Origin` — peramban memblokirnya. Di web kini dipakai
+    `text/plain;charset=utf-8` (tipe yang diizinkan CORS, jadi tanpa preflight);
+    isi body tetap JSON. APK tidak mengenal CORS, header-nya tidak berubah.
+  - Membuka buku tidak lagi gagal. Layar detail buku membuat `WebViewController`,
+    padahal `webview_flutter` tidak punya implementasi web. Di PWA pembaca PDF
+    sekarang memakai iframe (`WebIframe`) yang memuat URL pratinjau Google Drive
+    yang sama. Jalur Android/iOS tetap memakai WebView, tidak berubah.
+- **PWA: tool penerjemah dan DeepSeek di layar baca buku bisa dipakai.**
+  - Gelembung penerjemah dipindah ke AppBar di web. Flutter melukiskan widget di
+    atas iframe pembaca, tapi ketukan tetap milik iframe, jadi gelembungnya
+    terlihat namun tidak pernah bereaksi. AppBar tidak tertutup iframe sehingga
+    ketukan sampai normal. Di Android/iOS gelembung tetap seperti semula.
+  - Tombol DeepSeek membuka `chat.deepseek.com` di tab baru peramban. Peramban
+    tidak bisa menyematkannya selengkap WebView APK — cookie pihak ketiga
+    diblokir di dalam iframe dan Google menolak halaman loginnya dibingkai,
+    sehingga sesi DeepSeek tidak akan bertahan. Panel WebView di APK tidak
+    berubah.
+- **PWA: foto postingan tidak lagi menghitam atau hilang setelah menekan tombol
+  kembali.**
+  - Di web, `CachedNetworkImage` bawaannya memakai jalur
+    `ImageRenderMethodForWeb.HtmlImage`, yang menggantungkan gambar pada elemen
+    `<img>`. Mesin Flutter 3.47 masih mengosongkan `src` elemen itu begitu
+    handle `ui.Image` Dart terakhir dilepas (`ImageElementImageSource._doClose`,
+    flutter/flutter#191800), padahal `SkPicture` yang ditahan RepaintBoundary —
+    dan linimasa memang menahannya — masih menyimpan SkImage dari elemen
+    tersebut. Saat picture itu di-raster ulang setelah navigasi, teksturnya
+    diunggah dari elemen kosong: fotonya tercetak hitam atau tidak tercetak.
+  - Di PWA gambar kini diambil sebagai byte lalu didekode (`HttpGet`) sehingga
+    menghasilkan SkImage asli, dan `memCacheWidth` ikut berlaku — tekstur GPU
+    tidak lagi seukuran berkas asli. Pemilihan jalur ini dipusatkan di
+    `lib/widgets/net_image.dart` (`NetImage`), dipakai seluruh layar.
+  - Sampul buku dan foto dosen sengaja tetap pada jalur elemen `<img>`:
+    `drive.google.com/thumbnail` mengalihkan lintas asal tanpa header CORS,
+    sehingga permintaan byte ditolak peramban dan sampulnya akan jadi ikon
+    rusak.
+  - Pembaca gambar di Android/iOS tidak pernah melihat parameter ini, jadi
+    perilaku APK sama sekali tidak berubah.
+
 ## [1.0.12+12] — 2026-10-09
 
 ### Fitur

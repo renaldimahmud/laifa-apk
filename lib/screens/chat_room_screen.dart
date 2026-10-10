@@ -1168,7 +1168,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         style: TextStyle(
                           fontSize: 11,
                           color: Colors.grey.shade600,
-                          fontFamily: 'monospace',
                         ),
                       ),
                     ],

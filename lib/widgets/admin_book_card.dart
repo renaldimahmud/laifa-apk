@@ -1,4 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import 'net_image.dart';
 import 'package:flutter/material.dart';
 import '../models/admin_book.dart';
 
@@ -75,7 +75,7 @@ class AdminBookCard extends StatelessWidget {
         children: [
           Expanded(
             child: hasCover
-                ? CachedNetworkImage(
+                ? NetImage(
                     imageUrl: directCover,
                     width: double.infinity,
                     fit: BoxFit.cover,
