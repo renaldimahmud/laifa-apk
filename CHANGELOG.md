@@ -1,6 +1,6 @@
 # Catatan Rilis
 
-## [Belum dirilis]
+## [1.0.13+13] — 2026-10-10
 
 ### Tampilan
 - **Layar linimasa mengikuti mode terang/gelap aplikasi.**
