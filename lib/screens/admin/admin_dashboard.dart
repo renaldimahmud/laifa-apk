@@ -3,12 +3,12 @@ import 'package:provider/provider.dart';
 import '../../services/admin_service.dart';
 import '../../services/announcement_service.dart';
 
-import '../feed_screen.dart';
 import '../login_screen.dart';
 import 'admin_add_book.dart';
 import 'admin_announcements.dart';
 import 'admin_members.dart';
 import 'admin_borrowings.dart';
+import 'admin_moderation_home.dart';
 import 'admin_settings.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -494,7 +494,7 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
                                 onTap: () {
                                   Navigator.push(
                                     context,
-                                    MaterialPageRoute(builder: (_) => const FeedScreen(currentUserName: 'Admin Perpustakaan', currentUserRole: 'Admin', currentUserId: 'admin_master')),
+                                    MaterialPageRoute(builder: (_) => const AdminModerationHomeScreen()),
                                   );
                                 },
                                 borderRadius: BorderRadius.circular(12),
@@ -516,7 +516,7 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
                                       ),
                                       SizedBox(height: 6),
                                       Text('Moderasi Sosial', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                      Text('Hapus post / komentar', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                                      Text('Sunting, semat, tangguhkan', style: TextStyle(fontSize: 10, color: Colors.grey)),
                                     ],
                                   ),
                                 ),

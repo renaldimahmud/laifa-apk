@@ -14,6 +14,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import '../services/chat_service.dart';
 import '../services/chat_group_service.dart';
+import '../services/admin_moderation_service.dart';
 import '../models/chat_group.dart';
 import '../widgets/mention_composer.dart';
 import '../widgets/dock_metrics.dart';
@@ -365,11 +366,29 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
       setState(() => _isLoadingPosts = true);
     }
     try {
-      final res = await Supabase.instance.client
-          .from('feed_posts')
-          .select()
-          .order('created_at', ascending: false)
-          .limit(50);
+      List<dynamic> res;
+      try {
+        res = await Supabase.instance.client
+            .from('feed_posts')
+            .select()
+            // Kiriman yang disematkan admin selalu di puncak, baru sisanya urut
+            // waktu. Diurutkan di server, bukan di aplikasi, supaya sematan
+            // tetap teratas walau cache lokal belum sempat menyusul.
+            .order('pinned', ascending: false)
+            .order('created_at', ascending: false)
+            .limit(50);
+      } catch (e) {
+        // Kolom `pinned` baru ada setelah supabase/admin_moderation_suite.sql
+        // dijalankan. Karena pemasangannya manual, permintaan yang gagal diulang
+        // TANPA kolom itu — supaya linimasa tidak kosong total hanya karena
+        // berkas SQL-nya belum sempat dijalankan.
+        debugPrint('Kolom `pinned` belum ada, memakai urutan lama: $e');
+        res = await Supabase.instance.client
+            .from('feed_posts')
+            .select()
+            .order('created_at', ascending: false)
+            .limit(50);
+      }
       if (mounted) {
         setState(() {
           _cachedFeedDocs = List<Map<String, dynamic>>.from(res).map((post) {
@@ -789,12 +808,92 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
               if (newText.isEmpty) return;
               Navigator.pop(ctx);
               await Supabase.instance.client.from('feed_posts').update({'content': newText, 'is_edited': true}).eq('id', int.tryParse(postId) ?? postId);
+
+              // Perbarui salinan lokal supaya teks barunya langsung terlihat.
+              // Tanpa ini, kartu tetap menampilkan teks lama sampai linimasa
+              // ditarik segar — dan itu berlaku juga saat PEMILIK menyunting
+              // kirimannya sendiri, jadi ini sekaligus membetulkan kebasian
+              // yang sudah ada sebelumnya.
+              if (mounted) {
+                setState(() {
+                  final i = _cachedFeedDocs.indexWhere(
+                      (p) => (p['id'] ?? '').toString() == postId);
+                  if (i >= 0) {
+                    _cachedFeedDocs[i] = {
+                      ..._cachedFeedDocs[i],
+                      'content': newText,
+                      'is_edited': true,
+                    };
+                  }
+                });
+              }
+
+              // Ditulis SETELAH perubahan berhasil, supaya catatan tidak
+              // mendahului kenyataan kalau ternyata gagal.
+              AdminModerationService.logFireAndForget(
+                action: 'edit_post',
+                targetType: 'post',
+                targetId: postId,
+                targetLabel: newText.length > 120
+                    ? '${newText.substring(0, 120)}...'
+                    : newText,
+              );
             },
             child: const Text('Simpan'),
           ),
         ],
       )),
     );
+  }
+
+  /// Menyematkan atau melepas sematan sebuah kiriman. Khusus admin.
+  ///
+  /// Cache lokal diperbarui lebih dulu supaya kirimannya langsung melompat ke
+  /// puncak (atau kembali ke urutan waktu) tanpa menunggu muat ulang — tetapi
+  /// urutan yang sebenarnya tetap ditentukan server lewat `_fetchPosts`, jadi
+  /// sematan tetap benar setelah aplikasi dibuka ulang.
+  Future<void> _togglePinPost(String postId, bool pin) async {
+    final i = _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
+    final label = i >= 0 ? _cachedFeedDocs[i]['content']?.toString() : null;
+
+    if (i >= 0) {
+      setState(() {
+        _cachedFeedDocs[i] = {..._cachedFeedDocs[i], 'pinned': pin};
+        _cachedFeedDocs.sort((a, b) {
+          final ap = a['pinned'] == true ? 1 : 0;
+          final bp = b['pinned'] == true ? 1 : 0;
+          if (ap != bp) return bp - ap;
+          return (b['created_at'] ?? '')
+              .toString()
+              .compareTo((a['created_at'] ?? '').toString());
+        });
+      });
+    }
+
+    try {
+      await Supabase.instance.client
+          .from('feed_posts')
+          .update({'pinned': pin}).eq('id', int.tryParse(postId) ?? postId);
+
+      AdminModerationService.logFireAndForget(
+        action: pin ? 'pin_post' : 'unpin_post',
+        targetType: 'post',
+        targetId: postId,
+        targetLabel: (label != null && label.length > 120)
+            ? '${label.substring(0, 120)}...'
+            : label,
+      );
+    } catch (e) {
+      debugPrint('Gagal menyematkan kiriman: $e');
+      if (mounted) {
+        // Kembalikan tampilan ke keadaan sebenarnya, jangan biarkan cache
+        // lokal menunjukkan sematan yang tidak pernah tersimpan.
+        setState(() => _fetchPosts(isRefresh: true));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Gagal menyematkan kiriman.')),
+        );
+      }
+    }
   }
 
   void _confirmDeletePost(String postId) {
@@ -811,6 +910,12 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
               Navigator.pop(ctx);
               setState(() { _cachedFeedDocs.removeWhere((p) => (p['id'] ?? '').toString() == postId); });
               await Supabase.instance.client.from('feed_posts').delete().eq('id', int.tryParse(postId) ?? postId);
+
+              AdminModerationService.logFireAndForget(
+                action: 'delete_post',
+                targetType: 'post',
+                targetId: postId,
+              );
             },
             child: const Text('Hapus', style: TextStyle(color: Colors.white)),
           ),
@@ -1099,6 +1204,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
             onApplyReaction: _applyPostReaction,
             onDeletePost: _confirmDeletePost,
             onEditPost: _showEditPostDialog,
+            onTogglePin: _togglePinPost,
             onOpenComments: (pId, pAuthId, pAuthName) => _openCommentsModal(pId, pAuthId, pAuthName),
             onOpenFullscreenImage: _openFullscreenImage,
             onOpenYoutube: (pId, vId) => _openDedicatedVideoPage(data, pId, vId),
@@ -2221,6 +2327,9 @@ class FeedPostCard extends StatefulWidget {
   final Future<void> Function(String, String) onApplyReaction;
   final void Function(String) onDeletePost;
   final void Function(String, String)? onEditPost;
+
+  /// Menyematkan / melepas sematan kiriman. Hanya dipanggil untuk admin.
+  final void Function(String postId, bool pin)? onTogglePin;
   final void Function(String, String, String) onOpenComments;
   final void Function(String, [List<String>?, int]) onOpenFullscreenImage;
   final void Function(String, String) onOpenYoutube;
@@ -2239,6 +2348,7 @@ class FeedPostCard extends StatefulWidget {
     required this.onApplyReaction,
     required this.onDeletePost,
     this.onEditPost,
+    this.onTogglePin,
     required this.onOpenComments,
     required this.onOpenFullscreenImage,
     required this.onOpenYoutube,
@@ -2425,7 +2535,8 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     final reactionTopEmojis = reactionTally.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final timeAgo = widget.formatTimeAgo(widget.data['created_at']);
-    final bool canDelete = widget.currentUserId == authorId || widget.currentUserRole.toLowerCase().contains('admin');
+    final bool isAdminViewer = widget.currentUserRole.toLowerCase().contains('admin');
+    final bool canDelete = widget.currentUserId == authorId || isAdminViewer;
 
     // Kartu mengambang, bukan pita selebar layar: ditarik masuk dari tepi
     // (cardInset), bersudut bulat, dan berlatar selapis lebih terang daripada
@@ -2446,6 +2557,28 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Pita sematan. Ditaruh di dalam Column kartu (bukan di luar) supaya
+          // sudut atasnya ikut terpotong oleh clipBehavior kartu.
+          if (widget.data['pinned'] == true)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
+              color: FeedPalette.accentSoft,
+              child: Row(
+                children: [
+                  Icon(Icons.push_pin_rounded, size: 13, color: FeedPalette.accent),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Disematkan',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: FeedPalette.accent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
             child: Row(
@@ -2504,10 +2637,27 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                       if (val == 'delete') {
                         widget.onDeletePost(widget.postId);
                       }
+                      if (val == 'pin') {
+                        widget.onTogglePin?.call(
+                            widget.postId, !(widget.data['pinned'] == true));
+                      }
                     },
                     itemBuilder: (ctx) => [
-                      if (widget.currentUserId == authorId)
+                      // Penyuntingan dibuka untuk pemilik kiriman DAN admin —
+                      // admin perlu bisa membetulkan atau menurunkan isi tanpa
+                      // harus menghapusnya lebih dulu.
+                      if (widget.currentUserId == authorId || isAdminViewer)
                         const PopupMenuItem(value: 'edit', child: Text('Edit Kiriman')),
+                      if (isAdminViewer)
+                        PopupMenuItem(
+                          value: 'pin',
+                          child: Text(
+                            widget.data['pinned'] == true
+                                ? 'Lepas Sematan'
+                                : 'Sematkan ke Atas',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
                       PopupMenuItem(value: 'delete', child: Text('Hapus Kiriman', style: TextStyle(color: FeedPalette.danger))),
                     ],
                   ),
@@ -3591,6 +3741,18 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   .from('feed_comments')
                   .update({'comment': newText})
                   .eq('id', int.tryParse(commentId) ?? commentId);
+
+              // Komentar TIDAK punya kolom penanda "sudah disunting" seperti
+              // kiriman, jadi catatan moderasi inilah satu-satunya bukti bahwa
+              // isinya pernah berubah. Jangan dilewat.
+              AdminModerationService.logFireAndForget(
+                action: 'edit_comment',
+                targetType: 'comment',
+                targetId: commentId,
+                targetLabel: newText.length > 120
+                    ? '${newText.substring(0, 120)}...'
+                    : newText,
+              );
             },
             child: const Text('Simpan'),
           ),
@@ -3606,7 +3768,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
     required String commentText,
   }) {
     final bool isMyComment = widget.currentUserId == authorId;
-    final bool canDelete = isMyComment || widget.currentUserRole.toLowerCase().contains('admin');
+    final bool isAdminViewer = widget.currentUserRole.toLowerCase().contains('admin');
+    final bool canDelete = isMyComment || isAdminViewer;
 
     showModalBottomSheet(
       context: context,
@@ -3639,7 +3802,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                 ),
               ),
               const Divider(height: 1),
-              if (isMyComment)
+              // Pemilik komentar DAN admin — admin perlu bisa membetulkan isi
+              // tanpa harus menghapus komentarnya lebih dulu.
+              if (isMyComment || isAdminViewer)
                 ListTile(
                   leading: CircleAvatar(backgroundColor: FeedPalette.surfaceHigh, child: Icon(Icons.edit, color: FeedPalette.textPrimary, size: 18)),
                   title: const Text('Edit komentar', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
@@ -3676,6 +3841,16 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                     final pId = int.tryParse(widget.postId) ?? widget.postId;
 
                     await client.from('feed_comments').delete().eq('id', cId);
+
+                    AdminModerationService.logFireAndForget(
+                      action: 'delete_comment',
+                      targetType: 'comment',
+                      targetId: commentId,
+                      targetLabel: commentText.length > 120
+                          ? '${commentText.substring(0, 120)}...'
+                          : commentText,
+                      detail: {'post_id': widget.postId},
+                    );
 
                     final postRes = await client
                         .from('feed_posts')
