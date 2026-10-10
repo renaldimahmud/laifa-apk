@@ -40,14 +40,16 @@ class GroupInfoResult {
 class GroupInfoSheet extends StatefulWidget {
   const GroupInfoSheet({
     super.key,
-    required this.roomId,
+    required this.groupId,
     required this.myNpm,
     required this.initialName,
     this.initialPhotoUrl,
     this.initialMemberCount = 0,
   });
 
-  final String roomId;
+  /// UUID grup — kunci tabel `chat_groups` dan `chat_group_members`. BUKAN
+  /// kunci ruang obrolan 'group_<uuid>' yang dipakai untuk pesan.
+  final String groupId;
   final String myNpm;
   final String initialName;
   final String? initialPhotoUrl;
@@ -79,7 +81,7 @@ class _GroupInfoSheetState extends State<GroupInfoSheet> {
   }
 
   Future<List<ChatGroupMember>> _loadMembers() async {
-    final members = await ChatGroupService.getGroupMembers(widget.roomId);
+    final members = await ChatGroupService.getGroupMembers(widget.groupId);
     if (mounted) {
       final myRole = members
           .where((m) => m.npm.trim() == widget.myNpm.trim())
@@ -135,7 +137,7 @@ class _GroupInfoSheetState extends State<GroupInfoSheet> {
     if (clean.isEmpty || clean == _name) return;
 
     setState(() => _isBusy = true);
-    final ok = await ChatGroupService.updateGroupName(widget.roomId, clean);
+    final ok = await ChatGroupService.updateGroupName(widget.groupId, clean);
     if (!mounted) return;
     setState(() {
       _isBusy = false;
@@ -159,7 +161,7 @@ class _GroupInfoSheetState extends State<GroupInfoSheet> {
     if (picked == null) return;
 
     setState(() => _isBusy = true);
-    final url = await ChatGroupService.updateGroupPhoto(widget.roomId, File(picked.path));
+    final url = await ChatGroupService.updateGroupPhoto(widget.groupId, File(picked.path));
     if (!mounted) return;
     setState(() {
       _isBusy = false;
@@ -187,7 +189,7 @@ class _GroupInfoSheetState extends State<GroupInfoSheet> {
     if (picked == null || picked.isEmpty) return;
 
     setState(() => _isBusy = true);
-    final ok = await ChatGroupService.addGroupMembers(widget.roomId, picked.toList());
+    final ok = await ChatGroupService.addGroupMembers(widget.groupId, picked.toList());
     if (!mounted) return;
     setState(() => _isBusy = false);
 
@@ -218,7 +220,7 @@ class _GroupInfoSheetState extends State<GroupInfoSheet> {
     );
     if (confirm != true) return;
 
-    final ok = await ChatGroupService.removeGroupMember(widget.roomId, member.npm);
+    final ok = await ChatGroupService.removeGroupMember(widget.groupId, member.npm);
     if (!mounted) return;
     if (ok) {
       _refresh();
@@ -231,7 +233,7 @@ class _GroupInfoSheetState extends State<GroupInfoSheet> {
 
   Future<void> _toggleAdmin(ChatGroupMember member) async {
     final makeAdmin = !member.isAdmin;
-    final ok = await ChatGroupService.setGroupAdmin(widget.roomId, member.npm, makeAdmin);
+    final ok = await ChatGroupService.setGroupAdmin(widget.groupId, member.npm, makeAdmin);
     if (!mounted) return;
     if (ok) {
       _refresh();
@@ -263,7 +265,7 @@ class _GroupInfoSheetState extends State<GroupInfoSheet> {
     );
     if (confirm != true) return;
 
-    final ok = await ChatGroupService.leaveGroup(widget.roomId, widget.myNpm);
+    final ok = await ChatGroupService.leaveGroup(widget.groupId, widget.myNpm);
     if (!mounted) return;
     if (ok) {
       _pop(true);
@@ -279,14 +281,20 @@ class _GroupInfoSheetState extends State<GroupInfoSheet> {
     final theme = Theme.of(context);
     final isAdmin = _isAdmin == true;
 
-    return FractionallySizedBox(
-      heightFactor: 0.85,
+    // Tinggi mengikuti isi dengan batas 85% layar — alasan yang sama seperti
+    // pada lembar Buat Grup: tinggi yang dipatok menyisakan ruang kosong besar
+    // di bawah tombol terakhir dan membuatnya tampak belum selesai.
+    final maxHeight = MediaQuery.of(context).size.height * 0.85;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
       child: Container(
         decoration: BoxDecoration(
           color: theme.scaffoldBackgroundColor,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: 10),
             Container(
@@ -298,8 +306,9 @@ class _GroupInfoSheetState extends State<GroupInfoSheet> {
               ),
             ),
             if (_isBusy) const LinearProgressIndicator(minHeight: 3),
-            Expanded(
+            Flexible(
               child: ListView(
+                shrinkWrap: true,
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                 children: [
                   Center(

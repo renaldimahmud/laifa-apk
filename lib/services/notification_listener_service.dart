@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/chat_group.dart';
 import 'local_notification_service.dart';
 
 class NotificationListenerService {
@@ -168,7 +169,12 @@ class NotificationListenerService {
           .from('chat_group_members')
           .select('room_id')
           .eq('npm', myId);
-      final rooms = (mem as List).map((e) => e['room_id'].toString()).toList();
+      // `chat_group_members.room_id` berisi UUID grup; `chat_messages.room_id`
+      // berisi 'group_' + UUID. Diterjemahkan di sini — tanpa ini, kueri pesan
+      // grup tidak akan menemukan apa pun.
+      final rooms = (mem as List)
+          .map((e) => groupChatRoomId(e['room_id'].toString()))
+          .toList();
       if (rooms.isEmpty) return;
 
       final since = DateTime.now().toUtc().subtract(const Duration(minutes: 2));

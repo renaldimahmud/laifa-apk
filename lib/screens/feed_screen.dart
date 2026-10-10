@@ -1145,7 +1145,10 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
         'title': _mainGroups[4],
         'desc': 'Berita kampus, silaturahmi, info bisnis, dan lowongan kerja '
             '— terbuka untuk dibaca semua, ditulis oleh alumni',
-        'icon': Icons.school_outlined,
+        // Sengaja BUKAN ikon topi wisuda: kartu "Manajemen (S1)" tepat di
+        // atasnya memakai ikon itu, dan dua kartu berikon nyaris sama membuat
+        // keduanya sulit dibedakan sekilas.
+        'icon': Icons.diversity_3_rounded,
         'color': const Color(0xFF0EA5E9),
       },
     ];

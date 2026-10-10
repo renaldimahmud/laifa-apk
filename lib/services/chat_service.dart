@@ -1,6 +1,7 @@
 ﻿import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/chat_group.dart';
 
 class ChatMessage {
   final String id;
@@ -272,7 +273,12 @@ class ChatService {
           .from('chat_group_members')
           .select('room_id')
           .eq('npm', myNpm.trim());
-      final rooms = (mem as List).map((e) => e['room_id'].toString()).toList();
+      // `chat_group_members.room_id` berisi UUID grup, sedangkan
+      // `chat_messages.room_id` berisi 'group_' + UUID. Diterjemahkan di sini —
+      // lupa menerjemahkan berarti pesan grup tidak pernah ikut terbaca.
+      final rooms = (mem as List)
+          .map((e) => groupChatRoomId(e['room_id'].toString()))
+          .toList();
       if (rooms.isEmpty) return [];
 
       final res = await _client
@@ -310,23 +316,26 @@ class ChatService {
     }).length;
   }
 
-  /// Menandai seluruh pesan grup di [roomId] sudah dibaca oleh [myNpm].
+  /// Menandai seluruh pesan grup [groupId] sudah dibaca oleh [myNpm].
+  ///
+  /// [groupId] adalah UUID grup — bukan kunci ruang obrolan 'group_<uuid>'.
+  /// Status baca tersimpan di `chat_group_members.room_id`, yang berisi UUID.
   ///
   /// Memakai `last_read_at` per anggota, BUKAN kolom `is_read` pada pesan:
   /// `is_read` hanya satu boolean pada baris yang dibaca bersama, jadi tidak
   /// bisa mewakili "sudah dibaca 4 dari 7 anggota". Kolom itu sengaja
   /// dibiarkan apa adanya untuk pesan grup.
   static Future<void> markGroupRead({
-    required String roomId,
+    required String groupId,
     required String myNpm,
   }) async {
-    final cleanRoom = roomId.trim();
+    final cleanGroup = groupId.trim();
     final cleanNpm = myNpm.trim();
-    if (cleanRoom.isEmpty || cleanNpm.isEmpty) return;
+    if (cleanGroup.isEmpty || cleanNpm.isEmpty) return;
     try {
       await _client.from('chat_group_members').update({
         'last_read_at': DateTime.now().toUtc().toIso8601String(),
-      }).eq('room_id', cleanRoom).eq('npm', cleanNpm);
+      }).eq('room_id', cleanGroup).eq('npm', cleanNpm);
     } catch (e) {
       debugPrint('Mark group read error: $e');
     }
@@ -371,7 +380,9 @@ class ChatService {
           (mem as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
       if (memberships.isEmpty) return 0;
 
-      final rooms = memberships.map((e) => e['room_id'].toString()).toList();
+      final rooms = memberships
+          .map((e) => groupChatRoomId(e['room_id'].toString()))
+          .toList();
       final res = await _client
           .from('chat_messages')
           .select('room_id, sender_npm, receiver_npm, created_at')
@@ -382,9 +393,10 @@ class ChatService {
 
       var count = 0;
       for (final membership in memberships) {
-        final roomId = membership['room_id'].toString();
+        // Keanggotaan memakai UUID grup; pesan memakai 'group_' + UUID.
+        final chatRoomId = groupChatRoomId(membership['room_id'].toString());
         count += groupUnreadCount(
-          messages.where((m) => m['room_id'].toString() == roomId).toList(),
+          messages.where((m) => m['room_id'].toString() == chatRoomId).toList(),
           myNpm: myNpm,
           lastReadAt: DateTime.tryParse(membership['last_read_at']?.toString() ?? ''),
         );

@@ -14,6 +14,7 @@
 //    membandingkan waktunya berarti lencana merah yang salah angka.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:perpus_stielm/models/chat_group.dart';
 import 'package:perpus_stielm/services/chat_group_service.dart';
 import 'package:perpus_stielm/services/chat_service.dart';
 
@@ -55,6 +56,80 @@ void main() {
       expect(ChatGroupService.isGroupRoom('2501040_3000'), isFalse);
       expect(ChatGroupService.isGroupRoom('admin_2501040'), isFalse);
       expect(ChatGroupService.isGroupRoom(''), isFalse);
+    });
+  });
+
+  group('Dua kunci grup: UUID vs ruang obrolan', () {
+    // Inilah aturan yang paling mudah salah tanpa terlihat: keanggotaan, nama,
+    // foto, dan status baca memakai UUID grup, sedangkan pesan memakai
+    // 'group_' + UUID. Tertukar berarti kueri mengembalikan kosong tanpa galat.
+
+    const uuid = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
+
+    test('kunci ruang obrolan = group_ + UUID', () {
+      expect(groupChatRoomId(uuid), 'group_$uuid');
+      expect(groupChatRoomId(uuid), startsWith(kGroupRoomPrefix));
+    });
+
+    test('UUID bisa diambil kembali dari kunci ruang obrolan', () {
+      expect(groupIdFromChatRoomId('group_$uuid'), uuid);
+    });
+
+    test('bolak-balik menghasilkan nilai semula', () {
+      expect(groupIdFromChatRoomId(groupChatRoomId(uuid)), uuid);
+    });
+
+    test('kunci ruang 1:1 bukan ruang grup', () {
+      expect(groupIdFromChatRoomId('2501040_3000'), isNull);
+      expect(groupIdFromChatRoomId(''), isNull);
+      expect(groupIdFromChatRoomId('group_'), isNull);
+    });
+
+    test('ChatGroup menurunkan roomId dari id, bukan sebaliknya', () {
+      final g = ChatGroup(
+        id: uuid,
+        name: 'Alumni 2015',
+        createdBy: '3000',
+        createdAt: DateTime.utc(2026, 10, 11),
+      );
+      expect(g.id, uuid);
+      expect(g.roomId, 'group_$uuid');
+      expect(groupIdFromChatRoomId(g.roomId), g.id);
+    });
+
+    test('fromMap membaca id dari baris chat_groups', () {
+      final g = ChatGroup.fromMap({
+        'id': uuid,
+        'name': 'Alumni 2015',
+        'created_by': '3000',
+        'created_at': '2026-10-11T00:00:00Z',
+      });
+      expect(g.id, uuid);
+      expect(g.roomId, 'group_$uuid');
+      expect(g.name, 'Alumni 2015');
+    });
+
+    test('peran dan waktu baca dibaca dari baris keanggotaan', () {
+      final g = ChatGroup.fromMap(
+        {
+          'id': uuid,
+          'name': 'Alumni 2015',
+          'created_by': '3000',
+          'created_at': '2026-10-11T00:00:00Z',
+        },
+        membership: {'room_id': uuid, 'role': 'admin', 'last_read_at': '2026-10-11T05:00:00Z'},
+        memberCount: 7,
+      );
+      expect(g.isAdmin, isTrue);
+      expect(g.memberCount, 7);
+      expect(g.lastReadAt, DateTime.utc(2026, 10, 11, 5));
+    });
+
+    test('kunci ruang grup tidak bisa bertabrakan dengan ruang 1:1', () {
+      // Ruang 1:1 selalu '<npm>_<npm>', dan uuid tidak mengandung garis bawah.
+      expect(ChatGroupService.isGroupRoom('group_$uuid'), isTrue);
+      expect(ChatGroupService.isGroupRoom('2501040_3000'), isFalse);
+      expect(uuid.contains('_'), isFalse);
     });
   });
 

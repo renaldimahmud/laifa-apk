@@ -8,8 +8,18 @@ import 'chat_service.dart';
 
 /// Data lapisan grup obrolan.
 ///
-/// Semua nama & foto anggota digabung dari `chat_profiles` dan `members` di
-/// sini, bukan disimpan ulang di `chat_group_members`. Sengaja TIDAK dipasang
+/// DUA KUNCI YANG BERBEDA, dan bedanya penting:
+///
+///  - **groupId** — uuid grup. Kunci tabel `chat_groups.id`, dan nilai kolom
+///    `chat_group_members.room_id`. Semua metode di kelas ini memakai ini.
+///  - **roomId** — 'group_' + groupId. Nilai kolom `chat_messages.room_id`,
+///    yang harus bisa dibedakan dari ruang 1:1 berbentuk '<npm>_<npm>'.
+///
+/// Jadi: keanggotaan, nama, foto, dan status baca memakai [groupId]; pesan
+/// memakai [roomId]. Jangan menukar keduanya.
+///
+/// Nama & foto anggota digabung dari `chat_profiles` dan `members` di sini,
+/// bukan disimpan ulang di `chat_group_members`. Sengaja TIDAK dipasang
 /// foreign key ke `chat_profiles`: calon anggota yang belum pernah membuka tab
 /// obrolan belum punya baris di sana, dan orang seperti itu tetap harus bisa
 /// dimasukkan ke grup.
@@ -19,11 +29,11 @@ class ChatGroupService {
   /// Satu-satunya bucket yang dipakai aplikasi (lihat ChatService).
   static const String _bucket = 'campus-media';
 
-  /// Awalan room_id grup. Ruang 1:1 selalu berbentuk '<npm>_<npm>', jadi
-  /// awalan ini tidak bisa bertabrakan.
-  static const String groupRoomPrefix = 'group_';
+  /// Awalan kunci ruang grup. Bentuk lengkapnya ada di model — dipakai ulang
+  /// dari sana supaya tidak ada dua definisi yang bisa menyimpang.
+  static const String groupRoomPrefix = kGroupRoomPrefix;
 
-  /// Apakah [roomId] menunjuk ke sebuah ruang grup?
+  /// Apakah [roomId] menunjuk ke sebuah ruang grup di `chat_messages`?
   ///
   /// Fungsi murni — dipakai chat list dan lencana untuk memisahkan pesan grup
   /// dari pesan 1:1, dan dikunci unit test.
@@ -44,19 +54,21 @@ class ChatGroupService {
           .eq('npm', cleanNpm);
       if ((mine as List).isEmpty) return [];
 
-      final rooms = mine.map((e) => e['room_id'].toString()).toList();
+      // Di tabel ini `room_id` berisi uuid grup, jadi ia menunjuk ke
+      // `chat_groups.id` — bukan ke kunci ruang obrolannya.
+      final groupIds = mine.map((e) => e['room_id'].toString()).toList();
 
       final groupRows = await _client
           .from('chat_groups')
           .select()
-          .inFilter('room_id', rooms);
+          .inFilter('id', groupIds);
 
       // Jumlah anggota dihitung dari baris keanggotaan yang sama, jadi tidak
       // perlu kueri hitung terpisah per grup.
       final allMemberRows = await _client
           .from('chat_group_members')
           .select('room_id')
-          .inFilter('room_id', rooms);
+          .inFilter('room_id', groupIds);
 
       final counts = <String, int>{};
       for (final row in (allMemberRows as List)) {
@@ -71,11 +83,11 @@ class ChatGroupService {
 
       final groups = (groupRows as List).map((row) {
         final map = Map<String, dynamic>.from(row as Map);
-        final roomId = map['room_id'].toString();
+        final groupId = map['id'].toString();
         return ChatGroup.fromMap(
           map,
-          membership: memberships[roomId],
-          memberCount: counts[roomId] ?? 0,
+          membership: memberships[groupId],
+          memberCount: counts[groupId] ?? 0,
         );
       }).toList();
 
@@ -88,14 +100,16 @@ class ChatGroupService {
   }
 
   /// Anggota satu grup, admin lebih dulu lalu urut nama.
-  static Future<List<ChatGroupMember>> getGroupMembers(String roomId) async {
-    if (roomId.trim().isEmpty) return [];
+  ///
+  /// [groupId] adalah uuid grup, bukan kunci ruang obrolannya.
+  static Future<List<ChatGroupMember>> getGroupMembers(String groupId) async {
+    if (groupId.trim().isEmpty) return [];
 
     try {
       final rows = await _client
           .from('chat_group_members')
           .select('npm, role, joined_at')
-          .eq('room_id', roomId.trim());
+          .eq('room_id', groupId.trim());
       if ((rows as List).isEmpty) return [];
 
       final npms = rows.map((e) => e['npm'].toString()).toList();
@@ -143,11 +157,10 @@ class ChatGroupService {
 
   /// Membuat grup baru dan mengembalikannya. Pembuat otomatis jadi admin.
   ///
-  /// Urutan langkahnya penting: baris grup dibuat lebih dulu supaya `room_id`
-  /// dari DEFAULT database sudah ada, baru keanggotaan, baru foto (path-nya
-  /// memakai room_id). Trigger keanggotaan di database hanya menyala saat
-  /// pesan pertama dikirim, jadi urutan ini juga yang membuat kiriman pertama
-  /// tidak ditolak.
+  /// Urutan langkahnya penting: baris grup dibuat lebih dulu supaya `id` dari
+  /// DEFAULT database sudah ada, baru keanggotaan, baru foto (path-nya memakai
+  /// id itu). Trigger keanggotaan di database hanya menyala saat pesan pertama
+  /// dikirim, jadi urutan ini juga yang membuat kiriman pertama tidak ditolak.
   static Future<ChatGroup?> createGroup({
     required String name,
     required String creatorNpm,
@@ -158,15 +171,17 @@ class ChatGroupService {
     final creator = creatorNpm.trim();
     if (cleanName.isEmpty || creator.isEmpty) return null;
 
-    String? roomId;
+    String? groupId;
     try {
+      // `id` sengaja tidak disebut: kolomnya punya nilai bawaan uuid di
+      // database, dan nilai itulah yang kita baca kembali di sini.
       final created = await _client
           .from('chat_groups')
           .insert({'name': cleanName, 'created_by': creator})
           .select()
           .single();
 
-      roomId = created['room_id'].toString();
+      groupId = created['id'].toString();
 
       // Duplikat dibuang, dan pembuat tidak ikut ditulis dua kali.
       final others = memberNpms
@@ -176,18 +191,18 @@ class ChatGroupService {
           .toList();
 
       await _client.from('chat_group_members').insert([
-        {'room_id': roomId, 'npm': creator, 'role': 'admin'},
+        {'room_id': groupId, 'npm': creator, 'role': 'admin'},
         for (final npm in others)
-          {'room_id': roomId, 'npm': npm, 'role': 'member'},
+          {'room_id': groupId, 'npm': npm, 'role': 'member'},
       ]);
 
       String? photoUrl;
       if (photo != null) {
-        photoUrl = await updateGroupPhoto(roomId, photo);
+        photoUrl = await updateGroupPhoto(groupId, photo);
       }
 
       return ChatGroup(
-        roomId: roomId,
+        id: groupId,
         name: cleanName,
         photoUrl: photoUrl,
         createdBy: creator,
@@ -200,23 +215,23 @@ class ChatGroupService {
       debugPrint('ChatGroupService.createGroup error: $e');
       // Jangan tinggalkan grup setengah jadi tanpa anggota: grup seperti itu
       // tak terlihat oleh siapa pun dan hanya menumpuk di database.
-      if (roomId != null) {
+      if (groupId != null) {
         try {
-          await _client.from('chat_groups').delete().eq('room_id', roomId);
+          await _client.from('chat_groups').delete().eq('id', groupId);
         } catch (_) {}
       }
       return null;
     }
   }
 
-  static Future<bool> updateGroupName(String roomId, String name) async {
+  static Future<bool> updateGroupName(String groupId, String name) async {
     final cleanName = name.trim();
-    if (roomId.trim().isEmpty || cleanName.isEmpty) return false;
+    if (groupId.trim().isEmpty || cleanName.isEmpty) return false;
     try {
       await _client
           .from('chat_groups')
           .update({'name': cleanName})
-          .eq('room_id', roomId.trim());
+          .eq('id', groupId.trim());
       return true;
     } catch (e) {
       debugPrint('ChatGroupService.updateGroupName error: $e');
@@ -225,23 +240,23 @@ class ChatGroupService {
   }
 
   /// Mengunggah foto grup dan menyimpan URL-nya. Mengembalikan URL baru.
-  static Future<String?> updateGroupPhoto(String roomId, File photo) async {
-    final cleanRoom = roomId.trim();
-    if (cleanRoom.isEmpty) return null;
+  static Future<String?> updateGroupPhoto(String groupId, File photo) async {
+    final cleanId = groupId.trim();
+    if (cleanId.isEmpty) return null;
     try {
       final lower = photo.path.toLowerCase();
       final ext = lower.contains('.') ? lower.split('.').last : 'jpg';
       // Nama bertimestamp supaya unggahan berikutnya tidak menimpa yang lama
       // (dan tidak kena galat "already exists").
       final storagePath =
-          'chat_groups/$cleanRoom/${DateTime.now().millisecondsSinceEpoch}.$ext';
+          'chat_groups/$cleanId/${DateTime.now().millisecondsSinceEpoch}.$ext';
 
       await _client.storage.from(_bucket).upload(storagePath, photo);
       final url = _client.storage.from(_bucket).getPublicUrl(storagePath);
 
       await _client
           .from('chat_groups')
-          .update({'photo_url': url}).eq('room_id', cleanRoom);
+          .update({'photo_url': url}).eq('id', cleanId);
       return url;
     } catch (e) {
       debugPrint('ChatGroupService.updateGroupPhoto error: $e');
@@ -250,19 +265,19 @@ class ChatGroupService {
   }
 
   /// Menambah anggota. Aman dipanggil dengan orang yang sudah jadi anggota.
-  static Future<bool> addGroupMembers(String roomId, List<String> npms) async {
-    final cleanRoom = roomId.trim();
-    if (cleanRoom.isEmpty) return false;
+  static Future<bool> addGroupMembers(String groupId, List<String> npms) async {
+    final cleanId = groupId.trim();
+    if (cleanId.isEmpty) return false;
 
     final clean = npms.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet().toList();
     if (clean.isEmpty) return true;
 
     try {
-      // upsert, bukan insert: PK-nya (room_id, npm), jadi anggota yang sudah
-      // ada cukup dilewati alih-alih menggagalkan seluruh penambahan.
+      // upsert, bukan insert: ada indeks unik (room_id, npm), jadi anggota yang
+      // sudah ada cukup dilewati alih-alih menggagalkan seluruh penambahan.
       await _client.from('chat_group_members').upsert([
         for (final npm in clean)
-          {'room_id': cleanRoom, 'npm': npm, 'role': 'member'},
+          {'room_id': cleanId, 'npm': npm, 'role': 'member'},
       ], onConflict: 'room_id,npm');
       return true;
     } catch (e) {
@@ -271,15 +286,15 @@ class ChatGroupService {
     }
   }
 
-  static Future<bool> removeGroupMember(String roomId, String npm) async {
-    final cleanRoom = roomId.trim();
+  static Future<bool> removeGroupMember(String groupId, String npm) async {
+    final cleanId = groupId.trim();
     final cleanNpm = npm.trim();
-    if (cleanRoom.isEmpty || cleanNpm.isEmpty) return false;
+    if (cleanId.isEmpty || cleanNpm.isEmpty) return false;
     try {
       await _client
           .from('chat_group_members')
           .delete()
-          .eq('room_id', cleanRoom)
+          .eq('room_id', cleanId)
           .eq('npm', cleanNpm);
       return true;
     } catch (e) {
@@ -290,18 +305,18 @@ class ChatGroupService {
 
   /// Keluar dari grup. Sama dengan mengeluarkan diri sendiri — dibedakan
   /// namanya hanya supaya maksud pemanggilnya jelas.
-  static Future<bool> leaveGroup(String roomId, String npm) =>
-      removeGroupMember(roomId, npm);
+  static Future<bool> leaveGroup(String groupId, String npm) =>
+      removeGroupMember(groupId, npm);
 
-  static Future<bool> setGroupAdmin(String roomId, String npm, bool isAdmin) async {
-    final cleanRoom = roomId.trim();
+  static Future<bool> setGroupAdmin(String groupId, String npm, bool isAdmin) async {
+    final cleanId = groupId.trim();
     final cleanNpm = npm.trim();
-    if (cleanRoom.isEmpty || cleanNpm.isEmpty) return false;
+    if (cleanId.isEmpty || cleanNpm.isEmpty) return false;
     try {
       await _client
           .from('chat_group_members')
           .update({'role': isAdmin ? 'admin' : 'member'})
-          .eq('room_id', cleanRoom)
+          .eq('room_id', cleanId)
           .eq('npm', cleanNpm);
       return true;
     } catch (e) {

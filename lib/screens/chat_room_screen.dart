@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../models/chat_group.dart';
 import '../services/chat_service.dart';
 import '../services/chat_group_service.dart';
 import '../widgets/group_avatar.dart';
@@ -78,6 +79,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// Judul grup disimpan sebagai keadaan, bukan dibaca langsung dari widget,
   /// karena admin bisa mengganti namanya lewat lembar Info Grup tanpa menutup
   /// layar ini.
+  /// UUID grup — kunci tabel `chat_groups` dan `chat_group_members`.
+  ///
+  /// Berbeda dari `_roomId` yang berbentuk 'group_<uuid>' dan dipakai untuk
+  /// pesan. Info grup, keluar grup, dan penandaan sudah-dibaca memakai yang
+  /// ini; mengirim/membaca pesan memakai `_roomId`.
+  String _groupId = '';
+
   late String _groupName;
   String? _groupPhotoUrl;
   late int _groupMemberCount;
@@ -101,9 +109,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     if (_isGroup) {
       _roomId = widget.groupRoomId!;
+      // Kunci ruang obrolan 'group_<uuid>' vs UUID grup: lihat catatan di
+      // deklarasi _groupId. Keduanya dibutuhkan di layar ini.
+      _groupId = groupIdFromChatRoomId(_roomId) ?? '';
       // Status baca grup disimpan per anggota (last_read_at), bukan pada
       // kolom `is_read` pesan.
-      ChatService.markGroupRead(roomId: _roomId, myNpm: widget.myNpm);
+      ChatService.markGroupRead(groupId: _groupId, myNpm: widget.myNpm);
     } else {
       _roomId = ChatService.getRoomId(widget.myNpm, widget.targetNpm);
       ChatService.markMessagesAsRead(roomId: _roomId, myNpm: widget.myNpm);
@@ -122,6 +133,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         curve: Curves.easeOut,
       );
     }
+  }
+
+  /// Sebab kegagalan yang bisa dibaca manusia, dipotong agar tidak memenuhi
+  /// layar.
+  ///
+  /// `PostgrestException.toString()` berbentuk
+  /// "PostgrestException(message: <sebab>, code: <kode>, details: ..., ...)".
+  /// Yang berguna hanya bagian <sebab>; sisanya hanya derau bagi pengguna.
+  static String _shortReason(Object error) {
+    var text = error.toString();
+    final marker = text.indexOf('message: ');
+    if (marker >= 0) text = text.substring(marker + 'message: '.length);
+    final code = text.indexOf(', code:');
+    if (code >= 0) text = text.substring(0, code);
+    final close = text.indexOf(')');
+    if (close >= 0) text = text.substring(0, close);
+    text = text.trim();
+    if (text.isEmpty) return 'Coba lagi sebentar lagi.';
+    return text.length > 140 ? '${text.substring(0, 140)}...' : text;
   }
 
   Future<void> _handleSendText() async {
@@ -151,14 +181,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (!mounted) return;
       // Kembalikan teksnya supaya tidak perlu diketik ulang.
       if (_msgController.text.trim().isEmpty) _msgController.text = text;
+      // Sebabnya ditampilkan APA ADANYA, bukan ditebak. Menuduh "Anda mungkin
+      // sudah tidak menjadi anggota grup" padahal masalahnya kolom database
+      // yang belum dimigrasi menyesatkan siapa pun yang menelusurinya — dan
+      // itu sempat terjadi.
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            _isGroup
-                ? 'Pesan gagal terkirim. Anda mungkin sudah tidak menjadi anggota grup ini.'
-                : 'Pesan gagal terkirim. Periksa koneksi Anda.',
-          ),
+          content: Text('Pesan gagal terkirim.\n${_shortReason(e)}'),
           backgroundColor: Colors.red,
+          duration: const Duration(seconds: 8),
         ),
       );
     }
@@ -607,7 +638,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  '$_groupMemberCount anggota • ketuk untuk info grup',
+                  // Sengaja pendek. Sebelumnya diakhiri "• ketuk untuk info
+                  // grup" dan selalu terpotong "...": judul grup plus keterangan
+                  // sepanjang itu tidak muat di lebar bilah atas. Info grup
+                  // tetap terjangkau lewat menu ⋮.
+                  '$_groupMemberCount anggota',
                   style: const TextStyle(fontSize: 11, color: Colors.white70),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -629,7 +664,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => GroupInfoSheet(
-        roomId: _roomId,
+        groupId: _groupId,
         myNpm: widget.myNpm,
         initialName: _groupName,
         initialPhotoUrl: _groupPhotoUrl,
@@ -673,7 +708,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     if (confirm != true) return;
 
-    final ok = await ChatGroupService.leaveGroup(_roomId, widget.myNpm);
+    final ok = await ChatGroupService.leaveGroup(_groupId, widget.myNpm);
     if (!mounted) return;
 
     if (ok) {
@@ -932,11 +967,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     Expanded(
                       child: msgs.isEmpty
                           ? Center(
-                              child: Text(
-                                _isGroup
-                                    ? 'Belum ada pesan di "$_groupName". Mulai percakapan!'
-                                    : 'Mulai obrolan dengan ${widget.targetName}',
-                                style: const TextStyle(color: Colors.grey),
+                              // Padding + rata tengah: nama grup bisa panjang,
+                              // dan tanpa keduanya teksnya meluber melewati
+                              // tepi kiri-kanan layar.
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 32),
+                                child: Text(
+                                  _isGroup
+                                      ? 'Belum ada pesan di "$_groupName". Mulai percakapan!'
+                                      : 'Mulai obrolan dengan ${widget.targetName}',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Colors.grey),
+                                ),
                               ),
                             )
                           : _searchQuery.isNotEmpty && displayMsgs.isEmpty

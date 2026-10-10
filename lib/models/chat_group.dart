@@ -1,10 +1,41 @@
+/// Awalan kunci ruang grup pada `chat_messages.room_id`.
+///
+/// Ruang 1:1 selalu berbentuk '<npm>_<npm>' (dua User ID diurutkan), sedangkan
+/// ruang grup berbentuk 'group_<uuid>'. Awalan inilah yang membedakan keduanya
+/// — dan yang diperiksa trigger keanggotaan di database, lihat
+/// supabase/forum_alumni_and_group_chat.sql. uuid tidak mengandung garis bawah,
+/// jadi tidak mungkin bertabrakan dengan bentuk ruang 1:1.
+const String kGroupRoomPrefix = 'group_';
+
+/// Kunci ruang obrolan sebuah grup, yaitu 'group_' + uuid grup.
+///
+/// Dipakai HANYA untuk `chat_messages.room_id`. Tabel `chat_groups` dan
+/// `chat_group_members` memakai uuid aslinya (lihat [ChatGroup.id]).
+String groupChatRoomId(String groupId) => '$kGroupRoomPrefix$groupId';
+
+/// Kebalikan dari [groupChatRoomId] — mengambil uuid grup dari kunci ruang
+/// obrolan. Mengembalikan null bila [roomId] bukan ruang grup.
+String? groupIdFromChatRoomId(String roomId) {
+  final clean = roomId.trim();
+  if (!clean.startsWith(kGroupRoomPrefix)) return null;
+  final id = clean.substring(kGroupRoomPrefix.length);
+  return id.isEmpty ? null : id;
+}
+
 /// Satu grup obrolan (tabel `chat_groups`).
 ///
-/// [roomId] sengaja berbentuk teks `group_<hex>` dan dipakai ulang apa adanya
-/// sebagai `chat_messages.room_id`, sehingga pengambilan pesan tidak butuh
-/// kode jalur khusus untuk grup — lihat catatan di
-/// supabase/forum_alumni_and_group_chat.sql.
+/// Dua kunci, dan bedanya penting:
+///  - [id]   — uuid grup. Ini kunci di tabel `chat_groups` dan nilai kolom
+///             `chat_group_members.room_id`. Dipakai untuk keanggotaan, nama,
+///             foto, dan status baca.
+///  - [roomId] — 'group_' + [id]. Ini nilai `chat_messages.room_id`. Dipakai
+///             untuk mengambil dan mengirim pesan.
+///
+/// Keduanya dipisah supaya tidak ada tempat yang perlu menebak sedang memegang
+/// yang mana. Gunakan [groupIdFromChatRoomId] untuk berpindah dari yang kedua
+/// ke yang pertama.
 class ChatGroup {
+  final String id;
   final String roomId;
   final String name;
   final String? photoUrl;
@@ -24,15 +55,16 @@ class ChatGroup {
   final int memberCount;
 
   const ChatGroup({
-    required this.roomId,
+    required this.id,
     required this.name,
     required this.createdBy,
     required this.createdAt,
+    String? roomId,
     this.photoUrl,
     this.role = 'member',
     this.lastReadAt,
     this.memberCount = 0,
-  });
+  }) : roomId = roomId ?? '$kGroupRoomPrefix$id';
 
   bool get isAdmin => role.toLowerCase() == 'admin';
 
@@ -44,6 +76,7 @@ class ChatGroup {
     int? memberCount,
   }) {
     return ChatGroup(
+      id: id,
       roomId: roomId,
       name: name ?? this.name,
       photoUrl: photoUrl ?? this.photoUrl,
@@ -64,7 +97,7 @@ class ChatGroup {
     int memberCount = 0,
   }) {
     return ChatGroup(
-      roomId: row['room_id']?.toString() ?? '',
+      id: row['id']?.toString() ?? '',
       name: row['name']?.toString() ?? 'Grup',
       photoUrl: _clean(row['photo_url']),
       createdBy: row['created_by']?.toString() ?? '',

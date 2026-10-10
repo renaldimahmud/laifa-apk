@@ -124,14 +124,22 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
   Widget build(BuildContext context) {
     final canCreate = _nameCtrl.text.trim().isNotEmpty && !_isCreating;
 
-    return FractionallySizedBox(
-      heightFactor: 0.85,
+    // Tinggi mengikuti isi, dengan batas 85% layar — BUKAN dipatok 85%.
+    // Sebelumnya lembar ini selalu setinggi 85% layar, sehingga saat baru
+    // dibuka (belum ada anggota dipilih) tersisa sekitar 40% ruang kosong di
+    // tengah dan tampak belum selesai. Sekarang lembar itu memendek saat
+    // isinya sedikit, dan memanjang sendiri begitu daftar anggotanya tumbuh.
+    final maxHeight = MediaQuery.of(context).size.height * 0.85;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
       child: Container(
         decoration: BoxDecoration(
           color: FeedPalette.surface,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: 10),
             Container(
@@ -165,8 +173,12 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
                 ],
               ),
             ),
-            Expanded(
+            Flexible(
               child: ListView(
+                // shrinkWrap: daftar ini yang menentukan tinggi lembar saat
+                // isinya pendek. Flexible di atasnya membatasi tingginya —
+                // begitu daftarnya panjang, ia menggulir seperti biasa.
+                shrinkWrap: true,
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                 children: [
                   Row(
