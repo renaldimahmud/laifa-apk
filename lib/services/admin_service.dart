@@ -34,6 +34,25 @@ class AdminService extends ChangeNotifier {
     return text.isEmpty ? null : text;
   }
 
+  // ========== JUMLAH BUKU FISIK ==========
+  //
+  /// Jumlah judul pada tabel `physical_books` (Supabase).
+  ///
+  /// Dipakai kartu "Buku Fisik" di dashboard admin. Sengaja Supabase, bukan
+  /// katalog GAS: dashboard tidak boleh menunggu Google Apps Script hanya untuk
+  /// menampilkan satu angka. Memakai hitungan `exact` sehingga PostgREST hanya
+  /// mengirim jumlahnya — 2.580 baris tidak perlu ikut terunduh.
+  Future<int> countPhysicalBooks() async {
+    try {
+      return await Supabase.instance.client
+          .from('physical_books')
+          .count(CountOption.exact);
+    } catch (e) {
+      debugPrint('⚠️ Gagal menghitung physical_books: $e');
+      return 0;
+    }
+  }
+
   // ========== FETCH DASHBOARD DATA ==========
   Future<void> fetchDashboardData() async {
     _isLoading = true;

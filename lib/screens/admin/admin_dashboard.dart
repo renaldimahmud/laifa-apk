@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../models/admin_book.dart';
-import '../../services/admin_book_service.dart';
 import '../../services/admin_service.dart';
 import '../../services/announcement_service.dart';
 
-import '../../widgets/admin_book_card.dart';
 import '../feed_screen.dart';
 import '../login_screen.dart';
 import 'admin_add_book.dart';
@@ -80,6 +77,16 @@ class AdminDashboardHomeView extends StatefulWidget {
 }
 
 class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
+  /// Jumlah judul buku FISIK (tabel `physical_books`). Diambil dari Supabase.
+  int _physicalBookCount = 0;
+
+  /// Hanya bernilai true saat admin menekan tombol Segarkan.
+  ///
+  /// Dulu penjaga "sedang memuat" ini memakai `bookService.isLoading`, sehingga
+  /// seluruh dashboard tertahan di balik spinner selama katalog GAS dimuat.
+  /// Sekarang dashboard tampil seketika; spinner hanya muncul saat diminta.
+  bool _isRefreshing = false;
+
   @override
   void initState() {
     super.initState();
@@ -88,29 +95,26 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
     });
   }
 
-  Future<void> _loadDashboardData() async {
-    final bookService = Provider.of<AdminBookService>(context, listen: false);
-    // Panggil fetchAllBooks langsung dari GAS agar list buku tidak pernah kosong
-    bookService.fetchAllBooks();
+  Future<void> _loadDashboardData({bool showSpinner = false}) async {
+    if (showSpinner && mounted) setState(() => _isRefreshing = true);
+
     final announcementService = Provider.of<AnnouncementService>(context, listen: false);
     final adminService = Provider.of<AdminService>(context, listen: false);
+
+    // Jumlah buku FISIK dari Supabase — satu angka, tanpa payload.
+    //
+    // Dashboard sengaja TIDAK lagi memanggil katalog GAS (462 buku PDF).
+    // Panggilan itu butuh ~5 detik dan pernah sampai ~18 detik, dan SELURUH
+    // isi dashboard ditahan di belakang spinner selama menunggu — padahal yang
+    // dimuat hanya daftar PDF yang di halaman ini memang tidak dipakai.
+    adminService.countPhysicalBooks().then((jumlah) {
+      if (mounted) setState(() => _physicalBookCount = jumlah);
+    });
 
     try {
       final fullData = await adminService.loadDashboardFull();
       if (fullData != null) {
-        // 1. Ekstrak data buku langsung ke AdminBookService
-        List<dynamic>? booksList;
-        if (fullData['books'] is List) {
-          booksList = fullData['books'];
-        } else if (fullData['data'] is Map && fullData['data']['books'] is List) {
-          booksList = fullData['data']['books'];
-        }
-
-        if (booksList != null) {
-          bookService.setBooksFromDashboard(booksList);
-        }
-
-        // 2. Ekstrak pengumuman langsung tanpa HTTP request terpisah
+        // Ekstrak pengumuman langsung tanpa HTTP request terpisah
         List<dynamic>? annList;
         if (fullData['announcements'] is List) {
           annList = fullData['announcements'];
@@ -124,6 +128,8 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
       }
     } catch (e) {
       debugPrint("Error load dashboard: $e");
+    } finally {
+      if (mounted) setState(() => _isRefreshing = false);
     }
   }
 
@@ -156,29 +162,63 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
     );
   }
 
-  void _showEditDialog(BuildContext context, AdminBook book) async {
-    final res = await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => AdminAddBookScreen(book: book),
+  /// Kartu angka ringkas untuk dashboard.
+  ///
+  /// Dipakai untuk statistik yang datanya SUDAH diambil [AdminService] dari
+  /// Supabase tetapi sebelumnya tidak pernah ditampilkan di mana pun.
+  Widget _statCard({
+    required IconData icon,
+    required Color color,
+    required Color background,
+    required Color border,
+    required String value,
+    required String label,
+    required String sublabel,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: Colors.white, size: 24),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+                Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                Text(sublabel, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
-    if (res == true && mounted) {
-      _loadDashboardData();
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final bookService = Provider.of<AdminBookService>(context);
     final announcementService = Provider.of<AnnouncementService>(context);
-
-    // Hitung per kategori
-    final Map<String, int> categoryCount = {};
-    for (var b in bookService.books) {
-      final cat = (b.category.isEmpty) ? 'Umum' : b.category;
-      categoryCount[cat] = (categoryCount[cat] ?? 0) + 1;
-    }
+    final adminService = Provider.of<AdminService>(context);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -190,7 +230,7 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Segarkan',
-            onPressed: () => _loadDashboardData(),
+            onPressed: () => _loadDashboardData(showSpinner: true),
           ),
           IconButton(
             icon: const Icon(Icons.logout_rounded),
@@ -199,7 +239,9 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
           ),
         ],
       ),
-      body: bookService.isLoading
+      // Penjaganya kini `_isRefreshing`, bukan pemuatan katalog GAS. Dashboard
+      // tampil seketika; spinner hanya muncul saat admin menekan Segarkan.
+      body: _isRefreshing
           ? const Center(child: CircularProgressIndicator(color: Color(0xFF0D47A1)))
           : SingleChildScrollView(
               padding: const EdgeInsets.all(16),
@@ -278,11 +320,11 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '${bookService.books.length}',
+                                      '$_physicalBookCount',
                                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
                                     ),
-                                    const Text('Total Buku', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                                    const Text('Judul Koleksi', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                                    const Text('Buku Fisik', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                    const Text('Koleksi Perpustakaan', style: TextStyle(fontSize: 10, color: Colors.grey)),
                                   ],
                                 ),
                               ),
@@ -325,6 +367,66 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
                               ),
                             ],
                           ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // ========== STATISTIK PERPUSTAKAAN ==========
+                  // Semuanya dari Supabase lewat AdminService — cepat, dan
+                  // datanya memang sudah diambil untuk dashboard ini.
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _statCard(
+                          icon: Icons.people_alt_rounded,
+                          color: const Color(0xFF059669),
+                          background: const Color(0xFFECFDF5),
+                          border: const Color(0xFFA7F3D0),
+                          value: '${adminService.stats?.totalMembers ?? 0}',
+                          label: 'Anggota',
+                          sublabel: 'Terdaftar',
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _statCard(
+                          icon: Icons.assignment_turned_in_rounded,
+                          color: const Color(0xFF7C3AED),
+                          background: const Color(0xFFF5F3FF),
+                          border: const Color(0xFFDDD6FE),
+                          value: '${adminService.stats?.activeBorrowings ?? 0}',
+                          label: 'Dipinjam',
+                          sublabel: 'Sedang berjalan',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _statCard(
+                          icon: Icons.warning_amber_rounded,
+                          color: const Color(0xFFDC2626),
+                          background: const Color(0xFFFEF2F2),
+                          border: const Color(0xFFFECACA),
+                          value: '${adminService.stats?.overdueBorrowings ?? 0}',
+                          label: 'Terlambat',
+                          sublabel: 'Perlu ditagih',
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _statCard(
+                          icon: Icons.how_to_reg_rounded,
+                          color: const Color(0xFF0284C7),
+                          background: const Color(0xFFF0F9FF),
+                          border: const Color(0xFFBAE6FD),
+                          value: '${adminService.stats?.todayVisits ?? 0}',
+                          label: 'Kunjungan',
+                          sublabel: 'Hari ini',
                         ),
                       ),
                     ],
@@ -457,141 +559,6 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
                         ),
                       ],
                     ),
-                  ),
-
-                  // Koleksi per Kategori
-                  InkWell(
-                    onTap: () {
-                      showModalBottomSheet(
-                        context: context,
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-                        ),
-                        builder: (ctx) => Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Daftar Kategori Buku',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
-                              ),
-                              const SizedBox(height: 12),
-                              Flexible(
-                                child: ListView(
-                                  shrinkWrap: true,
-                                  children: categoryCount.entries.map((entry) => ListTile(
-                                    leading: const Icon(Icons.bookmark_outline, color: Color(0xFF0D47A1)),
-                                    title: Text(entry.key),
-                                    trailing: Text('${entry.value} Buku', style: const TextStyle(fontWeight: FontWeight.bold)),
-                                  )).toList(),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.03),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE0F2FE),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(Icons.category_rounded, color: Color(0xFF0284C7), size: 22),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Koleksi per Kategori',
-                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${categoryCount.length} Kategori terdaftar dalam sistem',
-                                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Buka',
-                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
-                                ),
-                                SizedBox(width: 2),
-                                Icon(Icons.arrow_forward_ios_rounded, size: 12, color: Color(0xFF0D47A1)),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Daftar Katalog Buku
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        '📚 Kelola Katalog Buku',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
-                      ),
-                      Text(
-                        '${bookService.books.length} Buku',
-                        style: const TextStyle(color: Colors.grey, fontSize: 12),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: 0.7,
-                    ),
-                    itemCount: bookService.books.length,
-                    itemBuilder: (context, index) {
-                      final book = bookService.books[index];
-                      return AdminBookCard(
-                        book: book,
-                        onEdit: () => _showEditDialog(context, book),
-                      );
-                    },
                   ),
                 ],
               ),
