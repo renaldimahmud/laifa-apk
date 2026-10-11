@@ -1,6 +1,7 @@
 ﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../utils/image_pick.dart';
 import '../widgets/dock_metrics.dart';
 import '../widgets/net_image.dart';
 import 'package:image_picker/image_picker.dart';
@@ -245,15 +246,21 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
     return 'Rp $formatted';
   }
 
-  Future<String?> _uploadProductImage(File file, String userId) async {
+  /// Mengunggah foto barang dari ISI BERKAS, bukan `File`.
+  ///
+  /// `File` berasal dari `dart:io` yang tidak berfungsi di web, sehingga
+  /// mengunggah foto barang dulu mati di PWA. Ekstensinya ditebak dari isi
+  /// berkasnya, sebab daftar foto di sini hanya menyimpan byte-nya tanpa nama.
+  Future<String?> _uploadProductImage(Uint8List bytes, String userId) async {
     try {
-      final fileExtension = file.path.contains('.') ? file.path.split('.').last : 'jpg';
-      final fileName = 'bumk_${DateTime.now().millisecondsSinceEpoch}_${userId}_${file.hashCode}.$fileExtension';
-      final storagePath = 'bumk/$fileName';
+      final fileExtension = imageExtensionFromBytes(bytes);
+      final storageName =
+          'bumk_${DateTime.now().millisecondsSinceEpoch}_${userId}_${bytes.length}.$fileExtension';
+      final storagePath = 'bumk/$storageName';
 
       await Supabase.instance.client.storage
           .from('campus-media')
-          .upload(storagePath, file);
+          .uploadBinary(storagePath, bytes);
 
       final publicUrl = Supabase.instance.client.storage
           .from('campus-media')
@@ -428,7 +435,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
     String cat = _categories[1];
     String condition = _conditions[0];
     String location = _campusLocations[0];
-    List<File> selectedImages = [];
+    List<Uint8List> selectedImages = [];
     bool isSubmitting = false;
 
     showModalBottomSheet(
@@ -457,11 +464,13 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   imageQuality: 75,
                 );
                 if (picked.isNotEmpty) {
-                  setSheetState(() {
-                    for (final p in picked.take(remaining)) {
-                      selectedImages.add(File(p.path));
-                    }
-                  });
+                  // Dibaca sebagai byte, bukan dibungkus `File`: `dart:io`
+                  // tidak berfungsi di web.
+                  final bytes = <Uint8List>[];
+                  for (final p in picked.take(remaining)) {
+                    bytes.add(await p.readAsBytes());
+                  }
+                  setSheetState(() => selectedImages.addAll(bytes));
                 }
               } else {
                 final picked = await _picker.pickImage(
@@ -471,9 +480,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   imageQuality: 75,
                 );
                 if (picked != null) {
-                  setSheetState(() {
-                    selectedImages.add(File(picked.path));
-                  });
+                  final bytes = await picked.readAsBytes();
+                  setSheetState(() => selectedImages.add(bytes));
                 }
               }
             } catch (e) {
@@ -657,7 +665,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(14),
-                              child: Image.file(
+                              child: Image.memory(
                                 imgFile,
                                 width: 90,
                                 height: 94,
@@ -1458,7 +1466,8 @@ class BumkProductDetailScreen extends StatefulWidget {
   final List<String> categories;
   final List<String> conditions;
   final List<String> campusLocations;
-  final Future<String?> Function(File file, String userId) uploadProductImage;
+  /// Menerima ISI BERKAS, bukan `File` — `dart:io` tidak berfungsi di web.
+  final Future<String?> Function(Uint8List bytes, String userId) uploadProductImage;
   final void Function(Map<String, dynamic> updatedProduct) onProductUpdated;
   final void Function(String deletedId) onProductDeleted;
 
@@ -1544,7 +1553,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
       existingUrls = [_currentItem['image_url'].toString().trim()];
     }
 
-    List<File> newImages = [];
+    List<Uint8List> newImages = [];
     bool isSubmitting = false;
 
     showModalBottomSheet(
@@ -1575,11 +1584,11 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   imageQuality: 75,
                 );
                 if (picked.isNotEmpty) {
-                  setSheetState(() {
-                    for (final p in picked.take(remaining)) {
-                      newImages.add(File(p.path));
-                    }
-                  });
+                  final bytes = <Uint8List>[];
+                  for (final p in picked.take(remaining)) {
+                    bytes.add(await p.readAsBytes());
+                  }
+                  setSheetState(() => newImages.addAll(bytes));
                 }
               } else {
                 final picked = await _picker.pickImage(
@@ -1589,9 +1598,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   imageQuality: 75,
                 );
                 if (picked != null) {
-                  setSheetState(() {
-                    newImages.add(File(picked.path));
-                  });
+                  final bytes = await picked.readAsBytes();
+                  setSheetState(() => newImages.add(bytes));
                 }
               }
             } catch (e) {
@@ -1770,7 +1778,7 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                               children: [
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(14),
-                                  child: Image.file(
+                                  child: Image.memory(
                                     newImages[j],
                                     width: 90,
                                     height: 94,

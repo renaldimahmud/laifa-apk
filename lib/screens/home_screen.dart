@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:ui' show ImageFilter;
 import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -1277,7 +1276,11 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-    final success = await authService.uploadProfilePhoto(File(picked.path));
+    // Byte, bukan `File` — `dart:io` tidak berfungsi di web.
+    final success = await authService.uploadProfilePhoto(
+      await picked.readAsBytes(),
+      fileName: picked.name,
+    );
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
 

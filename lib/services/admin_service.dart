@@ -83,17 +83,18 @@ class AdminService extends ChangeNotifier {
           .count(CountOption.exact);
       final overdueBorrowings = overdueRes.count;
 
-      int todayVisits = 0;
-      try {
-        final visitsRes = await client
-            .from('attendance_logs')
-            .select('id')
-            .gte('scanned_at', '${todayStr}T00:00:00')
-            .count(CountOption.exact);
-        todayVisits = visitsRes.count;
-      } catch (_) {
-        todayVisits = 0;
-      }
+      // Kunjungan TIDAK diambil dari Supabase.
+      //
+      // Kueri lama menanyakan tabel `attendance_logs` yang tidak ada — tabel
+      // yang benar bernama `attendances`, dan itupun tidak bisa dibaca kunci
+      // aplikasi (dibalas "Unauthorized"). Akibatnya setiap kali dashboard
+      // dibuka muncul 404 di konsol, dan angkanya selalu 0.
+      //
+      // Pemindaian absen sendiri menuju Google Apps Script
+      // (ApiConstants.gasAttendanceUrl), jadi datanya memang hidup di sana.
+      // Kalau suatu saat ingin ditampilkan di sini, ambil dari sumber itu —
+      // bukan dari tabel yang tidak ada.
+      const int todayVisits = 0;
 
       _stats = AdminStats(
         totalMembers: totalMembers,

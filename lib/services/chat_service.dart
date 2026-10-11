@@ -1,4 +1,3 @@
-﻿import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/chat_group.dart';
@@ -536,8 +535,13 @@ class ChatService {
     }).eq('id', messageId);
   }
 
+  /// Mengirim lampiran obrolan dari ISI BERKAS, bukan `File`.
+  ///
+  /// Menerima byte supaya jalur ini bekerja juga di web: `File` berasal dari
+  /// `dart:io` yang tidak berfungsi di peramban, sehingga lampiran obrolan
+  /// dulu mati di PWA.
   static Future<void> sendDriveFileMessage({
-    required File file,
+    required Uint8List bytes,
     required String fileName,
     required String roomId,
     required String senderNpm,
@@ -550,7 +554,7 @@ class ChatService {
       final safeName = '${DateTime.now().millisecondsSinceEpoch}_$fileName';
       final storagePath = 'chat/$roomId/$safeName';
 
-      await _client.storage.from('campus-media').upload(storagePath, file);
+      await _client.storage.from('campus-media').uploadBinary(storagePath, bytes);
       final fileUrl = _client.storage.from('campus-media').getPublicUrl(storagePath);
 
       await _client.from('chat_messages').insert({

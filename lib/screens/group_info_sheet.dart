@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -161,7 +160,12 @@ class _GroupInfoSheetState extends State<GroupInfoSheet> {
     if (picked == null) return;
 
     setState(() => _isBusy = true);
-    final url = await ChatGroupService.updateGroupPhoto(widget.groupId, File(picked.path));
+    // Byte, bukan `File` — `dart:io` tidak berfungsi di web.
+    final url = await ChatGroupService.updateGroupPhoto(
+      widget.groupId,
+      await picked.readAsBytes(),
+      fileName: picked.name,
+    );
     if (!mounted) return;
     setState(() {
       _isBusy = false;

@@ -1,9 +1,10 @@
 import 'chat_service.dart';
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/hash_helper.dart';
+import '../utils/image_pick.dart';
 
 class AuthService extends ChangeNotifier {
   String? _currentNpm;
@@ -338,21 +339,29 @@ class AuthService extends ChangeNotifier {
   }
 
   // ========== UPLOAD PROFILE PHOTO (PERMANEN KE DATABASE & STORAGE) ==========
-  Future<bool> uploadProfilePhoto(File imageFile) async {
+  /// Mengunggah foto profil dari ISI BERKAS, bukan `File`.
+  ///
+  /// Sengaja menerima byte: `File` berasal dari `dart:io` yang TIDAK berfungsi
+  /// di web. Dulu jalur ini memakai `File`, sehingga build web tetap berhasil
+  /// tetapi ganti foto profil di PWA meledak saat dipakai. Byte bekerja sama
+  /// di Android maupun web, jadi cukup satu jalur untuk keduanya.
+  ///
+  /// [fileName] hanya dipakai untuk mengambil ekstensinya.
+  Future<bool> uploadProfilePhoto(Uint8List bytes, {String fileName = 'foto.jpg'}) async {
     if (_currentNpm == null) return false;
     _isLoading = true;
     notifyListeners();
 
     try {
       final cleanNpm = _currentNpm!.trim();
-      final fileExt = imageFile.path.split('.').last.toLowerCase();
+      final fileExt = imageExtension(fileName);
       final storagePath = 'avatars/${cleanNpm}_${DateTime.now().millisecondsSinceEpoch}.$fileExt';
       final client = Supabase.instance.client;
 
       // 1. Upload ke storage campus-media
-      await client.storage.from('campus-media').upload(
+      await client.storage.from('campus-media').uploadBinary(
             storagePath,
-            imageFile,
+            bytes,
             fileOptions: const FileOptions(cacheControl: '3600', upsert: true),
           );
 

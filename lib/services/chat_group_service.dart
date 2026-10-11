@@ -1,9 +1,9 @@
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/chat_group.dart';
+import '../utils/image_pick.dart';
 import 'chat_service.dart';
 
 /// Data lapisan grup obrolan.
@@ -165,7 +165,8 @@ class ChatGroupService {
     required String name,
     required String creatorNpm,
     List<String> memberNpms = const [],
-    File? photo,
+    Uint8List? photo,
+    String photoName = 'grup.jpg',
   }) async {
     final cleanName = name.trim();
     final creator = creatorNpm.trim();
@@ -198,7 +199,7 @@ class ChatGroupService {
 
       String? photoUrl;
       if (photo != null) {
-        photoUrl = await updateGroupPhoto(groupId, photo);
+        photoUrl = await updateGroupPhoto(groupId, photo, fileName: photoName);
       }
 
       return ChatGroup(
@@ -240,18 +241,24 @@ class ChatGroupService {
   }
 
   /// Mengunggah foto grup dan menyimpan URL-nya. Mengembalikan URL baru.
-  static Future<String?> updateGroupPhoto(String groupId, File photo) async {
+  ///
+  /// Menerima byte, bukan `File` — `File` berasal dari `dart:io` yang tidak
+  /// berfungsi di web, sehingga foto grup dulu tidak bisa dipasang dari PWA.
+  static Future<String?> updateGroupPhoto(
+    String groupId,
+    Uint8List bytes, {
+    String fileName = 'grup.jpg',
+  }) async {
     final cleanId = groupId.trim();
     if (cleanId.isEmpty) return null;
     try {
-      final lower = photo.path.toLowerCase();
-      final ext = lower.contains('.') ? lower.split('.').last : 'jpg';
+      final ext = imageExtension(fileName);
       // Nama bertimestamp supaya unggahan berikutnya tidak menimpa yang lama
       // (dan tidak kena galat "already exists").
       final storagePath =
           'chat_groups/$cleanId/${DateTime.now().millisecondsSinceEpoch}.$ext';
 
-      await _client.storage.from(_bucket).upload(storagePath, photo);
+      await _client.storage.from(_bucket).uploadBinary(storagePath, bytes);
       final url = _client.storage.from(_bucket).getPublicUrl(storagePath);
 
       await _client

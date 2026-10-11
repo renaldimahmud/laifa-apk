@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/admin_service.dart';
 import '../../services/announcement_service.dart';
+import '../../services/admin_moderation_service.dart';
 
 import '../login_screen.dart';
 import 'admin_add_book.dart';
@@ -80,6 +81,9 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
   /// Jumlah judul buku FISIK (tabel `physical_books`). Diambil dari Supabase.
   int _physicalBookCount = 0;
 
+  /// Banyaknya tindakan moderasi yang tercatat.
+  int _moderationCount = 0;
+
   /// Hanya bernilai true saat admin menekan tombol Segarkan.
   ///
   /// Dulu penjaga "sedang memuat" ini memakai `bookService.isLoading`, sehingga
@@ -109,6 +113,9 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
     // dimuat hanya daftar PDF yang di halaman ini memang tidak dipakai.
     adminService.countPhysicalBooks().then((jumlah) {
       if (mounted) setState(() => _physicalBookCount = jumlah);
+    });
+    AdminModerationService.countLog().then((jumlah) {
+      if (mounted) setState(() => _moderationCount = jumlah);
     });
 
     try {
@@ -420,13 +427,19 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: _statCard(
-                          icon: Icons.how_to_reg_rounded,
+                          // Dulu kartu ini "Kunjungan Hari Ini", tetapi sumber
+                          // datanya (tabel `attendance_logs`) tidak ada di
+                          // Supabase, sehingga angkanya selalu 0 dan setiap
+                          // dashboard dibuka memunculkan 404. Diganti angka yang
+                          // benar-benar ada sumbernya: banyaknya tindakan
+                          // moderasi yang tercatat.
+                          icon: Icons.shield_outlined,
                           color: const Color(0xFF0284C7),
                           background: const Color(0xFFF0F9FF),
                           border: const Color(0xFFBAE6FD),
-                          value: '${adminService.stats?.todayVisits ?? 0}',
-                          label: 'Kunjungan',
-                          sublabel: 'Hari ini',
+                          value: '$_moderationCount',
+                          label: 'Moderasi',
+                          sublabel: 'Tindakan tercatat',
                         ),
                       ),
                     ],

@@ -210,7 +210,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     setState(() => _isUploading = true);
     try {
       await ChatService.sendDriveFileMessage(
-        file: File(picked.path),
+        // Dibaca sebagai byte, bukan dibungkus `File`: `dart:io` tidak
+        // berfungsi di web, sehingga lampiran gambar dulu mati di PWA.
+        bytes: await picked.readAsBytes(),
         fileName: picked.name,
         roomId: _roomId,
         senderNpm: widget.myNpm,

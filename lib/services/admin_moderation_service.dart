@@ -90,6 +90,19 @@ class AdminModerationService {
     }
   }
 
+  /// Banyaknya tindakan moderasi yang tercatat. Dipakai kartu di dashboard.
+  ///
+  /// Memakai hitungan `exact` sehingga PostgREST hanya mengirim jumlahnya —
+  /// isi catatannya tidak ikut terunduh.
+  static Future<int> countLog() async {
+    try {
+      return await _client.from('moderation_log').count(CountOption.exact);
+    } catch (e) {
+      debugPrint('Gagal menghitung catatan moderasi: $e');
+      return 0;
+    }
+  }
+
   /// Label yang bisa dibaca manusia untuk sebuah `action`.
   static String actionLabel(String action) {
     switch (action) {

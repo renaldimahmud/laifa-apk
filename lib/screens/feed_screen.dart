@@ -583,11 +583,16 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     return role == 'Admin' || role == 'Dosen' || role == 'Staf';
   }
 
-  Future<String?> _uploadImageToDrive(File imageFile) async {
+  /// Mengunggah gambar kiriman dari ISI BERKAS, bukan `File`.
+  ///
+  /// `File` berasal dari `dart:io` yang tidak berfungsi di web. Dulu jalur ini
+  /// memakainya, sehingga di PWA mengunggah gambar kiriman meledak saat
+  /// dipakai. Byte bekerja sama di Android maupun web.
+  Future<String?> _uploadImageToDrive(Uint8List bytes) async {
     try {
       final fileName = 'feed_${DateTime.now().millisecondsSinceEpoch}_${widget.currentUserId}.jpg';
       final storagePath = 'feed/$fileName';
-      await Supabase.instance.client.storage.from('campus-media').upload(storagePath, imageFile);
+      await Supabase.instance.client.storage.from('campus-media').uploadBinary(storagePath, bytes);
       return Supabase.instance.client.storage.from('campus-media').getPublicUrl(storagePath);
     } catch (e) {
       debugPrint('Error upload ke Supabase: $e');
@@ -640,7 +645,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   /// sheet sudah ditutup (terdispose) saat proses ini berjalan.
   Future<void> _publishPost(
     String text,
-    List<File> images,
+    List<Uint8List> images,
     String category,
     String effectiveRole,
   ) async {
@@ -897,6 +902,17 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   }
 
   void _confirmDeletePost(String postId) {
+    // Isi dan penulis kiriman diambil SEBELUM barisnya dihapus.
+    //
+    // Sesudah terhapus, tidak ada lagi tempat mencarinya — dan tanpa ini
+    // catatan moderasi hanya menyimpan NOMOR kiriman, sehingga tidak ada yang
+    // bisa ditelusuri kalau penghapusan itu dipertanyakan kemudian. Baris lama
+    // di catatan memang begitu: hanya "delete_post id=113" tanpa jejak apa pun
+    // tentang apa yang hilang.
+    final idx = _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
+    final isiKiriman = idx >= 0 ? (_cachedFeedDocs[idx]['content'] ?? '').toString().trim() : '';
+    final penulisKiriman = idx >= 0 ? (_cachedFeedDocs[idx]['author_name'] ?? '').toString() : '';
+
     showDialog(
       context: context,
       builder: (ctx) => feedScoped(ctx, AlertDialog(
@@ -915,6 +931,10 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                 action: 'delete_post',
                 targetType: 'post',
                 targetId: postId,
+                targetLabel: isiKiriman.isEmpty
+                    ? 'oleh $penulisKiriman (kiriman tanpa teks)'
+                    : 'oleh $penulisKiriman: ${isiKiriman.length > 140 ? '${isiKiriman.substring(0, 140)}...' : isiKiriman}',
+                detail: {'penulis': penulisKiriman},
               );
             },
             child: const Text('Hapus', style: TextStyle(color: Colors.white)),
@@ -2833,7 +2853,7 @@ class _CreatePostSheet extends StatefulWidget {
   final String groupLabel;
   final List<String> categories;
   final String initialCategory;
-  final void Function(String text, List<File> images, String category) onPublish;
+  final void Function(String text, List<Uint8List> images, String category) onPublish;
 
   @override
   State<_CreatePostSheet> createState() => _CreatePostSheetState();
@@ -2846,7 +2866,7 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
   final FocusNode _focus = FocusNode();
   final ImagePicker _picker = ImagePicker();
   final MentionAutocomplete _mentions = MentionAutocomplete();
-  final List<File> _images = [];
+  final List<Uint8List> _images = [];
 
   late String _category;
   bool _showSuggestions = false;
@@ -2893,24 +2913,30 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
       if (remaining <= 0) return;
       final pickedList = await _picker.pickMultiImage(imageQuality: 70, maxWidth: 1080);
       if (pickedList.isNotEmpty) {
-        setState(() {
-          for (final p in pickedList.take(remaining)) {
-            _images.add(File(p.path));
-          }
-        });
+        // Dibaca sebagai BYTE, bukan dibungkus `File`: `File` dari `dart:io`
+        // tidak berfungsi di web. Ini juga yang membuat pratinjaunya bisa
+        // memakai Image.memory di kedua platform.
+        final bytes = <Uint8List>[];
+        for (final p in pickedList.take(remaining)) {
+          bytes.add(await p.readAsBytes());
+        }
+        if (!mounted) return;
+        setState(() => _images.addAll(bytes));
       }
     } else {
       if (_images.length >= _maxImages) return;
       final picked = await _picker.pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1080);
       if (picked != null) {
-        setState(() => _images.add(File(picked.path)));
+        final bytes = await picked.readAsBytes();
+        if (!mounted) return;
+        setState(() => _images.add(bytes));
       }
     }
   }
 
   void _submit() {
     final text = _ctrl.text.trim();
-    final images = List<File>.from(_images);
+    final images = List<Uint8List>.from(_images);
     if (text.isEmpty && images.isEmpty) return;
     Navigator.pop(context);
     widget.onPublish(text, images, _category);
@@ -3002,7 +3028,7 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
-                        child: Image.file(_images[idx], width: 80, height: 80, fit: BoxFit.cover),
+                        child: Image.memory(_images[idx], width: 80, height: 80, fit: BoxFit.cover),
                       ),
                       Positioned(
                         top: 2, right: 2,

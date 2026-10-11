@@ -1,4 +1,3 @@
-﻿import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -84,7 +83,11 @@ class ProfileScreen extends StatelessWidget {
       ),
     );
 
-    final success = await authService.uploadProfilePhoto(File(picked.path));
+    // Byte, bukan `File` — `dart:io` tidak berfungsi di web.
+    final success = await authService.uploadProfilePhoto(
+      await picked.readAsBytes(),
+      fileName: picked.name,
+    );
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
 

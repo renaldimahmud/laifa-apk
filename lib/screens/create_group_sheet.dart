@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -42,7 +42,13 @@ class _CreateGroupSheet extends StatefulWidget {
 
 class _CreateGroupSheetState extends State<_CreateGroupSheet> {
   final TextEditingController _nameCtrl = TextEditingController();
-  File? _photo;
+
+  /// Isi foto grup, bukan `File`. `File` berasal dari `dart:io` yang tidak
+  /// berfungsi di web, sehingga memasang foto grup dulu mati di PWA — dan
+  /// pratinjaunya pun tidak bisa tampil.
+  Uint8List? _photo;
+  String _photoName = 'grup.jpg';
+
   final Set<String> _selected = <String>{};
   bool _isCreating = false;
 
@@ -71,7 +77,12 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
       imageQuality: 80,
     );
     if (picked == null) return;
-    setState(() => _photo = File(picked.path));
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    setState(() {
+      _photo = bytes;
+      _photoName = picked.name;
+    });
   }
 
   Future<void> _pickMembers() async {
@@ -100,6 +111,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
       creatorNpm: widget.myNpm,
       memberNpms: _selected.toList(),
       photo: _photo,
+      photoName: _photoName,
     );
     if (!mounted) return;
     setState(() => _isCreating = false);
@@ -195,7 +207,7 @@ class _CreateGroupSheetState extends State<_CreateGroupSheet> {
                                     radius: 30,
                                   )
                                 : ClipOval(
-                                    child: Image.file(
+                                    child: Image.memory(
                                       _photo!,
                                       width: 60,
                                       height: 60,
