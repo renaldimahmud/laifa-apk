@@ -17,6 +17,26 @@ class ChatMessage {
   final bool isRead;
   final DateTime createdAt;
 
+  /// Kutipan balasan — salinan pesan yang dibalas, bukan rujukan yang harus
+  /// dicari ulang. Null bila pesan ini bukan balasan.
+  ///
+  /// Lihat supabase/chat_reply.sql untuk alasan memakai salinan, dan
+  /// lib/utils/chat_reply.dart untuk aturan isinya (terutama: kutipan lokasi
+  /// tidak boleh memuat koordinat).
+  final String? replyToId;
+
+  /// Label tampilan pengirim pesan asal — sudah jadi, 'Anda' atau nama
+  /// orangnya. BUKAN npm.
+  final String? replyToSender;
+  final String? replyToPreview;
+
+  /// text | image | file | location | poll | sticker | deleted
+  final String? replyToType;
+
+  /// Id survei, diisi HANYA pada pesan survei (`attachment_type = 'poll'`).
+  /// Kartu survei memakai ini untuk menemukan pertanyaan dan suaranya.
+  final String? pollId;
+
   ChatMessage({
     required this.id,
     required this.roomId,
@@ -31,7 +51,18 @@ class ChatMessage {
     this.isDeleted = false,
     this.isRead = false,
     required this.createdAt,
+    this.replyToId,
+    this.replyToSender,
+    this.replyToPreview,
+    this.replyToType,
+    this.pollId,
   });
+
+  /// Apakah pesan ini membawa survei.
+  bool get isPoll => (pollId ?? '').isNotEmpty;
+
+  /// Apakah pesan ini membalas pesan lain.
+  bool get isReply => (replyToId ?? '').isNotEmpty;
 
   factory ChatMessage.fromMap(Map<String, dynamic> map) {
     return ChatMessage(
@@ -48,6 +79,14 @@ class ChatMessage {
       isDeleted: map['is_deleted'] == true,
       isRead: map['is_read'] == true,
       createdAt: DateTime.tryParse(map['created_at'] ?? '') ?? DateTime.now(),
+      // Sengaja TANPA `?? ''`: di database yang belum menjalankan
+      // supabase/chat_reply.sql kolomnya memang belum ada, dan null di sini
+      // berarti "bukan balasan" — bukan string kosong.
+      replyToId: map['reply_to_id'],
+      replyToSender: map['reply_to_sender'],
+      replyToPreview: map['reply_to_preview'],
+      replyToType: map['reply_to_type'],
+      pollId: map['poll_id'],
     );
   }
 
@@ -58,6 +97,16 @@ class ChatMessage {
 }
 
 class ChatService {
+  /// Banyak pesan terakhir yang dimuat ke sebuah ruang obrolan.
+  ///
+  /// Dipakai juga oleh [ChatPollService] sebagai batas jumlah survei yang
+  /// dibaca: setiap survei menempati tepat satu pesan, jadi membaca survei
+  /// sebanyak ini menjamin setiap survei yang pesannya masih termuat ikut
+  /// terbaca. Dulu batas surveinya 50 sementara pesannya 100 — dan survei
+  /// ke-51 yang pesannya masih ada di riwayat kehilangan kartunya, lalu
+  /// tampil sebagai balon teks biasa tanpa keterangan apa pun.
+  static const int kBatasPesanPerRuang = 100;
+
   static final Map<String, String> userAvatars = {};
   static final Map<String, String> userRoles = {};
   static String? getAvatar(String npm) => userAvatars[npm.trim()];
@@ -451,7 +500,7 @@ class ChatService {
           .select()
           .eq('room_id', roomId)
           .order('created_at', ascending: false)
-          .limit(100);
+          .limit(kBatasPesanPerRuang);
       yield (res as List).map((item) => ChatMessage.fromMap(item)).toList().reversed.toList();
     } catch (e) {
       debugPrint('Error getMessages initial: $e');
@@ -465,7 +514,7 @@ class ChatService {
             .select()
             .eq('room_id', roomId)
             .order('created_at', ascending: false)
-            .limit(100);
+            .limit(kBatasPesanPerRuang);
         yield (res as List).map((item) => ChatMessage.fromMap(item)).toList().reversed.toList();
       } catch (_) {}
     }
@@ -484,12 +533,37 @@ class ChatService {
         .limit(50);
   }
 
+  /// Menyisipkan kolom kutipan ke [payload] — HANYA bila pesan ini memang
+  /// balasan.
+  ///
+  /// Kenapa tidak ditempel saja dengan nilai null: di database yang belum
+  /// menjalankan supabase/chat_reply.sql, keempat kolom itu belum ada, dan
+  /// setiap insert yang menyebutnya akan ditolak. Kalau kuncinya ditempel pada
+  /// SEMUA pesan, yang gagal bukan hanya balasan — seluruh pengiriman pesan
+  /// mati di aplikasi yang database-nya belum dimigrasi.
+  static void _sisipkanKutipan(
+    Map<String, dynamic> payload, {
+    String? replyToId,
+    String? replyToSender,
+    String? replyToPreview,
+    String? replyToType,
+  }) {
+    if (replyToId == null || replyToId.trim().isEmpty) return;
+    payload['reply_to_id'] = replyToId;
+    payload['reply_to_sender'] = replyToSender;
+    payload['reply_to_preview'] = replyToPreview;
+    payload['reply_to_type'] = replyToType;
+  }
+
   /// Mengirim pesan teks.
   ///
   /// [receiverNpm]/[receiverName] boleh null HANYA untuk pesan grup: baris
   /// tanpa penerima itulah yang menandai sebuah pesan sebagai pesan grup
   /// (lihat ChatGroupService.isGroupRoom). Pemanggil obrolan 1:1 tetap
   /// mengirimkan keduanya seperti semula.
+  ///
+  /// [replyToId] dan kawan-kawan mengisi kutipan balasan; isinya dibentuk
+  /// lib/utils/chat_reply.dart, bukan di sini.
   static Future<void> sendTextMessage({
     required String roomId,
     required String senderNpm,
@@ -497,8 +571,12 @@ class ChatService {
     String? receiverNpm,
     String? receiverName,
     required String content,
+    String? replyToId,
+    String? replyToSender,
+    String? replyToPreview,
+    String? replyToType,
   }) async {
-    await _client.from('chat_messages').insert({
+    final payload = <String, dynamic>{
       'room_id': roomId,
       'sender_npm': senderNpm,
       'sender_name': senderName,
@@ -506,7 +584,15 @@ class ChatService {
       'receiver_name': receiverName,
       'content': content,
       'created_at': DateTime.now().toUtc().toIso8601String(),
-    });
+    };
+    _sisipkanKutipan(
+      payload,
+      replyToId: replyToId,
+      replyToSender: replyToSender,
+      replyToPreview: replyToPreview,
+      replyToType: replyToType,
+    );
+    await _client.from('chat_messages').insert(payload);
   }
 
   static Future<void> editMessage({
@@ -523,7 +609,7 @@ class ChatService {
 
   static Future<void> clearRoomMessages(String roomId) async { if (roomId.trim().isEmpty) return; try { await _client.from('chat_messages').delete().eq('room_id', roomId.trim()); } catch (_) {} }
 
-  static Future<void> unsendMessage({
+  static Future<bool> unsendMessage({
     required String messageId,
     String reason = 'Pesan ini telah ditarik',
   }) async {
@@ -533,6 +619,35 @@ class ChatService {
       'attachment_type': null,
       'is_deleted': true,
     }).eq('id', messageId);
+
+    // Kutipan yang mengutip pesan ini ikut ditarik.
+    //
+    // Tanpa langkah ini, orang bisa membalas sebuah pesan lalu pesan aslinya
+    // ditarik — dan kutipannya tetap memperlihatkan isi yang seharusnya sudah
+    // hilang. Itu persis yang ingin dicegah fitur tarik pesan, jadi mengutip
+    // tidak boleh jadi celah untuk mengawetkannya.
+    //
+    // Kegagalan di sini TIDAK boleh lewat tanpa jejak. Penarikan pesan di atas
+    // tetap berhasil, jadi pesannya memang hilang — tetapi kalau pembersihan
+    // kutipan gagal, isinya masih terbaca di setiap balasan yang mengutipnya,
+    // dan layar akan memperlihatkan pesan yang "sudah ditarik" padahal
+    // salinannya masih beredar. Pemanggil menerima [kutipanBersih] supaya bisa
+    // mengatakannya apa adanya.
+    try {
+      await _client.from('chat_messages').update({
+        'reply_to_preview': 'Pesan ini telah ditarik',
+        'reply_to_type': 'deleted',
+      }).eq('reply_to_id', messageId);
+      return true;
+    } catch (e) {
+      debugPrint('Tarik kutipan dilewati: $e');
+      // Kolomnya belum ada berarti supabase/chat_reply.sql belum dijalankan —
+      // dan tanpa kolom itu memang tidak ada kutipan yang tersimpan, jadi tidak
+      // ada yang perlu dibereskan. Yang dilaporkan hanyalah kegagalan
+      // sungguhan.
+      final teks = e.toString();
+      return teks.contains('reply_to_') || teks.contains('42703') || teks.contains('PGRST204');
+    }
   }
 
   /// Mengirim lampiran obrolan dari ISI BERKAS, bukan `File`.
@@ -549,6 +664,10 @@ class ChatService {
     String? receiverNpm,
     String? receiverName,
     required bool isImage,
+    String? replyToId,
+    String? replyToSender,
+    String? replyToPreview,
+    String? replyToType,
   }) async {
     try {
       final safeName = '${DateTime.now().millisecondsSinceEpoch}_$fileName';
@@ -557,7 +676,7 @@ class ChatService {
       await _client.storage.from('campus-media').uploadBinary(storagePath, bytes);
       final fileUrl = _client.storage.from('campus-media').getPublicUrl(storagePath);
 
-      await _client.from('chat_messages').insert({
+      final payload = <String, dynamic>{
         'room_id': roomId,
         'sender_npm': senderNpm,
         'sender_name': senderName,
@@ -567,16 +686,77 @@ class ChatService {
         'attachment_type': isImage ? 'image' : 'file',
         'content': isImage ? 'Mengirim gambar' : fileName,
         'created_at': DateTime.now().toUtc().toIso8601String(),
-      });
+      };
+      _sisipkanKutipan(
+        payload,
+        replyToId: replyToId,
+        replyToSender: replyToSender,
+        replyToPreview: replyToPreview,
+        replyToType: replyToType,
+      );
+      await _client.from('chat_messages').insert(payload);
     } catch (e) {
       debugPrint('Error upload lampiran chat: $e');
       rethrow;
     }
   }
 
+  /// Mengirim stiker.
+  ///
+  /// Ini metode pengirim PALING RINGAN di berkas ini: tidak ada berkas yang
+  /// diunggah, tidak ada baris katalog yang dibuat. Gambarnya sudah ada di
+  /// penyimpanan sejak admin mengunggahnya sekali (lihat
+  /// `ChatStickerService.uploadSticker`), dan setiap orang memakai ulang URL
+  /// yang sama. Yang terjadi di sini hanya satu insert — persis seperti
+  /// mengirim teks.
+  ///
+  /// [content] sengaja diisi 'Stiker', bukan dikosongkan. Aplikasi versi lama
+  /// yang belum mengenal `attachment_type = 'sticker'` membaca `content` lebih
+  /// dulu di pratinjau daftar obrolan, jadi ia menampilkan "Anda: Stiker".
+  /// Kalau dikosongkan, versi lama jatuh ke label bawaannya dan menulis
+  /// "[Dokumen]" — menyesatkan, padahal memperbaikinya sesederhana ini.
+  static Future<void> sendStickerMessage({
+    required String roomId,
+    required String senderNpm,
+    required String senderName,
+    String? receiverNpm,
+    String? receiverName,
+    required String imageUrl,
+    String? replyToId,
+    String? replyToSender,
+    String? replyToPreview,
+    String? replyToType,
+  }) async {
+    final url = imageUrl.trim();
+    if (url.isEmpty) return;
+
+    final payload = <String, dynamic>{
+      'room_id': roomId,
+      'sender_npm': senderNpm,
+      'sender_name': senderName,
+      'receiver_npm': receiverNpm,
+      'receiver_name': receiverName,
+      'content': 'Stiker',
+      'attachment_type': 'sticker',
+      'attachment_url': url,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    _sisipkanKutipan(
+      payload,
+      replyToId: replyToId,
+      replyToSender: replyToSender,
+      replyToPreview: replyToPreview,
+      replyToType: replyToType,
+    );
+    await _client.from('chat_messages').insert(payload);
+  }
+
   static int _lastLocationSendEpoch = 0;
 
-  static Future<void> sendLocationMessage({
+  /// Mengirim kartu lokasi. Mengembalikan `false` bila pengiriman ditelan
+  /// pembatas 5 detik — bukan galat, dan pemanggil perlu tahu supaya mode balas
+  /// tidak dibersihkan untuk pesan yang tidak pernah terkirim.
+  static Future<bool> sendLocationMessage({
     required String roomId,
     required String senderNpm,
     required String senderName,
@@ -584,18 +764,22 @@ class ChatService {
     String? receiverName,
     required double latitude,
     required double longitude,
+    String? replyToId,
+    String? replyToSender,
+    String? replyToPreview,
+    String? replyToType,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
 
     if (now - _lastLocationSendEpoch < 5000) {
-      return;
+      return false;
     }
     _lastLocationSendEpoch = now;
 
     final mapsUrl = 'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude';
     final localTimeIso = DateTime.now().toUtc().toIso8601String();
 
-    await _client.from('chat_messages').insert({
+    final payload = <String, dynamic>{
       'room_id': roomId,
       'sender_npm': senderNpm,
       'sender_name': senderName,
@@ -605,7 +789,16 @@ class ChatService {
       'attachment_type': 'location',
       'attachment_url': mapsUrl,
       'created_at': localTimeIso,
-    });
+    };
+    _sisipkanKutipan(
+      payload,
+      replyToId: replyToId,
+      replyToSender: replyToSender,
+      replyToPreview: replyToPreview,
+      replyToType: replyToType,
+    );
+    await _client.from('chat_messages').insert(payload);
+    return true;
   }
 }
 

@@ -1657,6 +1657,24 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
                             if (isDeleted) {
                               subtitleText = isMe ? 'Anda menghapus pesan ini' : 'Pesan telah dihapus';
+                            } else if (attachType == 'sticker') {
+                              // Diperiksa SEBELUM `content`, bukan sesudahnya:
+                              // pada pesan stiker `content` berisi kata "Stiker"
+                              // supaya aplikasi versi lama menampilkan sesuatu
+                              // yang masuk akal, jadi cabang `content` akan
+                              // menang dan ikonnya tidak pernah muncul.
+                              subtitleText = isMe ? 'Anda: Stiker' : 'Stiker';
+                              prefixIcon = Icons.emoji_emotions_outlined;
+                            } else if (attachType == 'location') {
+                              // SENGAJA tidak memakai `content`, yang pada pesan
+                              // lokasi berisi "lat,lng". Berbagi lokasi punya
+                              // tarik-otomatis 2 jam demi privasi, dan tarikan
+                              // itu hanya berlaku di dalam ruang obrolan —
+                              // koordinat yang terlanjur disalin ke daftar ini
+                              // akan bertahan di layar beranda, membatalkan
+                              // fitur itu tanpa satu pun galat muncul.
+                              subtitleText = isMe ? 'Anda: [Lokasi]' : '[Lokasi]';
+                              prefixIcon = Icons.location_on_rounded;
                             } else if (content.isNotEmpty) {
                               subtitleText = isMe ? 'Anda: $content' : content;
                             } else if (attachType.isNotEmpty) {
@@ -1815,6 +1833,16 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
 
       if (isDeleted) {
         subtitleText = '$senderLabel menghapus pesan';
+      } else if (attachType == 'sticker') {
+        // Diperiksa sebelum `content` — alasannya sama dengan baris obrolan
+        // pribadi di atas.
+        subtitleText = '$senderLabel: Stiker';
+        prefixIcon = Icons.emoji_emotions_outlined;
+      } else if (attachType == 'location') {
+        // Sama seperti di daftar obrolan pribadi: `content` pada pesan lokasi
+        // berisi koordinat, jadi tidak boleh dipakai sebagai pratinjau.
+        subtitleText = '$senderLabel: [Lokasi]';
+        prefixIcon = Icons.location_on_rounded;
       } else if (content.isNotEmpty) {
         subtitleText = '$senderLabel: $content';
       } else if (attachType.isNotEmpty) {

@@ -57,12 +57,202 @@
   - Pesan grup kini juga memunculkan balon notifikasi, dibatasi pada pesan
     beberapa menit terakhir agar riwayat lama tidak membanjiri layar saat
     aplikasi dibuka.
+- **Balas pesan tertentu, seperti di WhatsApp** — berlaku sama di obrolan
+  pribadi maupun grup.
+  - **Geser gelembung ke kanan** untuk membalasnya, atau tekan lama lalu pilih
+    **Balas** lewat tombol balas di bilah atas (tombol yang sama juga masuk ke
+    menu titik-tiga bersama Salin, Edit, dan Tarik). Di web, geseran dengan
+    **mouse sengaja diabaikan** supaya menyeret untuk menyeleksi teks tetap
+    berfungsi; di PWA sentuh geserannya jalan seperti di ponsel. Tekan lama
+    tetap membuka mode tandai pesan seperti semula — tidak ada kebiasaan lama
+    yang berpindah tempat.
+  - Selama membalas, **panel "Membalas <nama>"** tampil di atas kotak ketik
+    dengan potongan isi pesan asal dan tombol ✕ untuk membatalkan. Kursor
+    langsung pindah ke kotak ketik begitu Balas ditekan.
+  - Pesan yang terkirim **membawa kutipan di dalam gelembungnya** — bilah
+    aksen, nama pengirim, dan potongan isinya. Balas pesan sendiri tertulis
+    **Anda**; balas pesan orang lain memakai namanya.
+  - **Mengetuk kutipan menggulir ke pesan aslinya** dan mengedipkannya
+    sekejap. Kalau pesan aslinya sudah di luar 100 pesan terakhir yang dimuat,
+    muncul keterangan singkat — bukan diam tanpa penjelasan.
+  - **Kutipan tidak pernah membocorkan lokasi.** Berbagi lokasi punya
+    tarik-otomatis 2 jam demi privasi; koordinat yang ikut tersalin ke kutipan
+    akan bertahan selamanya dan membatalkan fitur itu diam-diam. Karena itu
+    kutipan lokasi berbunyi harfiah "Lokasi", dan kutipan gambar tidak pernah
+    memuat tautan berkasnya. Dikunci `test/chat_reply_test.dart`.
+  - **Menarik pesan ikut menarik kutipannya.** Kutipan pada semua balasan yang
+    mengutip pesan itu berubah menjadi "Pesan ini telah ditarik". Tanpa ini,
+    mengutip jadi celah untuk mengawetkan isi yang seharusnya sudah hilang.
+  - **Balasan yang diketik tepat sebelum pesannya ditarik tidak ikut
+    mengawetkannya.** Keadaan pesan asal dibaca ulang saat balasan dikirim,
+    bukan dari salinan yang tertangkap ketika tombol Balas ditekan — sebab
+    pembersihan kutipan hanya berjalan sekali, persis saat penarikan terjadi.
+    Balasan yang pesan asalnya sudah ditarik terkirim **tanpa kutipan**,
+    disertai keterangan singkat supaya tidak terbaca seperti aplikasi yang
+    mengabaikannya.
+  - Kutipan disimpan sebagai **salinan** isi pesan asal, bukan rujukan yang
+    dicari ulang. Alasannya: ruang obrolan hanya memuat 100 pesan terakhir dan
+    pesan asli bisa ditarik — kutipan yang dirujuk lewat id akan tampil kosong
+    justru pada dua keadaan itu.
+- **Survei di obrolan grup.** Pertanyaan seperti "setuju masuk kelas jam
+  berapa?" tidak lagi harus diketik sebagai pesan biasa lalu tenggelam.
+  - **Hanya admin grup** yang melihat ikon survei di bilah lampiran, di
+    samping foto dan lokasi. Admin yang membuat **pertanyaan**, daftar **opsi**,
+    dan boleh menyalakan **"boleh menulis jawaban sendiri"** — opsi saja,
+    tulisan saja, atau keduanya.
+  - Survei tampil sebagai **kartu di dalam riwayat obrolan**, dan pertanyaannya
+    ikut muncul di **daftar obrolan**, pencarian di dalam ruang, serta balon
+    notifikasi — tanpa satu pun perubahan di ketiga tempat itu, karena
+    pertanyaannya sekaligus menjadi isi pesannya.
+  - **Anggota mengisi** dengan menekan salah satu opsi, dan/atau menulis
+    jawabannya sendiri. **Satu orang satu suara**, dan memilih opsi lain
+    menggantikan pilihan sebelumnya. Bisa diubah selama survei belum ditutup.
+  - **Semua anggota melihat rekapan** — jumlah per opsi beserta bilah
+    proporsinya, nama yang memilih tiap opsi, jawaban tertulis beserta nama
+    penulisnya, dan catatan "n dari m anggota menjawab".
+  - **Admin menyematkan** survei; bilah pertanyaannya bertahan di atas ruang
+    obrolan. Mengetuknya membuka lembar berisi kartu yang sama — bukan
+    menggulir ke pesannya, sebab menyematkan gunanya menahan survei
+    berhari-hari, dan selama itu kartunya pasti sudah tergeser keluar dari 100
+    pesan yang dimuat. Tombol "Lihat di riwayat obrolan" tetap ada bila
+    pesannya kebetulan masih termuat. Satu grup punya satu survei tersemat.
+  - **Admin menutup survei**; rekapan tetap terbaca, tetapi tidak ada lagi yang
+    bisa mengisi. Menarik pesan surveinya, atau menghapusnya lewat hapus
+    massal, **ikut menutup surveinya**.
+  - Aturan hitungannya dikunci `test/poll_tally_test.dart` — termasuk dua
+    keadaan yang membuat angkanya berbeda tanpa ada yang sadar: satu orang yang
+    memilih opsi **sekaligus** menulis jawaban tetap dihitung satu penjawab,
+    dan suara yang menunjuk opsi di luar jangkauan diabaikan, bukan membuat
+    kartunya mati. Tata letak kartunya dikunci `test/chat_poll_card_test.dart`,
+    termasuk bahwa **ketikan jawaban tidak hilang** saat daftar pesan menyegar
+    sendiri tiap 2 detik — kegagalan yang paling mudah lolos karena hanya
+    terlihat oleh orang yang sedang mengetik.
+  - Penjagaan "hanya admin yang boleh membuat survei" juga **dipasang di
+    database**, bersama penolakan suara pada survei yang sudah ditutup. Batas
+    keduanya jujur dicatat di `supabase/chat_polls.sql`: anon key ikut
+    terpasang di APK, jadi keduanya menahan salah pakai dari dalam aplikasi,
+    bukan menahan penyerang.
+  - **Satu orang satu suara ditegakkan database**, bukan hanya oleh kode
+    aplikasi, lewat indeks unik (survei, pemilih).
+- **Bilah ketik obrolan dirapikan: kolom mengetik jadi dua kali lebih lega.**
+  - Sebelumnya gambar, lokasi, dan survei masing-masing punya ikon sendiri di
+    sebelah kolom ketik. Tiap ikon memakan tepat 48 px, dan di **grup milik
+    admin** ketiganya muncul sekaligus — kolom ketiknya tinggal **104 px** di
+    layar 360 px, sekitar sepuluh huruf sebelum teksnya bergulir. Tidak ada
+    peringatan apa pun; yang terasa hanya kotak ketik yang sesak.
+  - Sekarang ikon-ikon itu berkumpul di **satu tombol `+`** yang membuka lembar
+    lampiran: **Gambar**, **Lokasi**, dan **Survei** — masing-masing dengan
+    label dan keterangan singkatnya. Label sengaja dipakai menggantikan deretan
+    ikon telanjang: "Bagikan Lokasi" langsung terbaca, sedangkan ikon peta harus
+    ditebak lebih dulu. **Survei hanya muncul untuk admin grup**, karena
+    menawarkan pilihan yang pasti ditolak hanya membuat bingung.
+  - **Tombol stiker menyatu di dalam kotak ketik**, di tepi kanan — tempat yang
+    sama dengan tombol serupa di aplikasi pesan lain. Karena berada di dalam
+    kotak, ia tidak lagi mempersempit bilahnya.
+  - Hasilnya kolom ketiknya **203 px di layar 360 px** (dari 104 px), dan yang
+    lebih penting: **menambah jenis lampiran baru tidak lagi mempersempitnya** —
+    cukup menambah satu baris di lembar lampiran. Dikunci
+    `test/chat_composer_test.dart` dengan ambang lebar minimum, supaya ikon
+    yang menumpuk kembali di luar kolom ketik tertangkap lebih dulu.
+- **Stiker di obrolan pribadi dan grup.** Tombol wajah di dalam kotak ketik
+  membuka lembar berisi papan stiker; sekali ketuk, stikernya terkirim.
+  - **Mengirim stiker sama ringannya dengan mengirim teks** — tanpa unggahan
+    berkas, tanpa jeda menunggu. Gambarnya diunggah **sekali** oleh admin, lalu
+    setiap pengiriman hanya menuliskan satu baris berisi tautannya. Papan
+    stikernya juga hanya dibaca saat lembarnya dibuka, jadi tidak ada tambahan
+    lalu lintas data selama orang mengobrol.
+  - **Stiker tampil tanpa balon warna**, dengan latar transparannya sendiri —
+    bukan gambar yang ditempel di atas kotak biru/putih. Ukurannya mengecil di
+    layar sempit supaya tidak menabrak nama pengirim di obrolan grup.
+  - **Mengetuk stiker tidak membuka tampilan penuh layar.** Ini sengaja
+    berbeda dari lampiran gambar: stiker dibuat untuk dibaca sekilas di dalam
+    percakapan, dan memperbesarnya hanya menambah langkah untuk hal yang tidak
+    perlu. Menekan lama tetap membuka menu pesan (Balas, Tarik, Hapus), dan
+    menggeser gelembung tetap membalas — dua kebiasaan obrolan yang tidak
+    berubah. Dikunci `test/chat_sticker_bubble_test.dart` supaya `onTap` tidak
+    ditambahkan kembali tanpa sengaja.
+  - Stiker **ikut bekerja dengan seluruh fitur obrolan yang sudah ada**: bisa
+    dibalas (kutipannya berbunyi "Stiker" berikon), bisa ditarik, ikut muncul di
+    daftar obrolan dan notifikasi, dan ikut terhitung sebagai pesan belum
+    dibaca. Menu Edit dan Salin Teks sengaja tidak ditawarkan pada stiker.
+  - **Hanya admin yang mengunggah stiker** — lewat **Admin › Stiker**. Tidak ada
+    unggahan dari mahasiswa, jadi papan stiker tidak bisa dipakai menaruh
+    gambar sembarangan. Yang boleh mengirim stiker tentu saja siapa pun.
+  - Hanya berkas **WebP, PNG, JPG, atau GIF sampai 512 KB**. Berkas yang
+    ditolak diberi tahu sebabnya apa adanya: bukan gambar, terlalu besar, atau
+    berkasnya kosong. Format WebP didukung penuh, jadi stiker yang biasa
+    dipakai di WhatsApp bisa langsung dipakai di sini.
+  - Berkasnya **tidak dihapus** saat stiker dicoret dari papan. Tautan itu
+    dipakai ulang oleh semua pesan yang pernah memakai stiker tersebut, dan
+    pesan lama tidak bisa disunting lagi — menghapus berkasnya berarti
+    mematahkan riwayat obrolan orang lain. Barisnya saja yang hilang.
+  - Jenis gambar ditebak dari **isi berkasnya**, bukan dari namanya, dan nama
+    berkas dari pengguna **tidak pernah masuk ke jalur penyimpanan**. Dikunci
+    `test/sticker_rules_test.dart` — termasuk berkas bernama `.webp` yang
+    isinya PDF, yang tanpa aturan ini akan lolos dan tampil sebagai kotak
+    kosong di semua orang.
+  - Batas siapa yang boleh mengunggah **hanya ditegakkan di tampilan**, bukan
+    di database, dan itu dicatat jujur di `supabase/chat_stickers.sql`: proyek
+    ini tidak memakai Supabase Auth, jadi status admin tidak ada di sisi server
+    untuk diperiksa. Sama persis dengan batas yang sudah dicatat pada survei.
+  - Aplikasi versi lama yang belum diperbarui tetap aman: pesan stiker
+    tampil sebagai balon bertuliskan "Stiker", bukan kosong dan bukan galat.
+
+### Perbaikan
+- **Koordinat lokasi tidak lagi bocor lewat pratinjau dan notifikasi.** Berbagi
+  lokasi punya tarik-otomatis 2 jam demi privasi, tetapi teks pesan lokasi
+  berisi `"lat,lng"` — dan teks itulah yang dipakai apa adanya di tiga tempat
+  yang tidak ikut terkena tarikan:
+  - **Daftar obrolan**, baik untuk obrolan pribadi maupun grup, menampilkan
+    barisnya sebagai `Anda: -6.912345,107.609876`. Sekarang berbunyi
+    `[Lokasi]`.
+  - **Notifikasi** — yang terbaca di layar kunci, dan salinannya tetap ada di
+    riwayat notifikasi, tempat tarik-otomatis itu tidak menjangkau apa pun.
+    Sekarang badan notifikasinya juga berbunyi `[Lokasi]`.
+  - Ketiganya memakai aturan yang sama dengan kutipan balasan di
+    `lib/utils/chat_reply.dart`: jenis lampiran yang teksnya rahasia disebut
+    namanya, bukan isinya.
+- **Gambar jaringan yang memakai `Image.network` diganti `NetImage`** di lima
+  tempat: gelembung foto obrolan, penampil gambar penuh layar, sampul buku di
+  beranda, foto profil di laci beranda, dan pratinjau foto profil di dialog
+  foto aman.
+  - Di PWA, `Image.network` bergantung pada elemen `<img>` milik mesin Flutter
+    yang dikosongkan begitu handle gambarnya dilepas. Akibatnya gambar yang
+    masih ditahan `RepaintBoundary` — dan linimasa memang menahannya — tercetak
+    **hitam atau hilang** begitu layar dibuka ulang. `NetImage` mengambil
+    byte-nya lalu mendekode di Dart, jadi tidak bergantung pada elemen itu.
+  - Ini aturan yang sudah lama ditulis di kepala `lib/widgets/net_image.dart`
+    sebagai "pintu masuk tunggal untuk seluruh aplikasi". Keempat tempat ini
+    adalah sisa yang belum mengikutinya. Setelah perbaikan ini **tidak ada lagi
+    `Image.network` di seluruh `lib/`**.
+  - Efek sampingan yang menguntungkan: `memCacheWidth`/`memCacheHeight` kini
+    benar-benar berlaku, sehingga sampul buku dan foto profil tidak lagi naik
+    ke GPU seukuran berkas aslinya.
 
 ### Catatan Pemasangan
-- Fitur ini **butuh satu berkas SQL dijalankan lebih dulu** di Supabase →
-  SQL Editor: `supabase/forum_alumni_and_group_chat.sql`. Berkas itu menambah
-  kolom penanda alumni, dua tabel grup, trigger penjaganya, dan diakhiri
-  dengan **tabel pemeriksaan** — semua barisnya harus `LULUS` sebelum rilis.
+- Fitur ini **butuh empat berkas SQL dijalankan lebih dulu** di Supabase →
+  SQL Editor: `supabase/forum_alumni_and_group_chat.sql`,
+  `supabase/chat_reply.sql`, `supabase/chat_polls.sql`, dan
+  `supabase/chat_stickers.sql`. Masing-masing menambah kolomnya sendiri dan
+  diakhiri dengan **tabel pemeriksaan** — semua barisnya harus `LULUS` sebelum
+  rilis.
+- `supabase/chat_reply.sql` hanya menambah kolom yang boleh kosong. Tidak ada
+  pesan lama yang tersentuh, dan aplikasi versi lama tetap bekerja tanpa
+  perubahan. Aman dijalankan berulang kali.
+- Begitu pula `supabase/chat_stickers.sql`: tabelnya baru, tidak ada pesan lama
+  yang tersentuh. Bila belum dijalankan, obrolan tetap normal — lembar pemilih
+  stiker hanya mengatakan belum ada stiker, tanpa galat berkala di ruang
+  obrolan. Yang tidak bisa hanyalah menambah stiker dari layar Admin.
+  - Berkas ini **perlu dijalankan ulang** bila versinya sudah pernah dipasang:
+    sekarang ia juga memasang indeks unik `chat_stickers_image_url_key`, yang
+    menahan dua baris menunjuk gambar yang sama saat dua admin mengunggah
+    nyaris bersamaan. Aman dijalankan berulang kali. Kalau papannya terlanjur
+    memuat stiker kembar, perintah indeksnya akan GAGAL dan berkata apa adanya —
+    baris kembarnya perlu dibersihkan lebih dulu.
+- Aplikasi sengaja tetap bisa **mengirim pesan biasa walaupun berkas itu belum
+  dijalankan**: kolom kutipan hanya ikut dikirim saat memang membalas, jadi
+  yang gagal hanyalah balasan — bukan seluruh obrolan. Balasan yang gagal
+  menyebutkan kolom `reply_to_` apa adanya, disertai penunjuk ke berkas SQL-nya.
 - Aplikasi sengaja tetap bisa **login walaupun berkas itu belum dijalankan**:
   bila kolom `alumni` belum ada, permintaan profil diulang tanpa kolom itu.
   Yang terjadi hanyalah Forum Alumni belum muncul dan menu Buat Grup gagal —

@@ -6,6 +6,7 @@ import '../../services/admin_moderation_service.dart';
 
 import '../login_screen.dart';
 import 'admin_add_book.dart';
+import 'admin_stickers.dart';
 import 'admin_announcements.dart';
 import 'admin_members.dart';
 import 'admin_borrowings.dart';
@@ -569,6 +570,46 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 8),
+                        // Stiker dibariskan penuh, bukan dipasangkan dengan
+                        // kartu lain: isinya satu tindakan saja, dan
+                        // keterangannya butuh lebar.
+                        InkWell(
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => AdminStickersScreen(
+                                  adminNama: adminService.adminName ?? 'Admin',
+                                ),
+                              ),
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(Icons.emoji_emotions_outlined, size: 18, color: Color(0xFF0D47A1)),
+                                    Spacer(),
+                                    Icon(Icons.arrow_forward_ios, size: 10, color: Colors.grey),
+                                  ],
+                                ),
+                                SizedBox(height: 6),
+                                Text('Stiker Obrolan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                Text('Gambar yang boleh dikirim di obrolan',
+                                    style: TextStyle(fontSize: 10, color: Colors.grey)),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),

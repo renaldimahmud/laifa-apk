@@ -72,6 +72,23 @@ class NotificationListenerService {
     });
   }
 
+  /// Isi pesan untuk badan notifikasi.
+  ///
+  /// Berbagi lokasi diperiksa LEBIH DULU, dan sengaja tidak memakai `content`:
+  /// pada pesan lokasi kolom itu berisi "lat,lng". Notifikasi tampil di layar
+  /// kunci — terbaca siapa pun yang memegang HP-nya — dan salinannya tetap ada
+  /// di riwayat notifikasi, tempat tarik-otomatis 2 jam milik fitur itu tidak
+  /// menjangkau apa pun. Sama persis dengan aturan yang sudah dipakai kutipan
+  /// di lib/utils/chat_reply.dart.
+  ///
+  /// Sisanya memakai `content` apa adanya, seperti sebelumnya.
+  static String _isiNotifikasi(Map<String, dynamic> msg) {
+    if ((msg['attachment_type'] ?? '').toString() == 'location') return '[Lokasi]';
+    return (msg['content'] ??
+            (msg['attachment_url'] != null ? '[Mengirim Lampiran]' : 'Mengirim pesan'))
+        .toString();
+  }
+
   static Future<void> _checkNotifications() async {
     final myId = (activeUserId ?? '').trim();
     if (myId.isEmpty) {
@@ -131,7 +148,7 @@ class NotificationListenerService {
         _notifiedChatIds.add(id);
 
         final sender = msg['sender_name'] ?? 'Pesan Baru';
-        final content = msg['content'] ?? (msg['attachment_url'] != null ? '[Mengirim Lampiran]' : 'Mengirim pesan');
+        final content = _isiNotifikasi(msg);
 
         debugPrint('🚀 [NOTIF LISTENER] Memunculkan banner chat dari: $sender');
 
@@ -181,7 +198,11 @@ class NotificationListenerService {
 
       final res = await _client
           .from('chat_messages')
-          .select('id, room_id, sender_npm, sender_name, content, attachment_url, receiver_npm, created_at')
+          // `attachment_type` ikut diminta: tanpa kolomnya, pesan lokasi tidak
+          // bisa dibedakan dari pesan teks, dan "lat,lng"-nya ikut terkirim ke
+          // badan notifikasi (lihat _isiNotifikasi).
+          .select('id, room_id, sender_npm, sender_name, content, '
+              'attachment_url, attachment_type, receiver_npm, created_at')
           .inFilter('room_id', rooms)
           .gte('created_at', since.toIso8601String())
           .order('created_at', ascending: false)

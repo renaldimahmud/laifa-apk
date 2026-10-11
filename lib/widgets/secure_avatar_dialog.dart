@@ -2,6 +2,7 @@
 import 'package:flutter/services.dart';
 
 import '../theme/feed_palette.dart';
+import 'net_image.dart';
 
 class SecureAvatarDialog extends StatefulWidget {
   final String name;
@@ -157,16 +158,19 @@ class _SecureAvatarDialogState extends State<SecureAvatarDialog> {
                 child: Container(
                   color: dark ? FeedPalette.surfaceHigh : const Color(0xFFF1F5F9),
                   child: hasPhoto
-                      ? Image.network(
-                          widget.photoUrl!,
+                      // NetImage, bukan Image.network: di PWA yang terakhir
+                      // bergantung pada elemen <img> milik mesin Flutter yang
+                      // dikosongkan begitu handle gambarnya dilepas, sehingga
+                      // pratinjau foto di sini bisa tampil kosong padahal
+                      // fotonya ada. Uraiannya di kepala net_image.dart.
+                      ? NetImage(
+                          imageUrl: widget.photoUrl!,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _buildFallback(),
-                          loadingBuilder: (_, child, progress) {
-                            if (progress == null) return child;
-                            return const Center(
-                              child: CircularProgressIndicator(strokeWidth: 2.5),
-                            );
-                          },
+                          fadeInDuration: Duration.zero,
+                          placeholder: (_, __) => const Center(
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          ),
+                          errorWidget: (_, __, ___) => _buildFallback(),
                         )
                       : _buildFallback(),
                 ),

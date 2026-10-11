@@ -1224,10 +1224,20 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: directCover.isNotEmpty
-                ? Image.network(
-                    directCover,
+                // NetImage, bukan Image.network: di PWA yang terakhir itu
+                // bergantung pada elemen <img> milik mesin Flutter yang
+                // dikosongkan begitu handle gambarnya dilepas, sehingga sampul
+                // buku bisa tercetak hitam atau hilang saat beranda dibuka
+                // ulang. Uraiannya di kepala lib/widgets/net_image.dart.
+                ? NetImage(
+                    imageUrl: directCover,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_rounded, color: Colors.grey),
+                    // Sampulnya digambar 48x65; dekode seukuran itu saja sudah
+                    // cukup. Tanpa batas ini, tiap sampul naik ke GPU seukuran
+                    // berkas aslinya.
+                    memCacheWidth: 144,
+                    memCacheHeight: 195,
+                    errorWidget: (_, __, ___) => const Icon(Icons.broken_image_rounded, color: Colors.grey),
                   )
                 : const Icon(Icons.book, color: Colors.grey),
           ),
@@ -1441,12 +1451,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                         backgroundColor: Colors.white,
                                         child: ClipOval(
                                           child: (authService.currentPhotoUrl != null && authService.currentPhotoUrl!.isNotEmpty)
-                                              ? Image.network(
-                                                  authService.currentPhotoUrl!,
+                                              // NetImage, bukan Image.network —
+                                              // alasannya sama dengan sampul buku
+                                              // di atas: di PWA foto profil ini
+                                              // bisa kosong tiap beranda dibuka
+                                              // ulang.
+                                              ? NetImage(
+                                                  imageUrl: authService.currentPhotoUrl!,
                                                   height: 56,
                                                   width: 56,
                                                   fit: BoxFit.cover,
-                                                  errorBuilder: (_, __, ___) => Image.asset(
+                                                  memCacheWidth: 168,
+                                                  memCacheHeight: 168,
+                                                  errorWidget: (_, __, ___) => Image.asset(
                                                     'assets/images/depan.png',
                                                     height: 40,
                                                     width: 40,

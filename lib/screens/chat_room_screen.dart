@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,11 +8,24 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/chat_group.dart';
+import '../models/chat_poll.dart';
 import '../services/chat_service.dart';
 import '../services/chat_group_service.dart';
+import '../services/chat_poll_service.dart';
+import '../utils/chat_reply.dart';
+import '../utils/poll_tally.dart';
+import '../widgets/chat_composer.dart';
+import '../widgets/chat_poll_card.dart';
+import '../widgets/chat_sticker_bubble.dart';
+import '../widgets/chat_quote.dart';
 import '../widgets/group_avatar.dart';
+import '../widgets/net_image.dart';
 import '../widgets/secure_avatar_dialog.dart';
+import '../widgets/swipe_to_reply.dart';
+import 'chat_attach_sheet.dart';
+import 'create_poll_sheet.dart';
 import 'group_info_sheet.dart';
+import 'sticker_picker_sheet.dart';
 
 /// Layar satu percakapan — dipakai untuk obrolan pribadi MAUPUN grup.
 ///
@@ -61,6 +75,11 @@ class ChatRoomScreen extends StatefulWidget {
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final TextEditingController _msgController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+
+  /// Supaya menekan "Balas" langsung membawa kursor ke kotak ketik — tanpa ini
+  /// pengguna harus menekan kotaknya sendiri dulu, dan di web balasan jadi
+  /// terasa tidak bereaksi.
+  final FocusNode _inputFocus = FocusNode();
   late final String _roomId;
   bool _isUploading = false;
   bool _isGettingLocation = false;
@@ -72,6 +91,103 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   final Map<String, ChatMessage> _selectedMessages = <String, ChatMessage>{};
+
+  /// Pesan yang sedang dibalas. Non-null berarti panel kutipan tampil di atas
+  /// kotak ketik dan pesan berikutnya akan membawa kutipannya.
+  ChatMessage? _replyTarget;
+
+  /// Id pesan yang sedang berkedip setelah kutipannya diketuk. Hanya penanda
+  /// tampilan, dibersihkan sendiri setelah ±1,5 detik.
+  String? _highlightedMessageId;
+
+  /// Kunci per pesan, dipakai untuk menggulir ke pesan asal saat kutipan
+  /// diketuk. Hanya pesan yang sedang terbangun (terlihat di layar) yang punya
+  /// konteks — lihat [_lompatKePesan].
+  final Map<String, GlobalKey> _messageKeys = <String, GlobalKey>{};
+
+  /// Daftar pesan yang terakhir digambar, diperbarui di dalam build TANPA
+  /// setState. Dipakai callback yang berada di luar build — ketukan pada
+  /// kutipan perlu tahu pesan asalnya masih termuat atau tidak.
+  List<ChatMessage> _pesanTampil = const <ChatMessage>[];
+
+  /// Daftar yang sama, TANPA saringan pencarian.
+  ///
+  /// Dipakai untuk memeriksa keadaan sebuah pesan apa adanya. Saat pencarian
+  /// aktif, [_pesanTampil] hanya memuat pesan yang cocok dengan kata kuncinya —
+  /// dan pesan yang ditarik tidak akan cocok, sehingga pemeriksaan lewat daftar
+  /// itu menyimpulkan "pesannya tidak ada" lalu menampilkan kembali isi kutipan
+  /// yang seharusnya sudah dinyatakan hilang.
+  List<ChatMessage> _pesanSemua = const <ChatMessage>[];
+
+  GlobalKey _kunciPesan(String id) =>
+      _messageKeys.putIfAbsent(id, () => GlobalKey());
+
+  /// Salinan TERBARU sebuah pesan dari daftar yang sedang dimuat.
+  ///
+  /// Objek [ChatMessage] yang dipegang sejak sebuah tombol ditekan tidak pernah
+  /// ikut tersegarkan oleh stream: setiap dua detik datang objek-objek BARU.
+  /// Jadi menanyakan "apakah pesan ini sudah ditarik?" kepada objek lama
+  /// menjawab keadaan saat itu, bukan keadaan sekarang.
+  ChatMessage? _pesanTerkini(String id) {
+    if (id.isEmpty) return null;
+    for (final m in _pesanSemua) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  /// Lokasi yang tarik-otomatisnya sudah diminta, supaya tidak diminta lagi.
+  ///
+  /// Penarikannya dua permintaan tulis ke server (barisnya, lalu kutipan yang
+  /// mengutipnya), dan sapuan ini berjalan dari dalam `build` — yang dibangun
+  /// ulang setiap kali daftar pesan menyegar sendiri, setiap ketukan di kolom
+  /// pencarian, dan setiap perubahan keadaan survei. Tanpa penjaga ini, satu
+  /// lokasi yang kedaluwarsa bisa menembak puluhan permintaan tulis per menit
+  /// selama pembaruan pertamanya belum juga mendarat.
+  final Set<String> _lokasiSudahDimintaTarik = <String>{};
+
+  /// Menarik lokasi yang sudah melewati batas 2 jam.
+  ///
+  /// JUJUR SOAL BATASNYA: sapuan ini berjalan di sisi klien, dari daftar pesan
+  /// yang sedang dimuat. Dua akibatnya, dan keduanya disebut apa adanya:
+  ///   * ia hanya berjalan selama ada orang yang membuka ruang obrolannya —
+  ///     lokasi yang dibagikan lalu ruangnya tidak pernah dibuka lagi tidak
+  ///     pernah ditarik dari database;
+  ///   * ia hanya melihat [ChatService.kBatasPesanPerRuang] pesan terakhir,
+  ///     jadi lokasi yang lebih tua dari itu tidak terjangkau.
+  /// Yang benar-benar menegakkan janji "hilang dalam 2 jam" adalah tampilan,
+  /// yang menyembunyikan lokasi kedaluwarsa walau barisnya masih ada. Sapuan
+  /// ini yang membuat barisnya ikut hilang — dan kutipan yang mengutipnya ikut
+  /// bersih, sebab ia lewat [ChatService.unsendMessage].
+  Future<void> _sapuLokasiKedaluwarsa(List<ChatMessage> msgs) async {
+    final now = DateTime.now().toUtc();
+    for (final m in msgs) {
+      if (m.isDeleted || m.attachmentType != 'location') continue;
+      if (!kedaluwarsaLokasi(
+        createdAt: m.createdAt,
+        now: now,
+        attachmentType: m.attachmentType,
+      )) {
+        continue;
+      }
+      // Ditambahkan SEBELUM await: itulah yang menahan permintaan kembar,
+      // sebab seluruh perulangan ini berjalan sebelum await pertama selesai.
+      if (!_lokasiSudahDimintaTarik.add(m.id)) continue;
+
+      try {
+        await ChatService.unsendMessage(
+          messageId: m.id,
+          reason: 'Berbagi lokasi telah kedaluwarsa (otomatis ditarik demi privasi)',
+        );
+      } catch (e) {
+        // Dikeluarkan lagi supaya putaran berikutnya mencoba sekali lagi —
+        // lokasi yang gagal ditarik tidak boleh dibiarkan tampak sebagai
+        // lokasi yang sudah aman.
+        _lokasiSudahDimintaTarik.remove(m.id);
+        debugPrint('Tarik lokasi kedaluwarsa dilewati: $e');
+      }
+    }
+  }
 
   /// Mode grup: room_id datang dari pemanggil, bukan dihitung dari dua NPM.
   bool get _isGroup => widget.groupRoomId != null && widget.groupRoomId!.isNotEmpty;
@@ -89,6 +205,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   late String _groupName;
   String? _groupPhotoUrl;
   late int _groupMemberCount;
+
+  /// Peran pemilik akun ini di grup. Null berarti belum diketahui, dan selama
+  /// belum diketahui tombol admin — termasuk "Buat Survei" — disembunyikan.
+  /// Menampilkannya lebih dulu lalu ditolak server hanya membuat bingung.
+  bool? _isGroupAdmin;
+
+  /// Keadaan survei grup: daftar surveinya, seluruh suaranya, dan jumlah
+  /// anggota. Disimpan di layar, bukan di dalam StreamBuilder, karena
+  /// pengisian dan penyematan diperbarui lebih dulu di layar ini lalu
+  /// dikembalikan bila server menolak.
+  PollState _pollState = const PollState();
+
+  /// Pemicu penyegaran lembar survei yang sedang terbuka.
+  ///
+  /// Lembar itu hidup di rute terpisah, jadi `setState` di sini tidak
+  /// membangunnya ulang. Nilainya sendiri tidak berarti apa-apa — yang
+  /// dibaca adalah [_pollState] terbaru setiap kali angka ini berubah.
+  final ValueNotifier<int> _pollRevisi = ValueNotifier<int>(0);
+
+  /// Menyegarkan survei tiap 3 detik. Dibatalkan di dispose — tanpa itu,
+  /// setiap ruang grup yang pernah dibuka akan terus menembak server.
+  Timer? _pollTimer;
+  bool _pollSedangMemuat = false;
 
   @override
   void initState() {
@@ -115,6 +254,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       // Status baca grup disimpan per anggota (last_read_at), bukan pada
       // kolom `is_read` pesan.
       ChatService.markGroupRead(groupId: _groupId, myNpm: widget.myNpm);
+      _muatPeranGrup();
+      _muatSurvei();
+      _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _muatSurvei());
     } else {
       _roomId = ChatService.getRoomId(widget.myNpm, widget.targetNpm);
       ChatService.markMessagesAsRead(roomId: _roomId, myNpm: widget.myNpm);
@@ -159,6 +301,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     if (text.isEmpty) return;
     _msgController.clear();
 
+    // Kutipan dipegang sekarang dan mode balas LANGSUNG ditutup, bukan setelah
+    // await. Kalau tidak, dua ketukan cepat pada tombol kirim akan mengirim dua
+    // balasan yang sama-sama mengutip pesan yang sama.
+    final targetBalas = _replyTarget;
+    if (targetBalas != null) setState(() => _replyTarget = null);
+    final kutipan = targetBalas == null ? null : _kutipanDari(targetBalas);
+
     try {
       await ChatService.sendTextMessage(
         roomId: _roomId,
@@ -170,6 +319,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         receiverNpm: _isGroup ? null : widget.targetNpm,
         receiverName: _isGroup ? null : widget.targetName,
         content: text,
+        replyToId: kutipan?.id,
+        replyToSender: kutipan?.sender,
+        replyToPreview: kutipan?.preview,
+        replyToType: kutipan?.type,
       );
       _scrollToBottom();
     } catch (e) {
@@ -181,13 +334,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (!mounted) return;
       // Kembalikan teksnya supaya tidak perlu diketik ulang.
       if (_msgController.text.trim().isEmpty) _msgController.text = text;
+      // Kembalikan juga mode balasnya: menggeser ulang gelembung yang tadi
+      // hanya karena pengiriman gagal itu menyebalkan.
+      if (targetBalas != null && _replyTarget == null) {
+        setState(() => _replyTarget = targetBalas);
+      }
       // Sebabnya ditampilkan APA ADANYA, bukan ditebak. Menuduh "Anda mungkin
       // sudah tidak menjadi anggota grup" padahal masalahnya kolom database
       // yang belum dimigrasi menyesatkan siapa pun yang menelusurinya — dan
       // itu sempat terjadi.
+      final sebab = _shortReason(e);
+      // Kolom kutipan yang belum ada adalah sebab yang paling gampang
+      // ditelusuri sendiri, jadi ditambahkan penunjuk berkasnya. Ini BUKAN
+      // tebakan: yang dicocokkan adalah nama kolomnya sendiri, dan galat asli
+      // dari server tetap ditampilkan di atasnya.
+      final petunjuk = sebab.contains('reply_to_')
+          ? '\n\nFitur balas butuh supabase/chat_reply.sql dijalankan di Supabase.'
+          : '';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Pesan gagal terkirim.\n${_shortReason(e)}'),
+          content: Text('Pesan gagal terkirim.\n$sebab$petunjuk'),
           backgroundColor: Colors.red,
           duration: const Duration(seconds: 8),
         ),
@@ -205,7 +371,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       maxHeight: 1024,
       imageQuality: 70,
     );
+    // Batal memilih gambar bukan alasan membuang mode balas — pengguna hampir
+    // pasti mengulanginya.
     if (picked == null) return;
+
+    final targetBalas = _replyTarget;
+    final kutipan = targetBalas == null ? null : _kutipanDari(targetBalas);
 
     setState(() => _isUploading = true);
     try {
@@ -222,7 +393,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         receiverNpm: _isGroup ? null : widget.targetNpm,
         receiverName: _isGroup ? null : widget.targetName,
         isImage: true,
+        replyToId: kutipan?.id,
+        replyToSender: kutipan?.sender,
+        replyToPreview: kutipan?.preview,
+        replyToType: kutipan?.type,
       );
+      // Baru dilepas setelah benar-benar terkirim; di blok catch sengaja
+      // dibiarkan menyala supaya tinggal menekan kirim lagi.
+      if (mounted && targetBalas != null) setState(() => _replyTarget = null);
       _scrollToBottom();
     } catch (e) {
       if (mounted) {
@@ -232,6 +410,56 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       }
     } finally {
       if (mounted) setState(() => _isUploading = false);
+    }
+  }
+
+  /// Membuka lembar pemilih stiker, lalu mengirim yang diketuk.
+  ///
+  /// Ini jalur pengiriman paling ringan di layar ini: tidak ada berkas yang
+  /// dibaca dari perangkat dan tidak ada unggahan. Stiker yang dipilih sudah
+  /// lama ada di penyimpanan server — yang dikirim hanya tautannya.
+  Future<void> _kirimStiker() async {
+    if (_isUploading || _isGettingLocation || _isLocationLocked) return;
+
+    final stiker = await showStickerPickerSheet(context: context);
+    // Ditutup tanpa memilih: bukan alasan membuang mode balas, sama seperti
+    // batal memilih gambar.
+    if (stiker == null) return;
+    if (!mounted) return;
+
+    final targetBalas = _replyTarget;
+    final kutipan = targetBalas == null ? null : _kutipanDari(targetBalas);
+
+    try {
+      await ChatService.sendStickerMessage(
+        roomId: _roomId,
+        senderNpm: widget.myNpm,
+        senderName: widget.myName,
+        // Pesan grup TIDAK punya satu penerima: baris tanpa receiver itulah
+        // yang menandainya sebagai pesan grup.
+        receiverNpm: _isGroup ? null : widget.targetNpm,
+        receiverName: _isGroup ? null : widget.targetName,
+        imageUrl: stiker.imageUrl,
+        replyToId: kutipan?.id,
+        replyToSender: kutipan?.sender,
+        replyToPreview: kutipan?.preview,
+        replyToType: kutipan?.type,
+      );
+      // Baru dilepas setelah benar-benar terkirim — pola yang sama dengan
+      // lampiran gambar. Di blok catch sengaja dibiarkan menyala supaya tinggal
+      // menekan stikernya lagi.
+      if (mounted && targetBalas != null) setState(() => _replyTarget = null);
+      _scrollToBottom();
+    } catch (e) {
+      debugPrint('Gagal mengirim stiker: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Stiker gagal terkirim.\n${_shortReason(e)}'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 8),
+        ),
+      );
     }
   }
 
@@ -280,7 +508,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
       );
 
-      await ChatService.sendLocationMessage(
+      final targetBalas = _replyTarget;
+      final kutipan = targetBalas == null ? null : _kutipanDari(targetBalas);
+
+      final terkirim = await ChatService.sendLocationMessage(
         roomId: _roomId,
         senderNpm: widget.myNpm,
         senderName: widget.myName,
@@ -290,7 +521,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         receiverName: _isGroup ? null : widget.targetName,
         latitude: position.latitude,
         longitude: position.longitude,
+        replyToId: kutipan?.id,
+        replyToSender: kutipan?.sender,
+        replyToPreview: kutipan?.preview,
+        replyToType: kutipan?.type,
       );
+
+      // `terkirim` bernilai false bila pengiriman ditelan pembatas 5 detik.
+      // Itu bukan galat, tetapi juga bukan alasan membuang mode balas — pesan
+      // yang tidak pernah terkirim tidak boleh ikut menghabiskan kutipannya.
+      if (terkirim && mounted && targetBalas != null) {
+        setState(() => _replyTarget = null);
+      }
 
       _scrollToBottom();
     } catch (e) {
@@ -308,6 +550,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  /// HANYA untuk lampiran gambar. Stiker sengaja tidak bisa diketuk untuk
+  /// diperbesar — lihat komentar di cabang stiker `_buildChatBubble`.
   void _openFullScreenImage(String imageUrl, String senderName) {
     Navigator.push(
       context,
@@ -320,13 +564,512 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  /// Kutipan yang akan ikut terkirim untuk pesan berikutnya, atau null bila
+  /// tidak sedang membalas — atau bila pesan asalnya ternyata sudah ditarik.
+  ///
+  /// Keadaan pesan asal dibaca ULANG dari daftar terbaru, bukan dari [asal]
+  /// yang tertangkap saat tombol Balas ditekan. Ini bukan kehati-hatian
+  /// berlebih: kutipan adalah SALINAN yang tersimpan permanen, sedangkan
+  /// pembersihan kutipan hanya berjalan sekali — persis saat penarikannya
+  /// terjadi. Orang yang menekan Balas lalu pesannya ditarik sebelum ia sempat
+  /// mengirim masih memegang salinan lamanya; tanpa pembacaan ulang di sini,
+  /// isi yang sudah ditarik ikut terawetkan selamanya di baris balasannya, dan
+  /// penarikan itu kehilangan artinya tanpa satu pun galat muncul.
+  ({String id, String sender, String preview, String type})? _kutipanDari(ChatMessage asal) {
+    final terkini = _pesanTerkini(asal.id) ?? asal;
+
+    // Ditarik berarti kutipannya tidak jadi dipasang sama sekali. Memasangnya
+    // sebagai "Pesan ini telah ditarik" hanya menambah baris yang tidak
+    // menerangkan apa pun, sedangkan isi pesannya tetap terkirim seperti biasa.
+    if (terkini.isDeleted) {
+      // Diberitahukan, bukan didiamkan: pengirimnya mengetik dengan kutipan
+      // masih terpampang di layar, dan balasan yang tiba-tiba terkirim tanpa
+      // kutipan akan terbaca seperti aplikasi yang mengabaikannya.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Pesan yang dibalas sudah ditarik — '
+                'balasan dikirim tanpa kutipan.'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+      return null;
+    }
+
+    final now = DateTime.now().toUtc();
+    final kedaluwarsa = kedaluwarsaLokasi(
+      createdAt: terkini.createdAt,
+      now: now,
+      attachmentType: terkini.attachmentType,
+    );
+    return (
+      id: terkini.id,
+      sender: labelPengirimKutipan(
+        isMe: terkini.senderNpm == widget.myNpm,
+        senderName: terkini.senderName,
+      ),
+      preview: pratinjauKutipan(
+        attachmentType: terkini.attachmentType,
+        content: terkini.content,
+        isDeleted: terkini.isDeleted,
+        isLocationExpired: kedaluwarsa,
+      ),
+      type: jenisKutipan(
+        attachmentType: terkini.attachmentType,
+        isDeleted: terkini.isDeleted,
+        isLocationExpired: kedaluwarsa,
+      ),
+    );
+  }
+
+  // ── Survei ────────────────────────────────────────────────────────────────
+
+  /// Menyegarkan peran pemilik akun ini di grup.
+  ///
+  /// Dibaca dari daftar anggotanya, bukan dari `widget.groupMemberCount` —
+  /// jumlah anggota tidak menerangkan peran siapa pun.
+  Future<void> _muatPeranGrup() async {
+    if (_groupId.isEmpty) return;
+    try {
+      final anggota = await ChatGroupService.getGroupMembers(_groupId);
+      if (!mounted) return;
+      final saya = anggota.where((m) => m.npm.trim() == widget.myNpm.trim());
+      setState(() {
+        _isGroupAdmin = saya.isNotEmpty && saya.first.isAdmin;
+      });
+    } catch (e) {
+      debugPrint('Peran grup tidak terbaca: $e');
+    }
+  }
+
+  /// Satu putaran pembacaan keadaan survei.
+  Future<void> _muatSurvei() async {
+    if (_groupId.isEmpty || _pollSedangMemuat) return;
+    _pollSedangMemuat = true;
+    try {
+      // Keadaan yang sedang tampil ikut dikirim: bagian yang gagal dibaca
+      // dipertahankan apa adanya, bukan diganti kosong.
+      final hasil = await ChatPollService.fetchPollState(_groupId, sebelumnya: _pollState);
+      if (!mounted) return;
+      _pasangSurvei(hasil);
+    } finally {
+      _pollSedangMemuat = false;
+    }
+  }
+
+  /// Memasang keadaan survei yang baru, dan memberi tahu lembar tersemat.
+  ///
+  /// `setState` di layar ini TIDAK menyentuh isi lembar survei: lembar itu
+  /// hidup di rute terpisah, sehingga kartunya akan tetap memperlihatkan
+  /// keadaan saat ia dibuka. Tanpa [_pollRevisi], menekan opsi atau tombol
+  /// Tutup/Sematkan di dalam lembar tampak tidak melakukan apa pun — padahal
+  /// perubahannya sudah tersimpan di server.
+  void _pasangSurvei(PollState baru) {
+    setState(() => _pollState = baru);
+    _pollRevisi.value++;
+  }
+
+  ChatPoll? _surveiUntukPesan(ChatMessage msg) => _pollState.pollById(msg.pollId);
+
+  bool _bolehMengelolaSurvei(ChatPoll poll) => bolehMengelolaSurvei(
+        poll: poll,
+        myNpm: widget.myNpm,
+        isAdmin: _isGroupAdmin == true,
+      );
+
+  /// Menyimpan suara: mengganti keadaan di layar lebih dulu, lalu menulis ke
+  /// server, dan mengembalikannya bila server menolak.
+  ///
+  /// Dibalik urutannya dari sekadar menunggu server, sebab daftar survei baru
+  /// disegarkan tiap 3 detik — tanpa pembaruan di muka, orang yang baru menekan
+  /// pilihannya akan melihat pilihannya belum berubah selama tiga detik.
+  Future<void> _kirimSuara(
+    ChatPoll poll, {
+    int? optionIndex,
+    String? answerText,
+  }) async {
+    if (poll.isClosed) return;
+
+    final sebelum = _pollState;
+    final daftar = List<ChatPollVote>.from(_pollState.votesFor(poll.id))
+      ..removeWhere((v) => v.voterNpm.trim() == widget.myNpm.trim());
+
+    final pilihanBaru = optionIndex ?? suaraSaya(sebelum.votesFor(poll.id), widget.myNpm)?.optionIndex;
+    final teksBaru = (answerText ?? '').trim().isEmpty
+        ? suaraSaya(sebelum.votesFor(poll.id), widget.myNpm)?.answerText
+        : answerText!.trim();
+
+    daftar.add(ChatPollVote(
+      pollId: poll.id,
+      voterNpm: widget.myNpm,
+      voterName: widget.myName,
+      optionIndex: pilihanBaru,
+      answerText: teksBaru,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    ));
+
+    _pasangSurvei(PollState(
+      polls: sebelum.polls,
+      votes: {...sebelum.votes, poll.id: daftar},
+      memberCount: sebelum.memberCount,
+    ));
+
+    try {
+      await ChatPollService.castVote(
+        pollId: poll.id,
+        voterNpm: widget.myNpm,
+        voterName: widget.myName,
+        optionIndex: pilihanBaru,
+        answerText: teksBaru,
+      );
+      _muatSurvei();
+    } catch (e) {
+      if (!mounted) return;
+      _pasangSurvei(sebelum);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Suara gagal disimpan.\n${_shortReason(e)}'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  Future<void> _tutupSurvei(ChatPoll poll) async {
+    final konfirmasi = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tutup survei?'),
+        content: const Text(
+          'Setelah ditutup, tidak ada lagi yang bisa mengisi. Rekapannya tetap '
+          'terbaca, tetapi survei tidak bisa dibuka kembali dari aplikasi.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+    if (konfirmasi != true || !mounted) return;
+
+    final sebelum = _pollState;
+    _pasangSurvei(PollState(
+      polls: sebelum.polls
+          .map((p) => p.id == poll.id ? p.copyWith(closedAt: DateTime.now()) : p)
+          .toList(),
+      votes: sebelum.votes,
+      memberCount: sebelum.memberCount,
+    ));
+
+    try {
+      await ChatPollService.closePoll(poll.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Survei ditutup.'), duration: Duration(seconds: 2)),
+        );
+      }
+      _muatSurvei();
+    } catch (e) {
+      if (!mounted) return;
+      _pasangSurvei(sebelum);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal menutup survei.\n${_shortReason(e)}'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _sematkanSurvei(ChatPoll poll) async {
+    final semat = !poll.pinned;
+    final sebelum = _pollState;
+
+    // Satu grup hanya punya satu survei tersemat, jadi menyematkan yang ini
+    // sekaligus melepas yang lain — di layar maupun di database.
+    _pasangSurvei(PollState(
+      polls: sebelum.polls
+          .map((p) => p.id == poll.id ? p.copyWith(pinned: semat) : p.copyWith(pinned: false))
+          .toList(),
+      votes: sebelum.votes,
+      memberCount: sebelum.memberCount,
+    ));
+
+    try {
+      await ChatPollService.setPinned(groupId: _groupId, pollId: poll.id, pinned: semat);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(semat ? 'Survei disematkan di atas.' : 'Sematan survei dilepas.'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+      _muatSurvei();
+    } catch (e) {
+      if (!mounted) return;
+      _pasangSurvei(sebelum);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal menyematkan survei.\n${_shortReason(e)}'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  /// Membuka lembar "Buat Survei".
+  Future<void> _buatSurvei() async {
+    if (_isGroupAdmin != true) return;
+    final survei = await showCreatePollSheet(
+      context: context,
+      roomId: _roomId,
+      groupId: _groupId,
+      myNpm: widget.myNpm,
+      myName: widget.myName,
+    );
+    if (survei == null || !mounted) return;
+    _muatSurvei();
+    _scrollToBottom();
+  }
+
+  /// Membuka kartu survei di dalam lembar tersendiri.
+  ///
+  /// Bilah tersemat sengaja membuka lembar, bukan menggulir ke pesannya.
+  /// Menyematkan gunanya supaya survei bertahan berhari-hari — dan dalam sehari
+  /// kartunya pasti sudah tergeser keluar dari 100 pesan yang dimuat, sehingga
+  /// menggulir ke pesan akan gagal justru pada kasus utamanya.
+  void _bukaLembarSurvei(ChatPoll poll) {
+    final adaDiRiwayat = _pesanTampil.any((m) => m.id == (poll.messageId ?? ''));
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // Kartu yang sama persis dengan yang di riwayat, sehingga
+                // rekapan dan isiannya tidak pernah berbeda di dua tempat.
+                //
+                // Dibalut ValueListenableBuilder karena lembar ini hidup di
+                // rute terpisah: tanpa itu kartunya membeku pada keadaan saat
+                // dibuka, dan menekan opsi atau Tutup di sini tampak tidak
+                // melakukan apa pun walau perubahannya sudah tersimpan.
+                ValueListenableBuilder<int>(
+                  valueListenable: _pollRevisi,
+                  builder: (_, __, ___) {
+                    // Dibaca ulang dari keadaan terbaru, bukan dari `poll`
+                    // yang tertangkap saat bilah tersemat diketuk — kalau
+                    // tidak, tanda "tersemat" dan "ditutup" ikut membeku.
+                    final terkini = _pollState.pollById(poll.id) ?? poll;
+                    final bolehKelola = _bolehMengelolaSurvei(terkini);
+                    return SingleChildScrollView(
+                      child: ChatPollCard(
+                        // Kunci tetap memakai id, bukan revisi: kalau ikut
+                        // berubah, kartunya dibangun ulang dari nol dan
+                        // ketikan jawaban yang sedang berjalan ikut hilang.
+                        key: ValueKey('sheet-${terkini.id}'),
+                        poll: terkini,
+                        votes: _pollState.votesFor(terkini.id),
+                        myNpm: widget.myNpm,
+                        memberCount: _pollState.memberCount,
+                        bolehMengelola: bolehKelola,
+                        onVote: ({int? optionIndex, String? answerText}) => _kirimSuara(
+                          terkini,
+                          optionIndex: optionIndex,
+                          answerText: answerText,
+                        ),
+                        onClosePoll: () => _tutupSurvei(terkini),
+                        onPin: () => _sematkanSurvei(terkini),
+                      ),
+                    );
+                  },
+                ),
+                if (adaDiRiwayat)
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _lompatKePesan(poll.messageId ?? '');
+                    },
+                    icon: const Icon(Icons.arrow_downward_rounded, size: 16),
+                    label: const Text('Lihat di riwayat obrolan'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Mulai membalas [msg]: panel kutipan muncul di atas kotak ketik.
+  void _mulaiBalas(ChatMessage msg) {
+    final now = DateTime.now().toUtc();
+    // Pesan yang sudah ditarik tidak bisa dibalas — yang akan terlihat di
+    // kutipan hanya keterangan "telah ditarik", dan itu tidak menerangkan apa
+    // pun kepada pembacanya.
+    if (msg.isDeleted ||
+        kedaluwarsaLokasi(createdAt: msg.createdAt, now: now, attachmentType: msg.attachmentType)) {
+      return;
+    }
+    setState(() {
+      _replyTarget = msg;
+      // Mode tandai dan mode balas tidak pernah dipakai bersamaan; menyisakan
+      // yang lama hanya membuat layar bingung dibaca.
+      _selectedMessages.clear();
+    });
+    _inputFocus.requestFocus();
+  }
+
+  void _batalBalas() {
+    if (_replyTarget == null) return;
+    setState(() => _replyTarget = null);
+  }
+
+  /// Menggulir ke pesan yang dikutip lalu mengedipkannya sekejap.
+  ///
+  /// Pesan asal bisa saja sudah tidak ada di riwayat yang dimuat (ruang obrolan
+  /// hanya memuat 100 pesan terakhir), dan itu keterangan yang jujur — lebih
+  /// baik daripada diam tanpa penjelasan.
+  Future<void> _lompatKePesan(String idPesan) async {
+    if (!mounted || idPesan.isEmpty) return;
+
+    final daftar = _pesanTampil;
+    final indeks = daftar.indexWhere((m) => m.id == idPesan);
+    if (indeks < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pesan asli tidak ada di riwayat yang sedang dimuat.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    final kunci = _messageKeys[idPesan];
+    final konteks = kunci?.currentContext;
+    if (konteks != null) {
+      await Scrollable.ensureVisible(
+        konteks,
+        duration: const Duration(milliseconds: 300),
+        alignment: 0.4,
+        curve: Curves.easeOut,
+      );
+    } else {
+      await _cariPesanDenganBagiDua(daftar, indeks);
+    }
+
+    if (!mounted) return;
+    setState(() => _highlightedMessageId = idPesan);
+    await Future.delayed(const Duration(milliseconds: 1500));
+    if (!mounted) return;
+    setState(() => _highlightedMessageId = null);
+  }
+
+  /// Mencari posisi gulir sebuah pesan di dalam daftar yang hanya membangun
+  /// baris yang terlihat di layar.
+  ///
+  /// `ListView.builder` tidak membangun baris di luar layar, jadi kunci pesan
+  /// yang jauh belum punya konteks dan `Scrollable.ensureVisible` tidak bisa
+  /// dipakai langsung. Menebak dari perbandingan indeks saja juga meleset:
+  /// tinggi gelembung tidak seragam — gambar 190 px, lokasi lebih tinggi lagi,
+  /// teks satu baris jauh lebih pendek.
+  ///
+  /// Karena itu tebakannya diperbaiki berulang: lompat ke satu titik, lihat
+  /// pesan indeks berapa saja yang benar-benar terbangun, lalu persempit
+  /// rentangnya seperti pencarian bagi dua. Dibatasi [maksPutaran] putaran
+  /// supaya tidak pernah berputar tanpa henti.
+  Future<void> _cariPesanDenganBagiDua(List<ChatMessage> daftar, int indeksTarget) async {
+    final posisi = _scrollController.hasClients ? _scrollController.position : null;
+    if (posisi == null) return;
+
+    const maksPutaran = 8;
+    double batasBawah = 0;
+    double batasAtas = 1;
+
+    // Tebakan awal: perbandingan indeks. Untuk percakapan yang isinya seragam
+    // (kebanyakan teks pendek) tebakan ini sering langsung tepat.
+    double fraksi = daftar.length <= 1 ? 0.0 : indeksTarget / (daftar.length - 1);
+
+    for (var putaran = 0; putaran < maksPutaran; putaran++) {
+      final maks = _scrollController.position.maxScrollExtent;
+      if (maks <= 0) return;
+      _scrollController.jumpTo((fraksi * maks).clamp(0.0, maks));
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+
+      final kunci = _messageKeys[daftar[indeksTarget].id];
+      final konteks = kunci?.currentContext;
+      // Penjagaannya pada konteksnya sendiri, bukan pada State: setelah
+      // `endOfFrame` di atas, barisnya bisa saja sudah dibuang dari pohon
+      // widget walaupun layar ini masih hidup.
+      if (konteks != null && konteks.mounted) {
+        await Scrollable.ensureVisible(
+          konteks,
+          duration: const Duration(milliseconds: 250),
+          alignment: 0.4,
+          curve: Curves.easeOut,
+        );
+        return;
+      }
+
+      // Pesan mana saja yang terbangun setelah lompatan tadi.
+      int terbangunTerkecil = -1;
+      int terbangunTerbesar = -1;
+      for (var i = 0; i < daftar.length; i++) {
+        if (_messageKeys[daftar[i].id]?.currentContext != null) {
+          if (terbangunTerkecil < 0) terbangunTerkecil = i;
+          terbangunTerbesar = i;
+        }
+      }
+      if (terbangunTerkecil < 0) return;
+
+      if (indeksTarget < terbangunTerkecil) {
+        // Sudah terlalu jauh ke bawah.
+        batasAtas = fraksi;
+      } else if (indeksTarget > terbangunTerbesar) {
+        // Belum cukup jauh.
+        batasBawah = fraksi;
+      } else {
+        return;
+      }
+      if ((batasAtas - batasBawah).abs() < 0.01) return;
+      fraksi = (batasBawah + batasAtas) / 2;
+    }
+  }
+
   void _showMessageOptions(ChatMessage msg, bool isMe) {
     if (msg.isDeleted) return;
 
     final isLocation = msg.attachmentType == 'location';
-    final canModify = isMe && msg.canModify;
+    // Pesan survei TIDAK boleh disunting: menyunting `content` akan membuat
+    // pertanyaan di pesan berbeda dari pertanyaan di baris surveinya, dan
+    // kartunya akan menampilkan pertanyaan yang berbeda dari yang dibaca di
+    // daftar obrolan.
+    final isPoll = msg.isPoll;
+    final canModify = isMe && msg.canModify && !isPoll;
     // Lokasi terkini selalu bisa di-unsend kapan saja demi privasi
     final canUnsend = isMe && (msg.canModify || isLocation);
+    final survei = isPoll ? _surveiUntukPesan(msg) : null;
 
     showModalBottomSheet(
       context: context,
@@ -340,7 +1083,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           child: SafeArea(
             child: Wrap(
               children: [
-                if (msg.content != null && msg.attachmentType != 'image')
+                ListTile(
+                  leading: const Icon(Icons.reply, color: Color(0xFF0D47A1)),
+                  title: const Text('Balas'),
+                  subtitle: const Text('Kutip pesan ini di balasan Anda'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _mulaiBalas(msg);
+                  },
+                ),
+                // Stiker dikecualikan bersama gambar: `content`-nya hanya
+                // berisi kata "Stiker" yang diisi agar aplikasi versi lama
+                // menampilkan sesuatu yang masuk akal. Menyalinnya tidak ada
+                // gunanya.
+                if (msg.content != null &&
+                    msg.attachmentType != 'image' &&
+                    msg.attachmentType != 'sticker')
                   ListTile(
                     leading: const Icon(Icons.copy),
                     title: Text(isLocation ? 'Salin Koordinat GPS' : 'Salin Teks'),
@@ -352,7 +1110,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       );
                     },
                   ),
-                if (canModify && msg.attachmentType != 'image' && !isLocation)
+                // Stiker dikecualikan seperti gambar. Tanpa ini, orang bisa
+                // menyunting kata "Stiker" di baliknya sementara gambarnya
+                // tetap — pesan yang tampak berubah padahal tidak.
+                if (canModify &&
+                    msg.attachmentType != 'image' &&
+                    msg.attachmentType != 'sticker' &&
+                    !isLocation)
                   ListTile(
                     leading: const Icon(Icons.edit, color: Colors.blue),
                     title: const Text('Edit Pesan'),
@@ -360,6 +1124,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     onTap: () {
                       Navigator.pop(ctx);
                       _showEditDialog(msg);
+                    },
+                  ),
+                if (survei != null && _bolehMengelolaSurvei(survei))
+                  ListTile(
+                    leading: const Icon(Icons.push_pin, color: Color(0xFF0D47A1)),
+                    title: Text(survei.pinned ? 'Lepas Sematan Survei' : 'Sematkan Survei ke Atas'),
+                    subtitle: const Text('Pertanyaannya bertahan di bilah atas ruang obrolan'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _sematkanSurvei(survei);
+                    },
+                  ),
+                if (survei != null && !survei.isClosed && _bolehMengelolaSurvei(survei))
+                  ListTile(
+                    leading: const Icon(Icons.lock_outline, color: Colors.red),
+                    title: const Text(
+                      'Tutup Survei',
+                      style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text('Rekapannya tetap terbaca, tetapi tidak bisa diisi lagi'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _tutupSurvei(survei);
                     },
                   ),
                 if (canUnsend)
@@ -372,7 +1159,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     subtitle: Text(
                       isLocation
                           ? 'Hapus koordinat lokasi demi privasi untuk semua orang'
-                          : 'Hapus pesan untuk semua orang',
+                          : (isPoll
+                              ? 'Menarik pesan ini sekaligus menutup surveinya'
+                              : 'Hapus pesan untuk semua orang'),
                     ),
                     onTap: () {
                       Navigator.pop(ctx);
@@ -420,14 +1209,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   void _confirmUnsend(ChatMessage msg) {
     final isLocation = msg.attachmentType == 'location';
+    final isPoll = msg.isPoll;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isLocation ? 'Tarik Lokasi Terkini?' : 'Tarik Pesan?'),
+        title: Text(
+          isLocation
+              ? 'Tarik Lokasi Terkini?'
+              : (isPoll ? 'Tarik Pesan Survei?' : 'Tarik Pesan?'),
+        ),
         content: Text(
           isLocation
               ? 'Lokasi GPS Anda akan langsung dihapus dan ditarik dari obrolan untuk semua orang demi menjaga privasi.'
-              : 'Pesan ini akan ditarik untuk semua orang dalam obrolan.',
+              : (isPoll
+                  ? 'Pesan ini akan ditarik untuk semua orang, dan surveinya ikut ditutup — '
+                      'tidak ada lagi yang bisa mengisi. Rekapannya tetap terbaca.'
+                  : 'Pesan ini akan ditarik untuk semua orang dalam obrolan.'),
         ),
         actions: [
           TextButton(
@@ -438,12 +1235,33 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () async {
               Navigator.pop(ctx);
-              await ChatService.unsendMessage(
+              final kutipanBersih = await ChatService.unsendMessage(
                 messageId: msg.id,
                 reason: isLocation
                     ? 'Lokasi telah ditarik oleh pengirim'
                     : 'Pesan ini telah ditarik',
               );
+              // Ditariknya pesan juga menutup surveinya: kartunya sudah tidak
+              // bisa dipakai mengisi, jadi membiarkannya tetap terbuka hanya
+              // menyisakan bilah tersemat yang buntu.
+              if (isPoll) {
+                await ChatPollService.closePollsForMessages([msg.id]);
+                _muatSurvei();
+              }
+              // Pesannya sudah hilang, tetapi kalau kutipannya gagal
+              // dibersihkan, isinya masih terbaca di balasan orang lain. Itu
+              // disebutkan, bukan dibiarkan tampak seperti penarikan yang
+              // berhasil sepenuhnya.
+              if (!kutipanBersih && mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Pesan ditarik, tetapi kutipan pada balasan '
+                        'lain gagal dibersihkan. Coba tarik ulang sebentar lagi.'),
+                    backgroundColor: Colors.orange,
+                    duration: Duration(seconds: 5),
+                  ),
+                );
+              }
             },
             child: const Text('Tarik Pesan', style: TextStyle(color: Colors.white)),
           ),
@@ -457,6 +1275,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _msgController.dispose();
     _scrollController.dispose();
     _searchController.dispose();
+    _inputFocus.dispose();
+    _pollTimer?.cancel();
     super.dispose();
   }
 
@@ -507,6 +1327,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       final idsToDelete = _selectedMessages.keys.toList();
       setState(() => _selectedMessages.clear());
       await ChatService.deleteMultipleMessages(idsToDelete);
+      // Pesan survei yang dihapus massal ikut menutup surveinya. Barisnya
+      // benar-benar hilang dari database, jadi tidak ada lagi kartu yang bisa
+      // dipakai mengisi — survei yang masih terbuka hanya akan menyisakan
+      // bilah tersemat yang tidak bisa dibuka dari mana pun.
+      await ChatPollService.closePollsForMessages(idsToDelete);
+      _muatSurvei();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('$count pesan berhasil dihapus'), duration: const Duration(seconds: 2)),
@@ -737,6 +1563,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       actions: [
         if (_selectedMessages.length == 1) ...[
           IconButton(
+            icon: const Icon(Icons.reply_rounded, color: Colors.white),
+            tooltip: 'Balas',
+            onPressed: () {
+              final singleMsg = _selectedMessages.values.first;
+              setState(() => _selectedMessages.clear());
+              _mulaiBalas(singleMsg);
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.copy_rounded, color: Colors.white),
             tooltip: 'Salin Teks',
             onPressed: () {
@@ -924,18 +1759,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 final msgs = List<ChatMessage>.from(snapshot.data!)
                   ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
-                // Otomatis unsend lokasi yang sudah melewati batas waktu 2 jam (120 menit)
-                final nowUtc = DateTime.now().toUtc();
-                for (final m in msgs) {
-                  if (!m.isDeleted && m.attachmentType == 'location') {
-                    if (nowUtc.difference(m.createdAt.toUtc()).inMinutes >= 120) {
-                      ChatService.unsendMessage(
-                        messageId: m.id,
-                        reason: 'Berbagi lokasi telah kedaluwarsa (otomatis ditarik demi privasi)',
-                      );
-                    }
-                  }
-                }
+                // Lokasi yang melewati batas 2 jam ditarik otomatis. Dipanggil
+                // dari sini karena build adalah satu-satunya tempat yang
+                // menerima daftar pesan terbaru; penjaga di dalam metodenya
+                // yang memastikan tiap pesan hanya sekali ditarik.
+                _sapuLokasiKedaluwarsa(msgs);
 
                 // Scroll ke bawah hanya saat pertama kali membuka obrolan
                 if (!_hasInitialScrolled && msgs.isNotEmpty) {
@@ -952,6 +1780,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ? msgs
                     : msgs.where((m) => (m.content ?? '').toLowerCase().contains(_searchQuery)).toList();
 
+                // Rujukan data terakhir untuk callback yang hidup di luar build
+                // (ketukan pada kutipan, yang perlu mencari posisi pesan asal).
+                // Sengaja TANPA setState: tulisannya tidak memicu pembangunan
+                // ulang apa pun, hanya menyimpan daftar yang barusan digambar.
+                _pesanTampil = displayMsgs;
+                // Daftar yang BELUM disaring pencarian. Dipakai untuk memeriksa
+                // keadaan pesan asal: saat pencarian aktif, pesan yang sudah
+                // ditarik tidak ikut cocok dengan kata kuncinya, sehingga
+                // pembacaan lewat daftar tersaring akan menyimpulkan pesannya
+                // "tidak ada" — dan kutipannya kembali menampilkan isi yang
+                // seharusnya sudah hilang.
+                _pesanSemua = msgs;
+
+                final nowUtc = DateTime.now().toUtc();
                 ChatMessage? pinnedLocation;
                 for (int i = msgs.length - 1; i >= 0; i--) {
                   final isLoc = msgs[i].attachmentType == 'location';
@@ -966,6 +1808,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   children: [
                     if (pinnedLocation != null && !_isSearching)
                       _buildPinnedLocationBanner(pinnedLocation),
+                    // Survei tersemat dibaca dari daftar surveinya sendiri, bukan
+                    // dari pesan yang termuat — lihat _bukaLembarSurvei.
+                    if (_pollState.pinned != null && !_isSearching)
+                      _buildPinnedPollBanner(_pollState.pinned!),
                     Expanded(
                       child: msgs.isEmpty
                           ? Center(
@@ -1005,9 +1851,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     final msg = displayMsgs[i];
                                     final isMe = msg.senderNpm == widget.myNpm;
                                     final isSelected = _selectedMessages.containsKey(msg.id);
+                                    final isDisorot = _highlightedMessageId == msg.id;
                                     return Container(
-                                      color: isSelected ? const Color(0x280D47A1) : Colors.transparent,
-                                      child: _buildChatBubble(msg, isMe),
+                                      // Kunci per pesan: dipakai menggulir ke
+                                      // pesan asal saat kutipan diketuk.
+                                      key: _kunciPesan(msg.id),
+                                      color: isDisorot
+                                          ? const Color(0x550D47A1)
+                                          : (isSelected ? const Color(0x280D47A1) : Colors.transparent),
+                                      child: SwipeToReply(
+                                        // Dikunci per id supaya draf geseran
+                                        // tidak hilang saat stream menyegarkan
+                                        // daftarnya tiap 2 detik.
+                                        key: ValueKey<String>(msg.id),
+                                        // Saat mode tandai menyala, geseran
+                                        // hanya akan bertabrakan dengan
+                                        // ketukan pemilihan.
+                                        enabled: _selectedMessages.isEmpty,
+                                        onReply: () => _mulaiBalas(msg),
+                                        child: _buildChatBubble(msg, isMe),
+                                      ),
                                     );
                                   },
                                 ),
@@ -1017,8 +1880,138 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               },
             ),
           ),
+          // Panel kutipan duduk persis di atas bilah input, memakai latar
+          // halaman yang sama supaya tidak terbaca sebagai kotak kedua.
+          // Dibaca dari salinan terbarunya, bukan dari objek yang tertangkap
+          // saat Balas ditekan: pesan yang ditarik setelah itu harus langsung
+          // terbaca "telah ditarik" di panel ini, bukan tetap memperlihatkan
+          // isinya sampai layar ditutup.
+          if (_replyTarget != null)
+            _buildReplyBanner(_pesanTerkini(_replyTarget!.id) ?? _replyTarget!),
           _buildInputBar(),
         ],
+      ),
+    );
+  }
+
+  /// Bilah survei tersemat di atas daftar pesan.
+  ///
+  /// Mengetuknya membuka lembar berisi kartu surveinya — BUKAN menggulir ke
+  /// pesannya. Menyematkan gunanya menahan survei berhari-hari, dan selama itu
+  /// kartunya pasti sudah tergeser keluar dari 100 pesan yang dimuat.
+  Widget _buildPinnedPollBanner(ChatPoll poll) {
+    final penjawab = jumlahPenjawab(_pollState.votesFor(poll.id));
+    final anggota = _pollState.memberCount;
+    final sudahSayaIsi = suaraSaya(_pollState.votesFor(poll.id), widget.myNpm) != null;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(15),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _bukaLembarSurvei(poll),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8EFF9),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    poll.isClosed ? Icons.lock_outline : Icons.poll_outlined,
+                    size: 18,
+                    color: const Color(0xFF0D47A1),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.push_pin, size: 11, color: Colors.black45),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              poll.isClosed ? 'Survei Tersemat (ditutup)' : 'Survei Tersemat',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF202124),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        poll.question,
+                        style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        anggota > 0
+                            ? '$penjawab dari $anggota menjawab'
+                            : '$penjawab orang menjawab',
+                        style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: poll.canVote ? const Color(0xFF0D47A1) : Colors.grey.shade400,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        poll.canVote ? Icons.how_to_vote_outlined : Icons.visibility_outlined,
+                        size: 13,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        !poll.canVote
+                            ? 'Lihat'
+                            : (sudahSayaIsi ? 'Ubah' : 'Isi'),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1133,6 +2126,44 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  /// Kotak kutipan di dalam gelembung balasan.
+  ///
+  /// [gelap] menandakan kotaknya berada di dalam gelembung biru milik sendiri,
+  /// sehingga warnanya harus terang — bukan soal selera, teks gelap di atas
+  /// biru tua tidak terbaca sama sekali.
+  Widget _buildQuotedBlock(ChatMessage msg, bool gelap) {
+    final idAsal = msg.replyToId ?? '';
+    final now = DateTime.now().toUtc();
+
+    // Pesan asal yang masih termuat ikut diperiksa, bukan hanya kolom
+    // `reply_to_type`. Dua sebab: database yang belum menjalankan
+    // supabase/chat_reply.sql tidak punya kolom itu, dan penarikan yang gagal
+    // menular ke kutipan tetap harus terlihat di sini.
+    //
+    // Dibaca dari daftar TANPA saringan pencarian. Kalau memakai daftar yang
+    // tersaring, mengetik kata kunci apa pun akan menyembunyikan pesan yang
+    // sudah ditarik dari daftar itu — lalu kutipannya kembali menampilkan isi
+    // yang seharusnya sudah dinyatakan hilang.
+    final asal = _pesanTerkini(idAsal);
+    final asalDitarik = asal != null &&
+        (asal.isDeleted ||
+            kedaluwarsaLokasi(
+              createdAt: asal.createdAt,
+              now: now,
+              attachmentType: asal.attachmentType,
+            ));
+
+    final ditarik = msg.replyToType == 'deleted' || asalDitarik;
+
+    return ChatQuoteBubble(
+      label: (msg.replyToSender ?? '').trim(),
+      preview: msg.replyToPreview ?? '',
+      jenis: ditarik ? 'deleted' : (msg.replyToType ?? 'text'),
+      gelap: gelap,
+      onTap: () => _lompatKePesan(idAsal),
+    );
+  }
+
   Widget _buildChatBubble(ChatMessage msg, bool isMe) {
     final nowUtc = DateTime.now().toUtc();
     final isLocation = msg.attachmentType == 'location';
@@ -1168,7 +2199,147 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ),
                     ),
                   ),
+                // Kutipan berlatar terang: kartu lokasi ini duduk langsung di
+                // atas latar layar, bukan di dalam gelembung berwarna.
+                if (msg.isReply) _buildQuotedBlock(msg, false),
                 _buildLocationCard(msg, isMe),
+                const SizedBox(height: 3),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    timeStr,
+                    style: const TextStyle(fontSize: 10, color: Colors.grey),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Cabang survei berdiri sendiri, setingkat cabang lokasi di atas, dan
+    // BUKAN di dalam gelembung. Kartunya berwarna terang dan punya sasaran
+    // ketuk sendiri; menaruhnya di dalam gelembung biru milik sendiri
+    // menghasilkan teks gelap di atas biru tua yang tidak terbaca.
+    final survei = _surveiUntukPesan(msg);
+    if (!isDeleted && msg.isPoll && survei != null) {
+      return Align(
+        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          child: GestureDetector(
+            onLongPress: () => _toggleSelectMessage(msg),
+            onTap: () {
+              if (_selectedMessages.isNotEmpty) {
+                _toggleSelectMessage(msg);
+              }
+            },
+            child: Column(
+              crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              children: [
+                if (_isGroup && !isMe && msg.senderName.trim().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      msg.senderName,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0D47A1),
+                      ),
+                    ),
+                  ),
+                // Kutipannya berlatar terang, sama seperti pada kartu lokasi:
+                // keduanya duduk langsung di atas latar layar.
+                if (msg.isReply) _buildQuotedBlock(msg, false),
+                ChatPollCard(
+                  // Dikunci per id survei supaya jawaban teks yang sedang
+                  // diketik tidak ikut terbuang saat daftar pesan menyegar
+                  // sendiri tiap 2 detik.
+                  key: ValueKey('poll-${survei.id}'),
+                  poll: survei,
+                  votes: _pollState.votesFor(survei.id),
+                  myNpm: widget.myNpm,
+                  memberCount: _pollState.memberCount,
+                  bolehMengelola: _bolehMengelolaSurvei(survei),
+                  onVote: ({int? optionIndex, String? answerText}) =>
+                      _kirimSuara(survei, optionIndex: optionIndex, answerText: answerText),
+                  onClosePoll: () => _tutupSurvei(survei),
+                  onPin: () => _sematkanSurvei(survei),
+                ),
+                const SizedBox(height: 3),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    timeStr,
+                    style: const TextStyle(fontSize: 10, color: Colors.grey),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Cabang stiker, setingkat cabang survei dan lokasi di atas, dan BUKAN di
+    // dalam gelembung. Stiker punya latar transparan sendiri; membungkusnya
+    // dengan balon biru/putih membuat gambarnya tampak seperti ditempel di atas
+    // kotak, bukan seperti stiker. Ini juga yang membuat stiker kiriman sendiri
+    // dan kiriman orang lain tampil sama.
+    //
+    // Pesan yang sudah ditarik tidak sampai ke sini: `unsendMessage` sudah
+    // mengosongkan `attachment_type`-nya, jadi ia jatuh ke gelembung biasa dan
+    // tampil sebagai keterangan abu-abu.
+    if (!isDeleted &&
+        msg.attachmentType == 'sticker' &&
+        (msg.attachmentUrl ?? '').trim().isNotEmpty) {
+      final gambarStiker = msg.attachmentUrl!.trim();
+      return Align(
+        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          child: GestureDetector(
+            // `opaque`, bukan bawaan `deferToChild`.
+            //
+            // Stikernya sendiri tidak punya latar dan tidak punya gestur, jadi
+            // tanpa ini sentuhan pada gambarnya diteruskan ke bawah dan tidak
+            // ada yang menerimanya — tekan lama untuk membalas jadi mati di
+            // persis bagian yang paling wajar ditekan. Lebih buruk lagi selama
+            // gambarnya masih dimuat atau gagal dimuat: saat itu
+            // CachedNetworkImage membungkus isinya dengan IgnorePointer,
+            // sehingga tidak ada satu pun bagian blok ini yang bisa disentuh.
+            behavior: HitTestBehavior.opaque,
+            onLongPress: () => _toggleSelectMessage(msg),
+            onTap: () {
+              if (_selectedMessages.isNotEmpty) {
+                _toggleSelectMessage(msg);
+              }
+            },
+            child: Column(
+              crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              children: [
+                if (_isGroup && !isMe && msg.senderName.trim().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      msg.senderName,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0D47A1),
+                      ),
+                    ),
+                  ),
+                // Kutipannya berlatar terang, sama seperti pada kartu lokasi:
+                // keduanya duduk langsung di atas latar layar.
+                if (msg.isReply) _buildQuotedBlock(msg, false),
+                // Tanpa onTap, dan itu disengaja: mengetuk stiker TIDAK
+                // membuka tampilan penuh layar seperti pada lampiran gambar.
+                // Menekan lama tetap membuka menu pesan, dan geser tetap
+                // membalas — dua kebiasaan obrolan yang tidak berubah.
+                ChatStickerBubble(imageUrl: gambarStiker),
                 const SizedBox(height: 3),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -1211,6 +2382,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           child: Column(
             crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
             children: [
+              // Pesan yang sudah ditarik tidak lagi memperlihatkan kutipannya:
+              // seluruh gelembungnya sudah berubah jadi keterangan penarikan,
+              // dan kutipan di atasnya hanya menyisakan kotak yang membingungkan
+              // (teks gelap di atas latar abu-abu milik pesan ditarik).
+              if (msg.isReply && !isDeleted) _buildQuotedBlock(msg, isMe),
               // Nama pengirim hanya perlu di grup, dan hanya pada pesan orang
               // lain — di obrolan 1:1 lawan bicaranya sudah tampil di judul.
               if (_isGroup && !isMe && msg.senderName.trim().isNotEmpty)
@@ -1261,20 +2437,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     child: Stack(
                       alignment: Alignment.bottomRight,
                       children: [
-                        Image.network(
-                          msg.attachmentUrl!,
+                        // NetImage, bukan Image.network — aturan yang sama
+                        // dengan penampil penuh layar di bawah. Di PWA, foto
+                        // gelembung ini dulu berubah gelap atau hilang tiap
+                        // kali layar obrolan dibuka ulang.
+                        NetImage(
+                          imageUrl: msg.attachmentUrl!,
                           height: 190,
                           width: double.infinity,
                           fit: BoxFit.cover,
-                          loadingBuilder: (context, child, loadingProgress) {
-                            if (loadingProgress == null) return child;
-                            return Container(
-                              height: 190,
-                              color: Colors.black12,
-                              child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                            );
-                          },
-                          errorBuilder: (_, __, ___) => Container(
+                          placeholder: (_, __) => Container(
+                            height: 190,
+                            color: Colors.black12,
+                            child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                          ),
+                          errorWidget: (_, __, ___) => Container(
                             height: 120,
                             color: Colors.black12,
                             child: const Center(child: Icon(Icons.broken_image, size: 40)),
@@ -1516,74 +2693,81 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
-  Widget _buildInputBar() {
-    final isLocked = _isUploading || _isGettingLocation || _isLocationLocked;
+  /// Panel "Membalas ..." di atas kotak ketik.
+  ///
+  /// Warnanya sengaja memakai latar yang sama dengan bilah input supaya keduanya
+  /// terbaca sebagai satu bidang, bukan dua kotak bertumpuk.
+  Widget _buildReplyBanner(ChatMessage target) {
+    final now = DateTime.now().toUtc();
+    final kedaluwarsa = kedaluwarsaLokasi(
+      createdAt: target.createdAt,
+      now: now,
+      attachmentType: target.attachmentType,
+    );
+    final pratinjau = pratinjauKutipan(
+      attachmentType: target.attachmentType,
+      content: target.content,
+      isDeleted: target.isDeleted,
+      isLocationExpired: kedaluwarsa,
+    );
+    final label = labelPengirimKutipan(
+      isMe: target.senderNpm == widget.myNpm,
+      senderName: target.senderName,
+    );
+    final jenis = jenisKutipan(
+      attachmentType: target.attachmentType,
+      isDeleted: target.isDeleted,
+      isLocationExpired: kedaluwarsa,
+    );
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      color: Theme.of(context).cardColor,
-      child: SafeArea(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: IconButton(
-                icon: Icon(
-                  Icons.photo,
-                  color: isLocked ? Colors.grey : const Color(0xFF0D47A1),
-                ),
-                tooltip: 'Kirim Gambar',
-                onPressed: isLocked ? null : _pickAndSendImage,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: IconButton(
-                icon: Icon(
-                  Icons.location_on,
-                  color: isLocked ? Colors.grey : Colors.redAccent,
-                ),
-                tooltip: 'Bagikan Lokasi',
-                onPressed: isLocked ? null : _handleShareLocation,
-              ),
-            ),
-            Expanded(
-              child: Container(
-                margin: const EdgeInsets.symmetric(vertical: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: Colors.grey.shade300),
-                ),
-                child: TextField(
-                  controller: _msgController,
-                  keyboardType: TextInputType.multiline,
-                  minLines: 1,
-                  maxLines: 5,
-                  style: const TextStyle(fontSize: 14),
-                  decoration: const InputDecoration(
-                    hintText: 'Tulis pesan...',
-                    hintStyle: TextStyle(color: Colors.grey, fontSize: 13.5),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.symmetric(vertical: 10),
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: IconButton(
-                icon: const Icon(Icons.send_rounded, color: Color(0xFF0D47A1)),
-                tooltip: 'Kirim',
-                onPressed: _handleSendText,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return ChatReplyBanner(
+      label: label,
+      preview: pratinjau,
+      jenis: jenis,
+      onClose: _batalBalas,
+      onTap: _inputFocus.requestFocus,
+    );
+  }
+
+  /// Apakah pilihan "Survei" boleh ditawarkan di lembar lampiran.
+  ///
+  /// Hanya untuk admin grup, dan hanya setelah perannya benar-benar diketahui
+  /// (`null` = belum). Menampilkan pilihan yang pasti ditolak hanya membuat
+  /// bingung.
+  bool get _bolehSurvei => _isGroup && _isGroupAdmin == true;
+
+  /// Membuka lembar lampiran, lalu menjalankan pilihan yang diketuk.
+  ///
+  /// Bilah ketiknya sendiri hanya punya satu tombol lampiran sejak tata
+  /// letaknya dirapikan — lihat lib/widgets/chat_composer.dart untuk alasannya.
+  Future<void> _bukaLampiran() async {
+    if (_isUploading || _isGettingLocation || _isLocationLocked) return;
+
+    final jenis = await showChatAttachSheet(
+      context: context,
+      bolehSurvei: _bolehSurvei,
+    );
+    if (jenis == null) return; // Dibatalkan — bukan galat.
+    if (!mounted) return;
+
+    switch (jenis) {
+      case JenisLampiran.gambar:
+        await _pickAndSendImage();
+      case JenisLampiran.lokasi:
+        await _handleShareLocation();
+      case JenisLampiran.survei:
+        await _buatSurvei();
+    }
+  }
+
+  Widget _buildInputBar() {
+    return ChatComposer(
+      controller: _msgController,
+      focusNode: _inputFocus,
+      isLocked: _isUploading || _isGettingLocation || _isLocationLocked,
+      onLampiran: _bukaLampiran,
+      onStiker: _kirimStiker,
+      onKirim: _handleSendText,
     );
   }
 }
@@ -1761,14 +2945,26 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
               boundaryMargin: const EdgeInsets.all(20),
               minScale: 0.5,
               maxScale: 4.0,
-              child: Image.network(
-                widget.imageUrl,
+              // NetImage, bukan Image.network.
+              //
+              // Di PWA, `Image.network` memakai elemen `<img>` milik mesin
+              // Flutter, dan elemen itu dikosongkan begitu handle gambarnya
+              // dilepas — sehingga gambar yang masih ditahan RepaintBoundary
+              // tercetak hitam atau hilang setelah layar ini ditutup dan
+              // dibuka lagi. NetImage mengambil byte-nya lalu mendekode di
+              // Dart, jadi tidak bergantung pada elemen itu. Aturan ini berlaku
+              // untuk SELURUH gambar jaringan di aplikasi; uraian lengkapnya
+              // ada di kepala lib/widgets/net_image.dart.
+              //
+              // Tanpa memCacheWidth: penampil ini bisa di-zoom sampai 4x, dan
+              // batas ukuran dekode akan membuat hasil zoom-nya kabur.
+              child: NetImage(
+                imageUrl: widget.imageUrl,
                 fit: BoxFit.contain,
-                loadingBuilder: (context, child, progress) {
-                  if (progress == null) return child;
-                  return const Center(child: CircularProgressIndicator(color: Colors.white));
-                },
-                errorBuilder: (_, __, ___) => const Center(
+                fadeInDuration: Duration.zero,
+                placeholder: (_, __) =>
+                    const Center(child: CircularProgressIndicator(color: Colors.white)),
+                errorWidget: (_, __, ___) => const Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
