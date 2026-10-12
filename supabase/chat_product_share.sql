@@ -10,8 +10,8 @@
 -- versi lama menampilkannya sebagai pesan teks biasa.
 --
 -- Cara membaca hasilnya: jalankan seluruh berkas, lalu baca HANYA tabel
--- terakhir yang muncul. Semua baris 1-4 harus LULUS sebelum aplikasi dipakai.
--- Baris 5 boleh INFO: itu daftar hak akses untuk ditinjau, bukan uji lulus.
+-- terakhir yang muncul. Semua baris 1-5 harus LULUS sebelum aplikasi dipakai.
+-- Baris 6 boleh INFO: itu daftar hak akses untuk ditinjau, bukan uji lulus.
 -- ===========================================================================
 
 
@@ -46,8 +46,8 @@ create index if not exists idx_chat_messages_product
 -- ===========================================================================
 -- BAGIAN B — PEMERIKSAAN MANDIRI
 --   Jalankan berkas ini, lalu baca HANYA tabel terakhir yang muncul.
---   Baris 1-4 harus LULUS. Kalau ada yang GAGAL, JANGAN rilis aplikasinya.
---   Baris 5 boleh INFO: itu daftar hak akses untuk ditinjau, bukan uji lulus.
+--   Baris 1-5 harus LULUS. Kalau ada yang GAGAL, JANGAN rilis aplikasinya.
+--   Baris 6 boleh INFO: itu daftar hak akses untuk ditinjau, bukan uji lulus.
 -- ===========================================================================
 
 drop table if exists _cek_kartu_barang;
@@ -103,9 +103,42 @@ select 4, 'Indeks idx_chat_messages_product ada',
 from pg_indexes
 where schemaname = 'public' and indexname = 'idx_chat_messages_product';
 
--- 5. INFO: siapa saja yang boleh menulis kolom ini.
+-- 5. Tidak ada CHECK constraint yang menolak nilai 'produk'.
+--
+--    Kolom ini hanya berguna kalau nilainya boleh ditulis, dan nilai
+--    `attachment_type` dipakai bergantian oleh versi aplikasi yang berbeda
+--    ('image', 'sticker', 'poll', kini 'produk'). Bila tabel `chat_messages`
+--    dahulu dibuat lewat dashboard Supabase dan bukan lewat berkas di folder
+--    ini, bisa ada CHECK constraint yang mendaftar nilai yang diizinkan
+--    secara eksplisit — di situ 'produk' ditolak server sebelum kolomnya
+--    sempat terisi, dan yang terlihat di aplikasi hanyalah pengiriman yang
+--    gagal tanpa sebab yang jelas.
+--
+--    Yang diperiksa hanya constraint yang benar-benar MENYEBUT
+--    attachment_type; definisinya ditampilkan apa adanya di catatan supaya
+--    bisa ditinjau. Constraint yang sudah memuat 'produk' tetap LULUS.
 insert into _cek_kartu_barang
-select 5, 'Hak akses kolom (tinjau, bukan uji)',
+select 5, 'Tidak ada CHECK constraint yang menolak ''produk''',
+  case
+    when count(*) filter (
+           where pg_get_constraintdef(c.oid) not ilike '%produk%'
+         ) = 0 then 'LULUS'
+    else 'GAGAL'
+  end,
+  coalesce(
+    string_agg(c.conname || ': ' || pg_get_constraintdef(c.oid), ' | '),
+    'tidak ada CHECK constraint yang menyebut attachment_type')
+from pg_constraint c
+join pg_class t on t.oid = c.conrelid
+join pg_namespace n on n.oid = t.relnamespace
+where n.nspname = 'public'
+  and t.relname = 'chat_messages'
+  and c.contype = 'c'
+  and pg_get_constraintdef(c.oid) ilike '%attachment_type%';
+
+-- 6. INFO: siapa saja yang boleh menulis kolom ini.
+insert into _cek_kartu_barang
+select 6, 'Hak akses kolom (tinjau, bukan uji)',
   'INFO',
   coalesce(string_agg(distinct grantee, ', '), 'tidak ada grant eksplisit — '
     'mengikuti hak tabel chat_messages')
@@ -119,3 +152,33 @@ from _cek_kartu_barang
 order by no;
 
 drop table if exists _cek_kartu_barang;
+
+
+-- ===========================================================================
+-- BAGIAN C — HANYA BILA BARIS 5 BERBUNYI "GAGAL"
+--
+-- Sengaja ditulis sebagai KOMENTAR, bukan kode yang ikut berjalan: `drop
+-- constraint` adalah satu-satunya tindakan yang dapat merusak di berkas ini
+-- (ia membuang aturan yang mungkin sengaja dipasang), dan nama serta isi
+-- constraint-nya baru diketahui setelah baris 5 diperiksa. Menjalankannya
+-- otomatis berarti membuang aturan yang belum pernah dibaca.
+--
+-- Bila baris 5 GAGAL: catatannya sudah memuat nama constraint beserta seluruh
+-- definisinya. Salin daftar nilai yang ADA di definisi itu, tambahkan 'produk',
+-- lalu jalankan dua perintah berikut dengan nama constraint tersebut.
+--
+-- Contoh — samakan daftar nilainya dengan definisi yang muncul di catatan,
+-- JANGAN memakai daftar contoh ini apa adanya:
+--
+-- alter table public.chat_messages
+--   drop constraint chat_messages_attachment_type_check;
+--
+-- alter table public.chat_messages
+--   add constraint chat_messages_attachment_type_check
+--   check (attachment_type is null or attachment_type = any (array[
+--     'image', 'file', 'location', 'sticker', 'poll', 'produk'
+--   ]));
+--
+-- Sesudah itu jalankan ulang SELURUH berkas ini: baris 5 harus berubah
+-- menjadi LULUS.
+-- ===========================================================================
