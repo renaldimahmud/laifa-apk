@@ -1,5 +1,96 @@
 # Catatan Rilis
 
+## [1.0.14+15] — 2026-10-12
+
+### Fitur Baru
+
+- **Kartu barang BUMK di dalam obrolan.** Menekan "Kirim pesan ke penjual" di
+  BUMK Marketplace kini membuka ruang obrolan dengan **pertanyaan pembukanya
+  sudah tertulis** di kotak ketik — beserta nama dan harga barangnya — disertai
+  satu **kartu barang yang terkirim di awal**, supaya penjual tahu barang mana
+  yang dimaksud sejak pesan pertama. Sebelumnya obrolannya terbuka kosong dan
+  penjual hanya menerima "Halo" tanpa keterangan, padahal satu penjual bisa
+  memasang beberapa iklan sekaligus.
+  - Drafnya **tidak terkirim sendiri**: yang terkirim harus tetap pesan yang
+    dilihat dan disetujui pengirimnya. Ia menghemat pengetikan, bukan
+    menggantikan keputusan.
+  - Kartunya kecil — foto, nama, dan harga saja. Ia **penanda** barang yang
+    sedang dibicarakan, bukan salinan layar produk; keterangan lengkapnya sudah
+    ikut terkirim sebagai pesan teks di bawahnya. Mengetuknya membuka rincian
+    iklannya, dan rinciannya **diambil ulang dari database**, bukan disalin dari
+    ringkasan yang menempel di pesannya — harganya bisa sudah berubah.
+  - Iklan yang dihapus penjualnya **tidak menghapus percakapannya**: pesannya
+    menunjuk iklan itu lewat rujukan lunak, dan kartunya berubah menjadi
+    keterangan "Iklan sudah tidak ada".
+  - Pesan kartu **tetap terbaca sebagai pesan teks biasa** oleh aplikasi versi
+    lama, oleh daftar obrolan, notifikasi, dan kutipan balasan — yang
+    menggemukannya menjadi kartu hanyalah versi aplikasi yang sudah mengenalnya.
+
+- **Daftar kontak obrolan kini bertab.** Tab **Terbaru** berisi seluruh
+  percakapan yang benar-benar sudah ada pesannya, berurut waktu, seperti di
+  WhatsApp; lalu tab **Grup**; lalu satu tab per semester yang di dalamnya
+  dipisah lagi per program studi.
+  - Tab yang sedang dibuka diingat sebagai **kunci** tab, bukan nomor urutnya.
+    Nomor urut bergeser begitu ada angkatan baru terdaftar, dan tanpa ini
+    pilihan pemakainya ikut bergeser tanpa ia minta.
+  - Pemisahan Manajemen (S1) / KP (D3) / Manajemen (S2) memakai kolom `prodi`
+    di tabel anggota, dan **ditebak dari bentuk NIM** selama kolom itu belum
+    terbaca. NIM saja tidak cukup: angkatan 24 dan 25 berisi mahasiswa S1
+    maupun S2, sehingga tanpa kolom itu pemisahannya salah tanpa terlihat.
+  - Kontak yang program studinya belum diketahui **tetap muncul** di daftar —
+    tidak hilang, dan tidak berpindah tab di depan mata pemakainya begitu
+    datanya tiba.
+
+- **Mengetuk notifikasi kini membuka tujuannya**, bukan sekadar membuka
+  aplikasi di layar terakhir. Balon pesan pribadi membuka ruang obrolannya,
+  balon grup membuka grupnya — dan judulnya menyebut **nama grupnya**, sebab
+  "di grup" saja tidak menerangkan ruang mana yang harus dibuka — sedangkan
+  balon komentar membuka kolom komentar kiriman yang dimaksud.
+
+### Perbaikan
+
+- **Tombol Segarkan di beranda akhirnya benar-benar menyegarkan.** Tombol itu
+  dulu hanya memuat ulang daftar buku dan pengumuman, sedangkan halaman
+  linimasa — halaman yang sedang dilihat pemakainya — tidak tersentuh sama
+  sekali, sehingga terasa mati. Selama bekerja, ikonnya berganti tanda putar,
+  ketukan beruntun diabaikan, dan hasilnya diberitahukan lewat pesan singkat,
+  supaya "tidak ada kiriman baru" tidak disangka gagal.
+- **Ketukan notifikasi saat aplikasi masih mati tidak lagi hilang.** Aplikasi
+  yang diluncurkan oleh sebuah ketukan notifikasi tidak melewati jalur yang
+  sama dengan ketukan biasa: balasannya tersimpan sebagai maksud peluncuran,
+  dan itulah yang kini diperiksa.
+- **Notifikasi obrolan dan komentar tidak lagi datang tanpa keterangan.**
+  `payload` ternyata diterima tetapi tidak pernah diteruskan ke plugin
+  notifikasi, jadi ketukannya memang tidak membawa keterangan apa pun — bukan
+  sekadar belum dibaca.
+- **Nama grup diambil satu kali untuk semua notifikasi**, bukan satu kueri per
+  pesan pada setiap putaran pemeriksaan.
+- **Ikon dock diperbesar tanpa menambah tinggi pil.** Ikon tab naik dari 52 ke
+  58 px, dan pertambahannya dibayar dengan menurunkan padding di dalam pil,
+  sehingga **tinggi pil tidak berubah sedikit pun** dan tidak ada layar yang
+  kehilangan ruang. Jarak tepi kiri-kanannya dilebarkan supaya ikonnya merapat
+  seperti dock macOS.
+- **Foto profil tidak lagi ikut mati bila kolom `prodi` belum terbaca.**
+  Permintaan yang menyertakan kolom tanpa hak baca ditolak server SELURUHNYA;
+  permintaannya kini mundur ke daftar kolom lama.
+- Seluruh ikon laci dan tab **digambar ulang dalam ukuran berkas yang lebih
+  kecil**, dan ikon katalog koleksi dibuang bersama menunya yang sudah dihapus.
+
+### Catatan Pemasangan
+
+- **`supabase/chat_product_share.sql` perlu dijalankan lebih dulu** daripada
+  merilis aplikasi ini. Berkas itu menambah satu kolom (`product_id`) beserta
+  indeks parsialnya; tidak ada pesan lama yang tersentuh, dan aplikasi versi
+  lama tetap bekerja tanpa perubahan. Aman dijalankan berulang kali.
+  - Tanpa berkas itu, aplikasi **tetap bisa dipakai seperti biasa**: yang gagal
+    hanyalah pengiriman kartu barang, dan pemakainya diberi petunjuk ke berkas
+    SQL-nya di layar — bukan obrolan yang rusak.
+  - Berkas itu sekaligus memeriksa apakah tabel obrolan punya CHECK constraint
+    yang menolak nilai `attachment_type = 'produk'`. Bila ada, ia berkata
+    **GAGAL** dan mencetak definisi constraint-nya apa adanya untuk ditinjau —
+    inilah satu-satunya hal yang bisa membuat kartu barang ditolak server tanpa
+    sebab yang jelas di layar.
+
 ## [1.0.14+14] — 2026-10-11
 
 ### Fitur Baru
