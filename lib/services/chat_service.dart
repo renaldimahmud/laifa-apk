@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/chat_group.dart';
+import '../utils/chat_produk.dart';
 
 class ChatMessage {
   final String id;
@@ -37,6 +38,14 @@ class ChatMessage {
   /// Kartu survei memakai ini untuk menemukan pertanyaan dan suaranya.
   final String? pollId;
 
+  /// Id iklan BUMK, diisi HANYA pada pesan kartu barang
+  /// (`attachment_type = 'produk'`).
+  ///
+  /// Rujukan lunak: iklan yang dihapus penjualnya TIDAK menghapus pesannya —
+  /// kartunya berubah menjadi keterangan "Iklan sudah tidak ada". Lihat
+  /// supabase/chat_product_share.sql.
+  final String? productId;
+
   ChatMessage({
     required this.id,
     required this.roomId,
@@ -56,6 +65,7 @@ class ChatMessage {
     this.replyToPreview,
     this.replyToType,
     this.pollId,
+    this.productId,
   });
 
   /// Apakah pesan ini membawa survei.
@@ -87,6 +97,7 @@ class ChatMessage {
       replyToPreview: map['reply_to_preview'],
       replyToType: map['reply_to_type'],
       pollId: map['poll_id'],
+      productId: map['product_id'],
     );
   }
 
@@ -109,8 +120,20 @@ class ChatService {
 
   static final Map<String, String> userAvatars = {};
   static final Map<String, String> userRoles = {};
+
+  /// Program studi tiap user, dari `members.prodi`. Dipakai daftar obrolan
+  /// untuk memisahkan Manajemen (S1), KP (D3), dan Manajemen (S2).
+  ///
+  /// NIM saja TIDAK cukup untuk itu: angkatan 24 dan 25 berisi mahasiswa S1
+  /// maupun S2, jadi keduanya hanya terbedakan lewat kolom ini. Bila prodi
+  /// seorang kontak belum ada di sini (mis. barisnya belum termuat), pemanggil
+  /// membaca kode prodi dari NIM-nya sebagai cadangan — lihat
+  /// lib/utils/chat_semester.dart.
+  static final Map<String, String> userProdi = {};
+
   static String? getAvatar(String npm) => userAvatars[npm.trim()];
   static String? getRole(String npm) => userRoles[npm.trim()];
+  static String? getProdi(String npm) => userProdi[npm.trim()];
   
   static final SupabaseClient _client = Supabase.instance.client;
 
@@ -152,23 +175,58 @@ class ChatService {
   }
 
   static Future<void> syncAllAvatars() async {
+    // Sumber tunggal foto profil adalah tabel `members`
+    // (kolom `foto`/`avatar_url`/`foto_url`).
+    // Tabel `chat_profiles` TIDAK menyimpan kolom avatar.
+    //
+    // Kolom `prodi` ikut diminta dalam permintaan yang sama: daftar obrolan
+    // memakainya untuk memisahkan S1/KP/S2, dan satu kueri yang membaca seluruh
+    // tabel jauh lebih murah daripada satu kueri per kontak.
+    List<dynamic> membersList;
+    var prodiTerbaca = true;
     try {
-      // Sumber tunggal foto profil adalah tabel `members`
-      // (kolom `foto`/`avatar_url`/`foto_url`).
-      // Tabel `chat_profiles` TIDAK menyimpan kolom avatar.
-      final membersList = await _client
+      membersList = await _client
           .from('members')
-          .select('npm, foto, avatar_url, foto_url');
-      for (final item in membersList) {
-        final id = item['npm']?.toString().trim();
-        if (id == null || id.isEmpty) continue;
-        final photo = _pickPhoto(item);
-        if (photo != null) {
-          userAvatars[id] = photo;
-        }
-      }
+          .select('npm, foto, avatar_url, foto_url, prodi');
     } catch (e) {
-      debugPrint('Sync all avatars error: $e');
+      // Cadangan yang sama polanya dengan kolom `alumni` di auth_service.dart:
+      // di database yang hak baca kolom `prodi`-nya belum diberikan, permintaan
+      // ini ditolak SELURUHNYA — dan tanpa cadangan ini seluruh foto profil
+      // ikut mati hanya karena satu kolom tambahan.
+      debugPrint('Kolom `prodi` belum terbaca, memakai daftar kolom lama: $e');
+      prodiTerbaca = false;
+      try {
+        membersList =
+            await _client.from('members').select('npm, foto, avatar_url, foto_url');
+      } catch (e2) {
+        debugPrint('Sync all avatars error: $e2');
+        return;
+      }
+    }
+
+    final prodiBaru = <String, String>{};
+    for (final item in membersList) {
+      final id = item['npm']?.toString().trim();
+      if (id == null || id.isEmpty) continue;
+      final photo = _pickPhoto(item);
+      if (photo != null) {
+        userAvatars[id] = photo;
+      }
+      if (prodiTerbaca) {
+        final prodi = item['prodi']?.toString().trim();
+        // Yang kosong dilewati, bukan disimpan sebagai '': pemanggil membedakan
+        // "prodi belum diketahui" (boleh ditebak dari NIM) dari "prodi memang
+        // kosong di database".
+        if (prodi != null && prodi.isNotEmpty) prodiBaru[id] = prodi;
+      }
+    }
+
+    // Diganti SELURUHNYA dan hanya setelah kueri berhasil: kegagalan sesaat
+    // tidak boleh mengosongkan peta prodi yang sudah terisi.
+    if (prodiTerbaca) {
+      userProdi
+        ..clear()
+        ..addAll(prodiBaru);
     }
   }
 
@@ -593,6 +651,42 @@ class ChatService {
       replyToType: replyToType,
     );
     await _client.from('chat_messages').insert(payload);
+  }
+
+  /// Mengirim satu kartu barang BUMK ke sebuah ruang obrolan.
+  ///
+  /// `content`-nya diisi "nama — harga", bukan dikosongkan: aplikasi versi
+  /// lama, daftar obrolan, notifikasi, dan kutipan balasan membacanya sebagai
+  /// pesan teks biasa, sehingga kartunya tidak muncul sebagai baris kosong di
+  /// sana. Yang menggemukannya menjadi kartu hanyalah versi aplikasi yang
+  /// sudah mengenal `attachment_type = 'produk'`.
+  ///
+  /// Menulis `product_id` akan DITOLAK server selama supabase/
+  /// chat_product_share.sql belum dijalankan; pemanggilnya yang menampilkan
+  /// petunjuknya (lihat _kirimKartuProduk di chat_room_screen.dart).
+  static Future<void> sendProductMessage({
+    required String roomId,
+    required String senderNpm,
+    required String senderName,
+    String? receiverNpm,
+    String? receiverName,
+    required RingkasanProduk produk,
+  }) async {
+    await _client.from('chat_messages').insert({
+      'room_id': roomId,
+      'sender_npm': senderNpm,
+      'sender_name': senderName,
+      'receiver_npm': receiverNpm,
+      'receiver_name': receiverName,
+      'content': isiPesanKartuProduk(produk),
+      'attachment_type': 'produk',
+      // Foto barangnya dipasang sebagai tautan lampiran supaya versi aplikasi
+      // yang belum mengenal kartu ini pun menampilkan gambarnya, bukan kotak
+      // kosong.
+      'attachment_url': produk.gambar,
+      'product_id': produk.id,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    });
   }
 
   static Future<void> editMessage({

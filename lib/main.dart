@@ -1,5 +1,6 @@
 import 'theme/app_theme.dart';
 import 'services/notification_listener_service.dart';
+import 'services/notification_router.dart';
 import 'services/local_notification_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -86,6 +87,9 @@ class _PerpusSTIELMAppState extends State<PerpusSTIELMApp> with WidgetsBindingOb
           return MaterialApp(
             title: 'Perpus STIELM',
             debugShowCheckedModeBanner: false,
+            // Dipakai notifikasi untuk membuka layar dari luar pohon widget —
+            // lihat NotificationRouter.
+            navigatorKey: NotificationRouter.navigatorKey,
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
             themeMode: themeProvider.themeMode,

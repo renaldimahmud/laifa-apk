@@ -16,6 +16,7 @@ import 'book_location_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/notification_listener_service.dart';
+import '../services/notification_router.dart';
 import '../services/book_service.dart';
 import '../services/auth_service.dart';
 import '../services/settings_service.dart';
@@ -45,6 +46,12 @@ class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<FeedScreenState> _feedScreenKey = GlobalKey<FeedScreenState>();
   DateTime? _lastBackPressTime;
 
+  /// Sedang menyegarkan beranda dari tombol Segarkan.
+  ///
+  /// Dipakai dua tempat yang harus seirama: ikon tombolnya berubah jadi tanda
+  /// putar selama menunggu, dan ketukan berikutnya diabaikan sampai selesai.
+  bool _isRefreshing = false;
+
   Future<void> _minimizeApp() async {
     try {
       await _nativeChannel.invokeMethod('minimizeApp');
@@ -73,7 +80,14 @@ class _HomeScreenState extends State<HomeScreen> {
     
       ChatService.syncAllAvatars().then((_) {
         if (mounted) setState(() {});
-      });});
+      });
+
+      // Ketukan notifikasi yang membuka aplikasi dari keadaan mati ditahan
+      // NotificationRouter sampai layar ini berdiri. Diteruskan di sini, BUKAN
+      // dari splash: layar splash menimpa rute di atasnya saat ia berpindah,
+      // sehingga ruang obrolan yang dibuka terlalu dini akan langsung hilang.
+      NotificationRouter.prosesTertunda();
+    });
 
     _searchFocusNode.addListener(() {
       if (_searchFocusNode.hasFocus && !_showFilterPanel) {
@@ -108,18 +122,50 @@ class _HomeScreenState extends State<HomeScreen> {
     return trimmed;
   }
 
-  void _refreshAll(BookService bookService) {
-    bookService.fetchBooks();
-    Provider.of<AnnouncementService>(context, listen: false).fetchAnnouncements();
-    final auth = Provider.of<AuthService>(context, listen: false);
-          NotificationListenerService.startListening(
+  Future<void> _refreshAll(BookService bookService) async {
+    // Penjaga ketukan ganda: menyegarkan berarti beberapa permintaan sekaligus,
+    // dan menekan tombolnya dua kali beruntun tidak perlu menggandakannya.
+    if (_isRefreshing) return;
+    setState(() => _isRefreshing = true);
+
+    try {
+      bookService.fetchBooks();
+      Provider.of<AnnouncementService>(context, listen: false).fetchAnnouncements();
+      final auth = Provider.of<AuthService>(context, listen: false);
+      NotificationListenerService.startListening(
         explicitUserId: auth.currentNpm,
         explicitUserName: auth.currentNama,
       );
-  
-      ChatService.syncAllAvatars().then((_) {
-        if (mounted) setState(() {});
-      });}
+
+      await ChatService.syncAllAvatars();
+
+      // Linimasa ikut disegarkan, dan inilah bagian yang dulu hilang: tombol
+      // Segarkan hanya memuat ulang buku dan pengumuman, sedangkan kiriman di
+      // halaman beranda — yang sedang dilihat pemakainya — tidak tersentuh
+      // sama sekali, sehingga tombolnya terasa tidak berfungsi.
+      //
+      // Dipanggil lewat kunci karena linimasa adalah anak widget di dalam
+      // IndexedStack: menekan tombol di layar ini tidak membangun ulang
+      // dirinya.
+      final linimasa = _feedScreenKey.currentState;
+      if (linimasa != null) await linimasa.segarkanLinimasa();
+
+      if (mounted) setState(() {});
+    } finally {
+      if (mounted) setState(() => _isRefreshing = false);
+    }
+
+    if (!mounted) return;
+    // Diberitahukan, bukan didiamkan: tanpa ini tidak ada satu pun tanda yang
+    // berubah di layar kalau ternyata tidak ada kiriman baru, dan pemakainya
+    // kembali menekan tombolnya karena mengira gagal.
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Beranda disegarkan.'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
 
   void _showNotificationDrawer(BuildContext context, AuthService authService) {
     final myId = (authService.currentNpm ?? '').trim();
@@ -498,9 +544,22 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.refresh_rounded, size: 22),
+            // Selama menyegarkan, ikonnya berganti jadi tanda putar — inilah
+            // umpan balik yang paling dekat dengan jarinya. Tombolnya
+            // dimatikan sekalian supaya ketukan beruntun tidak menumpuk
+            // permintaan.
+            icon: _isRefreshing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.refresh_rounded, size: 22),
             tooltip: 'Segarkan',
-            onPressed: () => _refreshAll(bookService),
+            onPressed: _isRefreshing ? null : () => _refreshAll(bookService),
           ),
           PopupMenuButton<String>(
             onSelected: (value) {
@@ -1604,7 +1663,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/absen_mandiri_perpus.png',
+                      imagePath: 'assets/images/widget_ikon/absensi_mandiri_perpus.png',
                       label: 'Absen Mandiri Perpus',
                       isHighlight: true,
                       iconColor: const Color(0xFF047857),
@@ -1871,14 +1930,19 @@ class _HomeScreenState extends State<HomeScreen> {
         : (iconColor ?? (emphasized ? _drawerHighlight : _drawerText));
 
     // Sisi ikon. Ikon laci adalah squircle yang sama dengan ikon di dock, dan
-    // 48 px inilah ukuran yang membuat deretannya terbaca sebagai kumpulan
-    // aplikasi — bukan daftar teks berikon kecil.
-    const double side = 48;
+    // 56 px inilah ukuran yang membuat deretannya terbaca sebagai kumpulan
+    // aplikasi — bukan daftar teks berikon kecil. Tetap di bawah 1/3 lebar
+    // tepi-terkeci ponsel supaya namanya tidak terdesak.
+    //
+    // Naik dari 48 ke 56 bersamaan dengan menyusutnya padding tegak barisnya:
+    // ikonnya membesar, tetapi jarak dari satu ikon ke ikon berikutnya tetap
+    // seperti semula — deretannya jadi lebih padat tanpa jadi lebih panjang.
+    const double side = 56;
 
     return Padding(
       // Sorotan ditarik masuk dari tepi laci; inilah yang membuat barisnya
       // terbaca sebagai pilihan, bukan tombol selebar panel.
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
       child: Material(
         // Halaman yang sedang dibuka diberi "well" tipis ala sidebar macOS —
         // penanda posisi, bukan cuma warna hurufnya. Latarnya WAJIB lewat
@@ -1895,7 +1959,9 @@ class _HomeScreenState extends State<HomeScreen> {
           highlightColor: Colors.transparent,
           hoverColor: _drawerSplash.withValues(alpha: 0.05),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            // Tegaknya 8, bukan 12: itulah yang merapatkan deretan ikon ke
+            // jarak semula setelah ikonnya sendiri naik ke 56 px.
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               children: [
                 SizedBox(
@@ -1922,7 +1988,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Text(
                     label,

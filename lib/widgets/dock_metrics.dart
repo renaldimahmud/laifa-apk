@@ -21,12 +21,12 @@ const double kDockRadius = 30;
 /// angka ini adalah sisi kotak yang digambar, bukan sisi gambar yang terlihat.
 ///
 /// Sejak label huruf di bawah tiap tab dihapus, ikon adalah SATU-SATUNYA
-/// penanda tab — karena itu ukurannya dinaikkan dari 30 ke 52. Ruang setinggi
-/// 18 px yang dulu dipakai label ikut dibebaskan, jadi pil hanya perlu tumbuh
-/// 4 px (76 -> 80) walau ikonnya hampir dua kali lipat. Nama tab tidak hilang
-/// dari aplikasi: ia pindah ke tooltip (muncul saat disorot di perangkat
-/// berkursor, saat ditekan lama di layar sentuh) dan ke label aksesibilitas.
-const double kDockIconSize = 52;
+/// penanda tab — karena itu ukurannya dinaikkan dari 30 ke 52, lalu ke 58
+/// dengan berlian ikut merapat (lihat [kDockItemPaddingVertical]). Nama tab
+/// tidak hilang dari aplikasi: ia pindah ke tooltip (muncul saat disorot di
+/// perangkat berkursor, saat ditekan lama di layar sentuh) dan ke label
+/// aksesibilitas.
+const double kDockIconSize = 58;
 
 /// Jarak ikon ke titik penanda tab aktif di bawahnya.
 const double kDockItemGap = 4;
@@ -35,7 +35,13 @@ const double kDockItemGap = 4;
 const double kDockDotSize = 4;
 
 /// Padding atas-bawah tiap item di dalam pil.
-const double kDockItemPaddingVertical = 8;
+///
+/// Turun dari 8 ke 6 ketika ikonnya naik ke 58: itulah yang membayar
+/// pertambahannya, sehingga tinggi pilnya TIDAK perlu ikut tumbuh — dan layar
+/// yang dipakai dock tidak bertambah sedikit pun. Angka ini terikat pada
+/// [kDockPillHeight] lewat [kDockItemContentHeight] dan dikunci
+/// `test/dock_metrics_test.dart`.
+const double kDockItemPaddingVertical = 6;
 
 /// Tinggi isi satu item dock: ikon + jarak + titik penanda + paddingnya.
 ///

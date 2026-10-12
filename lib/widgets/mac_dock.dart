@@ -27,7 +27,12 @@ class MacDockShell extends StatelessWidget {
       // SafeArea memakai nilai terbesar antara inset sistem dan minimum ini,
       // jadi dock tetap punya jarak di ponsel tanpa gesture bar. Perhitungan
       // yang sama dipakai dockClearance() untuk daftar di dalam tab.
-      minimum: const EdgeInsets.fromLTRB(14, 0, 14, kDockBottomMargin),
+      //
+      // Jarak tepinya lebih lebar daripada sisi atas-bawahnya: kelima tab
+      // berbagi lebar pil secara rata, jadi mempersempit pil berarti
+      // merapatkan ikon — begitu juga dock macOS, yang lebarnya mengikuti
+      // ikonnya, bukan melebar ke tepi layar.
+      minimum: const EdgeInsets.fromLTRB(26, 0, 26, kDockBottomMargin),
       child: Container(
         // Bayangan dipasang di lapisan luar: ClipRRect di dalamnya akan
         // memotong bayangan apa pun yang digambar anaknya.

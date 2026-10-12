@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/chat_group.dart';
 import 'local_notification_service.dart';
+import 'notification_router.dart';
 
 class NotificationListenerService {
   static final SupabaseClient _client = Supabase.instance.client;
@@ -128,6 +129,12 @@ class NotificationListenerService {
           title: title,
           body: commentText.length > 80 ? '${commentText.substring(0, 80)}...' : commentText,
           type: 'feed',
+          // Ketukannya membuka kolom komentar kiriman yang dimaksud, bukan
+          // sekadar membuka aplikasi.
+          payload: NotificationRouter.payloadKomentar(
+            postId: (data['post_id'] ?? '').toString(),
+            notifId: id,
+          ),
         );
       }
 
@@ -157,6 +164,12 @@ class NotificationListenerService {
           title: '💬 Pesan dari $sender',
           body: content.toString(),
           type: 'feed',
+          // Ketukannya langsung membuka ruang obrolannya, supaya balasan bisa
+          // ditulis tanpa mencari-cari dulu — seperti WhatsApp.
+          payload: NotificationRouter.payloadObrolan(
+            npm: (msg['sender_npm'] ?? '').toString().trim(),
+            nama: sender.toString(),
+          ),
         );
       }
     } catch (e) {
@@ -208,6 +221,10 @@ class NotificationListenerService {
           .order('created_at', ascending: false)
           .limit(10);
 
+      // Pesan yang layak dibunyikan dikumpulkan dulu, baru nama grupnya
+      // diambil. Satu kueri tambahan hanya kalau memang ada yang perlu
+      // ditampilkan — bukan tiap putaran 4 detik.
+      final baru = <Map<String, dynamic>>[];
       for (final row in (res as List)) {
         final msg = Map<String, dynamic>.from(row as Map);
 
@@ -218,22 +235,68 @@ class NotificationListenerService {
         final id = msg['id'];
         if (_notifiedChatIds.contains(id)) continue;
         _notifiedChatIds.add(id);
+        baru.add(msg);
+      }
+      if (baru.isEmpty) return;
 
+      final namaGrup = await _namaGrup(
+        baru.map((m) => (m['room_id'] ?? '').toString()).toSet(),
+      );
+
+      for (final msg in baru) {
+        final id = msg['id'];
         final sender = (msg['sender_name'] ?? 'Seseorang').toString().trim();
         final content = (msg['content'] ??
                 (msg['attachment_url'] != null ? '[Mengirim Lampiran]' : 'Mengirim pesan'))
             .toString();
+        final roomId = (msg['room_id'] ?? '').toString();
+        final grup = namaGrup[roomId] ?? 'grup';
 
         LocalNotificationService.showFloatingNotification(
           id: (id ?? DateTime.now().millisecondsSinceEpoch).hashCode,
-          title: '💬 $sender di grup',
+          // Nama grupnya ikut disebut: dengan beberapa grup sekaligus, "di
+          // grup" saja tidak menerangkan ruang mana yang harus dibuka.
+          title: '💬 $sender di $grup',
           body: content,
           type: 'feed',
+          // Ketukannya membuka ruang grupnya langsung.
+          payload: NotificationRouter.payloadGrup(roomId: roomId, nama: grup),
         );
       }
     } catch (e) {
       debugPrint('⚠️ Error polling notifikasi grup: $e');
     }
+  }
+
+  /// Nama grup untuk sekumpulan kunci ruang obrolan ('group_<uuid>').
+  ///
+  /// Nilai baliknya bertanda kunci ruang yang sama seperti masukannya, supaya
+  /// pemanggilnya tidak perlu menerjemahkan uuid lagi. Grup yang tak terbaca
+  /// hanya tidak ada di peta ini — notifikasinya tetap muncul dengan sebutan
+  /// "grup" sebagai gantinya.
+  static Future<Map<String, String>> _namaGrup(Set<String> roomIds) async {
+    final uuid = <String>[];
+    for (final room in roomIds) {
+      final id = groupIdFromChatRoomId(room);
+      if (id != null) uuid.add(id);
+    }
+    if (uuid.isEmpty) return {};
+
+    final hasil = <String, String>{};
+    try {
+      final rows = await _client
+          .from('chat_groups')
+          .select('id, name')
+          .inFilter('id', uuid);
+      for (final row in (rows as List)) {
+        final id = row['id']?.toString() ?? '';
+        final nama = row['name']?.toString().trim() ?? '';
+        if (id.isNotEmpty && nama.isNotEmpty) hasil[groupChatRoomId(id)] = nama;
+      }
+    } catch (e) {
+      debugPrint('Nama grup untuk notifikasi tidak terbaca: $e');
+    }
+    return hasil;
   }
 
   static void stopListening() {

@@ -22,6 +22,7 @@ import '../widgets/mac_dock.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/group_avatar.dart';
 import '../theme/feed_palette.dart';
+import '../utils/chat_semester.dart';
 import 'chat_room_screen.dart';
 import 'create_group_sheet.dart';
 import 'bumk_marketplace_screen.dart';
@@ -225,6 +226,21 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   final TextEditingController _chatSearchCtrl = TextEditingController();
   String _chatSearchQuery = '';
 
+  /// Tab yang sedang dibuka di daftar obrolan, disimpan sebagai KUNCI tab —
+  /// bukan nomor urutnya.
+  ///
+  /// Nomor urut bergeser begitu ada tab baru muncul (mis. angkatan baru
+  /// terdaftar), dan pilihan pemakainya akan ikut bergeser tanpa ia minta.
+  /// Kuncinya tidak.
+  String? _kunciTabObrolan;
+
+  /// Penggulir baris pil tab, supaya pil yang sedang aktif bisa digeser masuk
+  /// ke layar walau barisnya lebih lebar dari layar HP.
+  final ScrollController _tabPilCtrl = ScrollController();
+
+  /// Kunci per pil tab, dipakai menggulir pil yang baru dipilih ke tengah.
+  final Map<String, GlobalKey> _kunciPilTab = <String, GlobalKey>{};
+
   // HANYA TAMBAH DI BELAKANG. _buildGrupTabView memakai indeks
   // (_mainGroups[0] ... _mainGroups[4]) untuk memasangkan tiap grup dengan
   // ikon dan warnanya, jadi mengurutkan ulang daftar ini akan menukar label
@@ -258,11 +274,29 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     _sharedScrollController.dispose();
     _searchPostCtrl.dispose();
     _chatSearchCtrl.dispose();
+    _tabPilCtrl.dispose();
     super.dispose();
   }
 
-  void _initChatResources() {
-    // Role ikut dikirim: inilah satu-satunya tempat yang benar-benar tahu
+  /// Menyegarkan isi linimasa — dipakai tombol Segarkan di beranda.
+  ///
+  /// Tombol itu dulu hanya memuat ulang daftar buku dan pengumuman. Di halaman
+  /// linimasa — halaman yang sedang dilihat pemakainya — tidak ada satu pun
+  /// yang berubah, jadi tombolnya terasa mati. Layar beranda memanggil ini
+  /// lewat kuncinya, sebab linimasa ini anak widget di dalam IndexedStack:
+  /// menekan tombol di induknya tidak membangun ulang dirinya.
+  ///
+  /// Ditunggu sampai selesai (bukan dilepas begitu saja) supaya pemanggilnya
+  /// tahu kapan boleh berhenti menunjukkan tanda "sedang menyegarkan".
+  Future<void> segarkanLinimasa() async {
+    await _fetchPosts(isRefresh: true);
+    // Foto profil ikut disegarkan: kiriman baru sering datang bersama foto
+    // yang baru diganti pemiliknya, dan itu yang paling kelihatan basi.
+    await ChatService.syncAllAvatars();
+    if (mounted) setState(() {});
+  }
+
+  void _initChatResources() {    // Role ikut dikirim: inilah satu-satunya tempat yang benar-benar tahu
     // peran pemilik akun, dan tanpa ini kolom `role` di chat_profiles kembali
     // terisi asal (lihat catatan di ChatService.syncUserProfile).
     ChatService.syncUserProfile(
@@ -1604,7 +1638,151 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                         return a.title.toLowerCase().compareTo(b.title.toLowerCase());
                       });
 
-                      if (entries.isEmpty) {
+                      // ── Pengelompokan menjadi tab ────────────────────────
+                      // Kontak dipecah ke tab per semester, dan di dalam satu
+                      // tab semester dipisah lagi per program studi. Aturan
+                      // pengelompokannya tinggal di lib/utils/chat_semester.dart
+                      // supaya bisa dikunci unit test; di sini hanya penataan
+                      // tab beserta barisnya.
+                      //
+                      // `entries` sudah berurut waktu, dan urutan itu tetap
+                      // dipertahankan di dalam tiap kelompok — yang terakhir
+                      // mengobrol tetap di paling atas.
+                      final groupEntries = <_ChatEntry>[];
+
+                      // Dihitung SEKALI untuk seluruh daftar, bukan per kontak:
+                      // satu build harus memakai satu tanggal. Kalau tidak, dua
+                      // orang bersebelahan bisa diklasifikasi berbeda saat build
+                      // berjalan tepat melewati pergantian tahun ajaran.
+                      final saat = DateTime.now();
+
+                      final infoTab = <String, TabObrolan>{};
+                      final isiTab = <String, List<_BarisKontak>>{};
+
+                      // Keterangan kelas tiap kontak, dipakai tab "Terbaru".
+                      final keteranganKontak = <String, String>{};
+
+                      for (var i = 0; i < entries.length; i++) {
+                        final e = entries[i];
+                        // Grup tidak punya NIM maupun angkatan, jadi ia tidak
+                        // ikut dikelompokkan; tabnya disusun sendiri di bawah.
+                        if (e.isGroup) {
+                          groupEntries.add(e);
+                          continue;
+                        }
+                        final npm = (e.contact!['npm'] ?? '').toString().trim();
+                        // Prodi dari cache `members` dipakai bila sudah ada;
+                        // bila belum, kelompokKontak menebaknya dari kode di
+                        // NIM sehingga kontak tidak pernah hilang dari daftar.
+                        final kelompok = kelompokKontak(
+                          npm: npm,
+                          prodi: ChatService.getProdi(npm),
+                          saat: saat,
+                        );
+                        infoTab[kelompok.tab.kunci] = kelompok.tab;
+                        keteranganKontak[npm] = kelompok.keterangan;
+                        (isiTab[kelompok.tab.kunci] ??= <_BarisKontak>[]).add(
+                          _BarisKontak(
+                            entri: e,
+                            subJudul: kelompok.subJudul,
+                            urutanSub: kelompok.urutanSub,
+                            keterangan: kelompok.keterangan,
+                            // Urutan waktu aslinya ikut dibawa: di dalam satu
+                            // tab, prodi yang menentukan urutan kelompok dan
+                            // waktu menjadi penentu kedua di dalamnya.
+                            indeks: i,
+                          ),
+                        );
+                      }
+
+                      final daftarTab = <_TabObrolan>[];
+
+                      // Tab "Terbaru" — daftar obrolan ala WhatsApp, dan
+                      // sengaja paling kiri karena inilah yang paling sering
+                      // dibuka. Isinya seluruh percakapan (grup maupun pribadi)
+                      // yang SUDAH ada pesannya, berurut waktu; yang belum
+                      // pernah mengobrol tidak ikut, sebab namanya bukan
+                      // "Seluruh Kontak" dan orangnya tetap terjangkau lewat
+                      // tab semester. Tiap baris membawa keterangan kelasnya,
+                      // supaya di daftar campuran ini tetap jelas siapa dia.
+                      final terbaru = entries
+                          .where((e) => e.isGroup || e.lastMessage != null)
+                          .map((e) => _ChatBaris.entri(
+                                e,
+                                keterangan: e.isGroup
+                                    ? null
+                                    : keteranganKontak[
+                                        (e.contact!['npm'] ?? '').toString().trim()],
+                              ))
+                          .toList();
+                      if (terbaru.isNotEmpty) {
+                        daftarTab.add(_TabObrolan(
+                          kunci: 'terbaru',
+                          label: 'Terbaru',
+                          keterangan: 'Seluruh obrolan, yang terakhir di atas',
+                          urutan: -100,
+                          baris: terbaru,
+                        ));
+                      }
+
+                      // Tab Grup, tepat di kanan "Terbaru", dan hanya muncul
+                      // bila pemilik akun memang tergabung di sebuah grup.
+                      if (groupEntries.isNotEmpty) {
+                        daftarTab.add(_TabObrolan(
+                          kunci: 'grup',
+                          label: 'Grup',
+                          keterangan: 'Obrolan grup yang Anda ikuti',
+                          urutan: 0,
+                          baris: groupEntries.map(_ChatBaris.entri).toList(),
+                        ));
+                      }
+
+                      final kunciKontak = isiTab.keys.toList()
+                        ..sort((a, b) =>
+                            infoTab[a]!.urutan.compareTo(infoTab[b]!.urutan));
+
+                      for (final kunci in kunciKontak) {
+                        final anggota = isiTab[kunci]!;
+                        // Disortir di sini, BUKAN diandalkan pada urutan
+                        // kedatangan: kalau tidak, prodi yang terakhir
+                        // mengobrol akan melompat ke atas dan urutan S1-lalu-KP
+                        // tidak lagi pasti.
+                        anggota.sort((a, b) => a.urutanSub != b.urutanSub
+                            ? a.urutanSub - b.urutanSub
+                            : a.indeks - b.indeks);
+
+                        // Sub-judul dibuat HANYA untuk tab yang memuat lebih dari
+                        // satu program studi (tab semester). Tab S2, Alumni, dan
+                        // Dosen & Staf isinya satu kelompok, jadi memecahnya
+                        // hanya menambah baris tanpa keterangan baru.
+                        final jumlahSub = <String, int>{};
+                        for (final b in anggota) {
+                          final sub = b.subJudul;
+                          if (sub == null) continue;
+                          jumlahSub[sub] = (jumlahSub[sub] ?? 0) + 1;
+                        }
+
+                        final baris = <_ChatBaris>[];
+                        String? subTerakhir;
+                        for (final b in anggota) {
+                          final sub = b.subJudul;
+                          if (sub != null && sub != subTerakhir) {
+                            baris.add(_ChatBaris.judul(sub, jumlahSub[sub] ?? 0));
+                            subTerakhir = sub;
+                          }
+                          baris.add(_ChatBaris.entri(b.entri, keterangan: b.keterangan));
+                        }
+
+                        daftarTab.add(_TabObrolan(
+                          kunci: kunci,
+                          label: infoTab[kunci]!.label,
+                          keterangan: infoTab[kunci]!.keterangan,
+                          urutan: infoTab[kunci]!.urutan,
+                          baris: baris,
+                        ));
+                      }
+
+                      if (daftarTab.isEmpty) {
                         return Center(
                           child: Padding(
                             padding: const EdgeInsets.all(24),
@@ -1630,171 +1808,253 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
                         );
                       }
 
-                      return ListView.separated(
-                        padding: EdgeInsets.only(bottom: dockClearance(context)),
-                        itemCount: entries.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
-                        itemBuilder: (context, i) {
-                          final entry = entries[i];
-                          if (entry.isGroup) return _buildGroupChatTile(entry);
+                      // Tab yang sedang dibuka: pilihan pemakai bila tabnya
+                      // masih ada; kalau tidak — mis. seluruh isinya tersaring
+                      // pencarian — tab pertama yang tersisa.
+                      final tabAktif = daftarTab.firstWhere(
+                        (t) => t.kunci == _kunciTabObrolan,
+                        orElse: () => daftarTab.first,
+                      );
 
-                          final c = entry.contact!;
-                          final name = c['name'] ?? 'Civitas';
-                          final userId = (c['npm'] ?? '-').toString().trim();
-                          final unread = entry.unread;
-                          final lastMsg = entry.lastMessage;
+                      return Column(
+                        children: [
+                          _buildBarisPilTab(daftarTab, tabAktif.kunci),
+                          _buildKeteranganTab(tabAktif),
+                          Divider(height: 1, color: FeedPalette.borderSoft),
+                          Expanded(
+                            // Geseran mendatar berpindah tab, sama seperti
+                            // mengetuk pilnya. Daftar di dalamnya tetap
+                            // menerima geseran tegak seperti biasa — kedua arah
+                            // tidak rebutan.
+                            child: GestureDetector(
+                              onHorizontalDragEnd: (d) =>
+                                  _geserTabKeSamping(d, daftarTab),
+                              child: ListView.separated(
+                                // Kunci per tab: menggulir di satu tab tidak
+                                // menggeser posisi gulir tab lain, dan posisinya
+                                // tetap saat pemakai kembali ke tab itu.
+                                key: PageStorageKey<String>('obrolan-${tabAktif.kunci}'),
+                                padding: EdgeInsets.only(bottom: dockClearance(context)),
+                                itemCount: tabAktif.baris.length,
+                                // Garis pemisah HANYA di antara dua baris
+                                // obrolan. Di tepi sub-judul ia cuma menambah
+                                // garis yang beradu dengan bidangnya sendiri.
+                                separatorBuilder: (_, i) =>
+                                    (tabAktif.baris[i].judul != null ||
+                                            tabAktif.baris[i + 1].judul != null)
+                                        ? const SizedBox.shrink()
+                                        : const Divider(height: 1, indent: 72),
+                                itemBuilder: (context, i) {
+                                  final baris = tabAktif.baris[i];
+                                  if (baris.judul != null) {
+                                    return _buildSubJudulProdi(baris);
+                                  }
 
-                          String subtitleText = 'Ketuk untuk memulai obrolan';
-                          IconData? prefixIcon;
-                          DateTime? lastTime;
+                                  final entry = baris.entri!;
+                                  if (entry.isGroup) return _buildGroupChatTile(entry);
 
-                          if (lastMsg != null) {
-                            lastTime = DateTime.tryParse(lastMsg['created_at'] ?? '');
-                            final isMe = (lastMsg['sender_npm'] ?? '').toString().trim() == myCleanNpm;
-                            final isDeleted = lastMsg['is_deleted'] == true;
-                            final content = (lastMsg['content'] ?? '').toString().trim();
-                            final attachType = (lastMsg['attachment_type'] ?? '').toString();
+                                  // Keterangan kelas digambar HANYA di tab
+                                  // "Terbaru" — di sana seluruh kelompok
+                                  // bercampur satu daftar, jadi "ini semester
+                                  // berapa" adalah pertanyaan yang wajar dan
+                                  // jawabannya tidak ada di pil mana pun. Di
+                                  // tab per semester, pilnya sudah menjawabnya.
+                                  final keteranganBaris = tabAktif.kunci == 'terbaru'
+                                      ? (baris.keterangan ?? '')
+                                      : '';
 
-                            if (isDeleted) {
-                              subtitleText = isMe ? 'Anda menghapus pesan ini' : 'Pesan telah dihapus';
-                            } else if (attachType == 'sticker') {
-                              // Diperiksa SEBELUM `content`, bukan sesudahnya:
-                              // pada pesan stiker `content` berisi kata "Stiker"
-                              // supaya aplikasi versi lama menampilkan sesuatu
-                              // yang masuk akal, jadi cabang `content` akan
-                              // menang dan ikonnya tidak pernah muncul.
-                              subtitleText = isMe ? 'Anda: Stiker' : 'Stiker';
-                              prefixIcon = Icons.emoji_emotions_outlined;
-                            } else if (attachType == 'location') {
-                              // SENGAJA tidak memakai `content`, yang pada pesan
-                              // lokasi berisi "lat,lng". Berbagi lokasi punya
-                              // tarik-otomatis 2 jam demi privasi, dan tarikan
-                              // itu hanya berlaku di dalam ruang obrolan —
-                              // koordinat yang terlanjur disalin ke daftar ini
-                              // akan bertahan di layar beranda, membatalkan
-                              // fitur itu tanpa satu pun galat muncul.
-                              subtitleText = isMe ? 'Anda: [Lokasi]' : '[Lokasi]';
-                              prefixIcon = Icons.location_on_rounded;
-                            } else if (content.isNotEmpty) {
-                              subtitleText = isMe ? 'Anda: $content' : content;
-                            } else if (attachType.isNotEmpty) {
-                              final attachLabel = attachType == 'image'
-                                  ? 'Foto'
-                                  : (attachType == 'location' ? 'Lokasi' : 'Dokumen');
-                              subtitleText = isMe ? 'Anda: [$attachLabel]' : '[$attachLabel]';
-                              prefixIcon = attachType == 'image'
-                                  ? Icons.camera_alt_rounded
-                                  : (attachType == 'location' ? Icons.location_on_rounded : Icons.insert_drive_file_rounded);
-                            }
-                          }
+                                  final c = entry.contact!;
+                                  final name = c['name'] ?? 'Civitas';
+                                  final userId = (c['npm'] ?? '-').toString().trim();
+                                  final unread = entry.unread;
+                                  final lastMsg = entry.lastMessage;
 
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                            // Ketuk fotonya untuk melihat foto profilnya —
-                            // perlakuan yang sama dengan komentar, linimasa,
-                            // dan profil penjual BUMK.
-                            leading: UserAvatar(
-                              npm: userId,
-                              name: name.toString(),
-                              radius: 24,
-                              previewable: true,
-                              previewSubtitle: 'User ID: $userId',
-                            ),
-                            title: Row(
-                              children: [
-                                Expanded(
-                                  child: Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
-                                            fontSize: 15,
+                                  String subtitleText = 'Ketuk untuk memulai obrolan';
+                                  IconData? prefixIcon;
+                                  DateTime? lastTime;
+
+                                  if (lastMsg != null) {
+                                    lastTime = DateTime.tryParse(lastMsg['created_at'] ?? '');
+                                    final isMe = (lastMsg['sender_npm'] ?? '').toString().trim() == myCleanNpm;
+                                    final isDeleted = lastMsg['is_deleted'] == true;
+                                    final content = (lastMsg['content'] ?? '').toString().trim();
+                                    final attachType = (lastMsg['attachment_type'] ?? '').toString();
+
+                                    if (isDeleted) {
+                                      subtitleText = isMe ? 'Anda menghapus pesan ini' : 'Pesan telah dihapus';
+                                    } else if (attachType == 'sticker') {
+                                      // Diperiksa SEBELUM `content`, bukan sesudahnya:
+                                      // pada pesan stiker `content` berisi kata "Stiker"
+                                      // supaya aplikasi versi lama menampilkan sesuatu
+                                      // yang masuk akal, jadi cabang `content` akan
+                                      // menang dan ikonnya tidak pernah muncul.
+                                      subtitleText = isMe ? 'Anda: Stiker' : 'Stiker';
+                                      prefixIcon = Icons.emoji_emotions_outlined;
+                                    } else if (attachType == 'location') {
+                                      // SENGAJA tidak memakai `content`, yang pada pesan
+                                      // lokasi berisi "lat,lng". Berbagi lokasi punya
+                                      // tarik-otomatis 2 jam demi privasi, dan tarikan
+                                      // itu hanya berlaku di dalam ruang obrolan —
+                                      // koordinat yang terlanjur disalin ke daftar ini
+                                      // akan bertahan di layar beranda, membatalkan
+                                      // fitur itu tanpa satu pun galat muncul.
+                                      subtitleText = isMe ? 'Anda: [Lokasi]' : '[Lokasi]';
+                                      prefixIcon = Icons.location_on_rounded;
+                                    } else if (attachType == 'produk') {
+                                      // Isi kartu barang sudah berbunyi
+                                      // "nama — harga", jadi cukup ditampilkan
+                                      // apa adanya dengan ikon penandanya.
+                                      subtitleText = content.isEmpty
+                                          ? (isMe ? 'Anda: Barang' : 'Barang')
+                                          : (isMe ? 'Anda: $content' : content);
+                                      prefixIcon = Icons.sell_outlined;
+                                    } else if (content.isNotEmpty) {
+                                      subtitleText = isMe ? 'Anda: $content' : content;
+                                    } else if (attachType.isNotEmpty) {
+                                      final attachLabel = attachType == 'image'
+                                          ? 'Foto'
+                                          : (attachType == 'location' ? 'Lokasi' : 'Dokumen');
+                                      subtitleText = isMe ? 'Anda: [$attachLabel]' : '[$attachLabel]';
+                                      prefixIcon = attachType == 'image'
+                                          ? Icons.camera_alt_rounded
+                                          : (attachType == 'location' ? Icons.location_on_rounded : Icons.insert_drive_file_rounded);
+                                    }
+                                  }
+
+                                  return ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                                    // Tiga baris (keterangan, nama, cuplikan
+                                    // pesan) membuat foto profilnya sejajar
+                                    // dengan baris pertama, bukan di tengah —
+                                    // itu yang membuat keterangan di atas nama
+                                    // terbaca sebagai bagian dari baris ini.
+                                    isThreeLine: keteranganBaris.isNotEmpty,
+                                    // Ketuk fotonya untuk melihat foto profilnya —
+                                    // perlakuan yang sama dengan komentar, linimasa,
+                                    // dan profil penjual BUMK.
+                                    leading: UserAvatar(
+                                      npm: userId,
+                                      name: name.toString(),
+                                      radius: 24,
+                                      previewable: true,
+                                      previewSubtitle: 'User ID: $userId',
+                                    ),
+                                    title: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (keteranganBaris.isNotEmpty)
+                                          Text(
+                                            keteranganBaris,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: FeedPalette.accent,
+                                            ),
+                                          ),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Row(
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      name,
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
+                                                        fontSize: 15,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  // Lencana centang biru untuk dosen dan
+                                                  // staf: penanda yang sama dengan yang
+                                                  // dipakai di linimasa dan kepala ruang
+                                                  // obrolan, supaya artinya konsisten.
+                                                  if (ChatService.isVerifiedUser(
+                                                    c['role']?.toString(), userId)) ...[
+                                                    const SizedBox(width: 4),
+                                                    Icon(Icons.verified,
+                                                        size: 15, color: FeedPalette.accent),
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                            if (lastTime != null)
+                                              Text(
+                                                _formatChatTime(lastTime),
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: unread > 0 ? FeedPalette.accent : FeedPalette.textMuted,
+                                                  fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                    subtitle: Padding(
+                                      padding: const EdgeInsets.only(top: 3),
+                                      child: Row(
+                                        children: [
+                                          if (prefixIcon != null) ...[
+                                            Icon(prefixIcon, size: 14, color: FeedPalette.textMuted),
+                                            const SizedBox(width: 4),
+                                          ],
+                                          Expanded(
+                                            child: Text(
+                                              subtitleText,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                color: unread > 0 ? FeedPalette.textPrimary : FeedPalette.textSecondary,
+                                                fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal,
+                                              ),
+                                            ),
+                                          ),
+                                          if (unread > 0)
+                                            Container(
+                                              margin: const EdgeInsets.only(left: 8),
+                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF25D366),
+                                                borderRadius: BorderRadius.circular(10),
+                                              ),
+                                              child: Text(
+                                                '$unread',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => ChatRoomScreen(
+                                            myNpm: widget.currentUserId,
+                                            myName: widget.currentUserName,
+                                            targetNpm: userId,
+                                            targetName: name,
                                           ),
                                         ),
-                                      ),
-                                      // Lencana centang biru untuk dosen dan
-                                      // staf: penanda yang sama dengan yang
-                                      // dipakai di linimasa dan kepala ruang
-                                      // obrolan, supaya artinya konsisten.
-                                      if (ChatService.isVerifiedUser(
-                                          c['role']?.toString(), userId)) ...[
-                                        const SizedBox(width: 4),
-                                        Icon(Icons.verified,
-                                            size: 15, color: FeedPalette.accent),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                                if (lastTime != null)
-                                  Text(
-                                    _formatChatTime(lastTime),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: unread > 0 ? FeedPalette.accent : FeedPalette.textMuted,
-                                      fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            subtitle: Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Row(
-                                children: [
-                                  if (prefixIcon != null) ...[
-                                    Icon(prefixIcon, size: 14, color: FeedPalette.textMuted),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  Expanded(
-                                    child: Text(
-                                      subtitleText,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: unread > 0 ? FeedPalette.textPrimary : FeedPalette.textSecondary,
-                                        fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal,
-                                      ),
-                                    ),
-                                  ),
-                                  if (unread > 0)
-                                    Container(
-                                      margin: const EdgeInsets.only(left: 8),
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF25D366),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Text(
-                                        '$unread',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                ],
+                                      ).then((_) => _refreshContacts());
+                                    },
+                                  );
+                                },
                               ),
                             ),
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ChatRoomScreen(
-                                    myNpm: widget.currentUserId,
-                                    myName: widget.currentUserName,
-                                    targetNpm: userId,
-                                    targetName: name,
-                                  ),
-                                ),
-                              ).then((_) => _refreshContacts());
-                            },
-                          );
-                        },
+                          ),
+                        ],
                       );
                     },
                   );
@@ -1804,6 +2064,195 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
         ],
       ),
     );
+  }
+
+  /// Baris pil tab di atas daftar obrolan: Grup, tiap semester, S2, Dosen &
+  /// Staf, dan Alumni paling kanan.
+  ///
+  /// Digulir mendatar karena jumlahnya lebih lebar dari layar HP (delapan pil
+  /// untuk akun dengan grup dan seluruh jenjang). Pil aktif digeser ke tengah
+  /// setiap kali dipilih — termasuk saat dipilih lewat geseran daftarnya — agar
+  /// penanda "Anda sedang di mana" tidak pernah tertinggal di luar layar.
+  Widget _buildBarisPilTab(List<_TabObrolan> daftarTab, String kunciAktif) {
+    return SizedBox(
+      height: 58,
+      child: ListView.separated(
+        controller: _tabPilCtrl,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+        itemCount: daftarTab.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final t = daftarTab[i];
+          return _buildPilTab(t, t.kunci == kunciAktif);
+        },
+      ),
+    );
+  }
+
+  /// Satu pil tab. Pil aktif terisi gradasi biru STIELM; yang tidak aktif
+  /// berwarna satu tingkat di atas kanvas dengan tepi tipis — supaya yang
+  /// sedang dibuka menonjol tanpa perlu garis tebal.
+  Widget _buildPilTab(_TabObrolan tab, bool aktif) {
+    // Gradasi terang tidak bisa dipakai di mode gelap: biru tuanya menyatu
+    // dengan kanvas. Pasangan gelapnya karena itu dinaikkan secukupnya —
+    // TIDAK lebih terang dari ini, sebab teks pil aktif berwarna putih dan
+    // ujung gradasi yang terlalu terang menurunkannya ke bawah ambang 4.5:1.
+    final gradien = FeedPalette.isDark
+        ? const [Color(0xFF1B4FD1), Color(0xFF2F6FEA)]
+        : const [Color(0xFF0D47A1), Color(0xFF1E63E9)];
+
+    return GestureDetector(
+      key: _kunciPilTab.putIfAbsent(tab.kunci, () => GlobalKey()),
+      onTap: () => _pilihTabObrolan(tab.kunci),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          gradient: aktif
+              ? LinearGradient(
+                  colors: gradien,
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                )
+              : null,
+          color: aktif ? null : FeedPalette.surfaceHigh,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: aktif ? Colors.transparent : FeedPalette.border,
+          ),
+          boxShadow: aktif
+              ? [
+                  BoxShadow(
+                    color: gradien.first.withValues(alpha: 0.32),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              tab.label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: aktif ? FontWeight.bold : FontWeight.w600,
+                color: aktif ? Colors.white : FeedPalette.textSecondary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            // Pada pil aktif angkanya ditaruh di pil PUTIH, bukan di putih
+            // transparan: putih transparan di atas gradasi terang menyisakan
+            // angka putih yang nyaris tak terbaca.
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: aktif ? Colors.white : FeedPalette.accentSoft,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Text(
+                '${tab.jumlah}',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.bold,
+                  color: aktif ? gradien.first : FeedPalette.accent,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Keterangan tab yang sedang dibuka, mis. "Angkatan 2025" atau kedua batas
+  /// alumni. Ditaruh di bawah baris pil supaya isi pil tetap ringkas, tanpa
+  /// menghilangkan keterangan yang dulu menempel di judul bagian.
+  Widget _buildKeteranganTab(_TabObrolan tab) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Text(
+        tab.keterangan,
+        style: TextStyle(fontSize: 11.5, color: FeedPalette.textMuted),
+      ),
+    );
+  }
+
+  /// Sub-judul program studi di dalam satu tab semester.
+  ///
+  /// Batang aksen di kiri menggantikan ikon: tiap tab semester punya dua
+  /// sub-judul (S1 dan KP) yang berdampingan, dan ikon besar di masing-masing
+  /// membuatnya terbaca seperti bagian tersendiri, bukan satu tab yang dibagi
+  /// dua.
+  Widget _buildSubJudulProdi(_ChatBaris baris) {
+    return Container(
+      color: FeedPalette.surface,
+      padding: const EdgeInsets.fromLTRB(16, 9, 16, 9),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 15,
+            decoration: BoxDecoration(
+              color: FeedPalette.accent,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 9),
+          Text(
+            baris.judul!,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 12.5,
+              color: FeedPalette.textPrimary,
+            ),
+          ),
+          const Spacer(),
+          Text(
+            '${baris.jumlah} orang',
+            style: TextStyle(fontSize: 11, color: FeedPalette.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Pindah tab karena pilnya diketuk, lalu geser pil itu ke tengah layar.
+  void _pilihTabObrolan(String kunci) {
+    setState(() => _kunciTabObrolan = kunci);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final konteks = _kunciPilTab[kunci]?.currentContext;
+      if (konteks == null || !mounted) return;
+      Scrollable.ensureVisible(
+        konteks,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  /// Pindah tab karena daftarnya digeser mendatar.
+  ///
+  /// Ambang kecepatannya sengaja dipasang: geseran tegak yang sedikit miring
+  /// tidak boleh ikut memindahkan tab, sebab daftar ini memang digulir tegak
+  /// jauh lebih sering daripada digeser mendatar.
+  void _geserTabKeSamping(DragEndDetails detail, List<_TabObrolan> daftarTab) {
+    final kecepatan = detail.primaryVelocity ?? 0;
+    if (kecepatan.abs() < 180) return;
+
+    final sekarang = daftarTab.indexWhere((t) => t.kunci == _kunciTabObrolan);
+    // -1 berarti belum ada pilihan tersimpan (tab pertama sedang tampil).
+    final posisi = sekarang < 0 ? 0 : sekarang;
+    // Geser ke kiri (kecepatan negatif) membuka tab di sebelah kanannya.
+    final tujuan = kecepatan < 0 ? posisi + 1 : posisi - 1;
+    if (tujuan < 0 || tujuan >= daftarTab.length) return;
+
+    _pilihTabObrolan(daftarTab[tujuan].kunci);
   }
 
   /// Baris daftar obrolan untuk sebuah grup.
@@ -1843,6 +2292,11 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
         // berisi koordinat, jadi tidak boleh dipakai sebagai pratinjau.
         subtitleText = '$senderLabel: [Lokasi]';
         prefixIcon = Icons.location_on_rounded;
+      } else if (attachType == 'produk') {
+        // Sama seperti di daftar obrolan pribadi: isi kartu barang sudah
+        // berbunyi "nama — harga".
+        subtitleText = content.isEmpty ? '$senderLabel: Barang' : '$senderLabel: $content';
+        prefixIcon = Icons.sell_outlined;
       } else if (content.isNotEmpty) {
         subtitleText = '$senderLabel: $content';
       } else if (attachType.isNotEmpty) {
@@ -4719,4 +5173,85 @@ class _ChatEntry {
   /// punya pesan.
   String get title =>
       (group?.name ?? contact?['name'] ?? contact?['npm'] ?? '').toString();
+}
+
+/// Satu tab di baris pil daftar Obrolan — mis. "Smt 3", "S2", atau "Alumni".
+///
+/// Isinya sudah berupa baris siap gambar: daftar kontaknya, dengan sub-judul
+/// program studi diselipkan di antara kelompoknya. Penyusunan itu dilakukan
+/// sekali di dalam build, bukan disimpan sebagai keadaan, supaya tidak ada
+/// salinan yang bisa tertinggal basi saat daftarnya menyegar sendiri.
+class _TabObrolan {
+  final String kunci;
+  final String label;
+  final String keterangan;
+  final int urutan;
+  final List<_ChatBaris> baris;
+
+  const _TabObrolan({
+    required this.kunci,
+    required this.label,
+    required this.keterangan,
+    required this.urutan,
+    required this.baris,
+  });
+
+  /// Jumlah obrolan di tab ini — dipakai di dalam pilnya. Sub-judul tidak
+  /// dihitung: yang dibaca pemakai adalah "ada berapa orang di sini".
+  int get jumlah => baris.where((b) => b.entri != null).length;
+}
+
+/// Satu baris yang digambar di dalam sebuah tab: sub-judul program studi, atau
+/// satu baris obrolan.
+class _ChatBaris {
+  /// Terisi HANYA pada baris sub-judul.
+  final String? judul;
+
+  /// Jumlah obrolan di bawah sub-judul ini. Hanya berarti pada baris sub-judul.
+  final int jumlah;
+
+  /// Terisi HANYA pada baris obrolan.
+  final _ChatEntry? entri;
+
+  /// Keterangan kelas orang ini, mis. 'Manajemen (S1) · Semester 3'.
+  ///
+  /// Diisi untuk SELURUH baris kontak, tetapi hanya digambar di tab "Terbaru"
+  /// — di sana seluruh kelompok bercampur dalam satu daftar berurut waktu,
+  /// sehingga nama saja tidak menerangkan apa-apa. Di tab per semester
+  /// keterangan ini tidak perlu karena pilnya sudah mengatakannya.
+  final String? keterangan;
+
+  const _ChatBaris.judul(String this.judul, this.jumlah)
+      : entri = null,
+        keterangan = null;
+
+  const _ChatBaris.entri(_ChatEntry this.entri, {this.keterangan})
+      : judul = null,
+        jumlah = 0;
+}
+
+/// Kontak yang sudah ditempatkan ke sebuah tab, SEBELUM sub-judulnya disusun.
+///
+/// Dipakai sebagai perantara penyortiran: di dalam satu tab, program studi
+/// menentukan urutan kelompok dan waktu pesan menentukan urutan di dalamnya.
+class _BarisKontak {
+  final _ChatEntry entri;
+  final String? subJudul;
+  final int urutanSub;
+
+  /// Keterangan kelasnya, diteruskan ke baris yang digambar (lihat
+  /// [_ChatBaris.keterangan]).
+  final String keterangan;
+
+  /// Posisi kontak ini di daftar yang sudah berurut waktu. Dipakai sebagai
+  /// penentu kedua saat menyortir, sebab pengurutan Dart tidak dijamin stabil.
+  final int indeks;
+
+  const _BarisKontak({
+    required this.entri,
+    required this.subJudul,
+    required this.urutanSub,
+    required this.keterangan,
+    required this.indeks,
+  });
 }

@@ -1,7 +1,8 @@
 ﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../utils/image_pick.dart';
+import '../services/bumk_produk_service.dart';
+import '../utils/chat_produk.dart';
 import '../widgets/dock_metrics.dart';
 import '../widgets/net_image.dart';
 import 'package:image_picker/image_picker.dart';
@@ -37,6 +38,41 @@ class ThousandSeparatorInputFormatter extends TextInputFormatter {
   }
 }
 
+/// Pilihan kategori, kondisi, dan lokasi iklan BUMK.
+///
+/// Ditaruh di tingkat BERKAS, bukan di dalam keadaan layar, karena layar lain
+/// juga membuka rincian iklan: kartu barang di ruang obrolan menampilkan
+/// rincian yang sama persis. Kalau daftarnya disalin ke sana, dua tempat itu
+/// akan menyimpang begitu salah satunya ditambah pilihan baru.
+const List<String> kBumkKategori = [
+  'Semua',
+  'Buku & Diktat',
+  'Elektronik & Gadget',
+  'Makanan & Camilan',
+  'Fashion & Hijab',
+  'Jasa & Pengetikan',
+  'Alat Tulis & Kuliah',
+  'Hobi & Olahraga',
+];
+
+const List<String> kBumkKondisi = [
+  'Baru',
+  'Seperti Baru',
+  'Bekas Terawat',
+  'Layak Pakai',
+];
+
+const List<String> kBumkLokasi = [
+  'Perpustakaan STIELM',
+  'Kantin Kampus',
+  'Lobi Rektorat',
+  'Gedung A Lantai 1',
+  'Gedung A Lantai 2',
+  'Gedung B',
+  'Area Parkir Kampus',
+  'Sekitar Kampus Suryalaya',
+];
+
 class BumkMarketplaceScreen extends StatefulWidget {
   final String currentUserId;
   final String currentUserName;
@@ -61,34 +97,11 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
   bool _isSearching = false;
   final ImagePicker _picker = ImagePicker();
 
-  final List<String> _categories = const [
-    'Semua',
-    'Buku & Diktat',
-    'Elektronik & Gadget',
-    'Makanan & Camilan',
-    'Fashion & Hijab',
-    'Jasa & Pengetikan',
-    'Alat Tulis & Kuliah',
-    'Hobi & Olahraga',
-  ];
-
-  final List<String> _conditions = const [
-    'Baru',
-    'Seperti Baru',
-    'Bekas Terawat',
-    'Layak Pakai',
-  ];
-
-  final List<String> _campusLocations = const [
-    'Perpustakaan STIELM',
-    'Kantin Kampus',
-    'Lobi Rektorat',
-    'Gedung A Lantai 1',
-    'Gedung A Lantai 2',
-    'Gedung B',
-    'Area Parkir Kampus',
-    'Sekitar Kampus Suryalaya',
-  ];
+  // Dipakai langsung dari konstanta tingkat berkas; lihat kotak komentarnya
+  // di atas BumkMarketplaceScreen.
+  final List<String> _categories = kBumkKategori;
+  final List<String> _conditions = kBumkKondisi;
+  final List<String> _campusLocations = kBumkLokasi;
 
   // Daftar kata kunci terlarang (Seksualitas, Narkoba/Obat Keras, Rokok/Vape/Miras)
   static const List<String> _prohibitedKeywords = [
@@ -244,33 +257,6 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
       (Match m) => '${m[1]}.',
     );
     return 'Rp $formatted';
-  }
-
-  /// Mengunggah foto barang dari ISI BERKAS, bukan `File`.
-  ///
-  /// `File` berasal dari `dart:io` yang tidak berfungsi di web, sehingga
-  /// mengunggah foto barang dulu mati di PWA. Ekstensinya ditebak dari isi
-  /// berkasnya, sebab daftar foto di sini hanya menyimpan byte-nya tanpa nama.
-  Future<String?> _uploadProductImage(Uint8List bytes, String userId) async {
-    try {
-      final fileExtension = imageExtensionFromBytes(bytes);
-      final storageName =
-          'bumk_${DateTime.now().millisecondsSinceEpoch}_${userId}_${bytes.length}.$fileExtension';
-      final storagePath = 'bumk/$storageName';
-
-      await Supabase.instance.client.storage
-          .from('campus-media')
-          .uploadBinary(storagePath, bytes);
-
-      final publicUrl = Supabase.instance.client.storage
-          .from('campus-media')
-          .getPublicUrl(storagePath);
-
-      return publicUrl;
-    } catch (e) {
-      debugPrint('Error upload foto BUMK: $e');
-      return null;
-    }
   }
 
   Widget _buildFbHeaderPill({
@@ -909,7 +895,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
 
                               List<String> uploadedUrls = [];
                               for (final imgFile in selectedImages) {
-                                final url = await _uploadProductImage(imgFile, widget.currentUserId);
+                                final url = await BumkProdukService.uploadFotoProduk(imgFile, widget.currentUserId);
                                 if (url != null && url.isNotEmpty) {
                                   uploadedUrls.add(url);
                                 }
@@ -992,7 +978,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
           categories: _categories,
           conditions: _conditions,
           campusLocations: _campusLocations,
-          uploadProductImage: _uploadProductImage,
+          uploadProductImage: BumkProdukService.uploadFotoProduk,
           onProductUpdated: (updated) {
             setState(() {
               final idx = _products.indexWhere((p) => p['id'].toString() == updated['id'].toString());
@@ -2360,6 +2346,20 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
     final String waNumber = (_currentItem['wa_number'] ?? '').toString().trim();
     final String timeAgoStr = _formatTimeAgo(_currentItem['created_at']);
 
+    // Draf pertanyaan yang terisi otomatis di kotak ketik penjual. Disusun
+    // SEKALI di sini supaya pratinjaunya di kartu bawah sama persis dengan
+    // yang nanti muncul di kotak obrolannya.
+    final String drafChat = drafTanyaProduk(
+      judul: title,
+      harga: _formatRupiah(price),
+      kondisi: condition,
+      lokasi: location,
+      // Keterangan apa adanya: kalau memang kosong, barisnya tidak perlu
+      // ditulis — teks pengganti seperti "Tidak ada catatan tambahan."
+      // sengaja tidak dipakai di sini.
+      deskripsi: (_currentItem['description'] ?? '').toString(),
+    );
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -2457,6 +2457,11 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
             const SizedBox(height: 16),
 
             // 3. Card "Kirim pesan ke penjual" (Gradien Blue-Yellow Elegan Tanpa Tombol WA Ekstra)
+            //
+            // Disembunyikan pada iklan milik sendiri: lawan bicaranya adalah
+            // diri sendiri, dan pertanyaan "apakah ini masih ada?" yang
+            // ditujukan ke penjualnya jelas janggal.
+            if (!isMyProduct)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Container(
@@ -2498,6 +2503,13 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                       ],
                     ),
                     const SizedBox(height: 10),
+                    // Pratinjau pesan yang akan terisi di kotak obrolan.
+                    //
+                    // Dulu kotak ini berisi imbauan tetap "Apa ini masih ada?"
+                    // yang tidak pernah sampai ke penjual — pembeli yang
+                    // menekan Kirim tetap membuka obrolan kosong. Sekarang
+                    // isinya pesan yang benar-benar sudah menunggu di kotak
+                    // ketik, lengkap dengan identitas barangnya.
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -2506,14 +2518,20 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
-                      child: const Text(
-                        'Apa ini masih ada? 😊',
-                        style: TextStyle(
-                          fontSize: 13.5,
+                      child: Text(
+                        drafChat,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.5,
                           color: Color(0xFF1E293B),
-                          fontWeight: FontWeight.w500,
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Kartu barang kiriman ini dibuka di obrolan: kartunya terkirim lebih dulu sebagai penanda barang, '
+                      'lalu pesan di atas sudah tertulis di kotak ketik — bisa Anda ubah sebelum dikirim.',
+                      style: TextStyle(fontSize: 11, color: Color(0xFF64748B), height: 1.35),
                     ),
                     const SizedBox(height: 12),
 
@@ -2554,6 +2572,13 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                 myName: widget.currentUserName,
                                 targetNpm: sellerNpm,
                                 targetName: sellerName,
+                                // Dibawa serta supaya penjual langsung tahu
+                                // barang mana yang ditanyakan; pengirimnya
+                                // masih bisa menyunting sebelum mengirim.
+                                draftPesan: drafChat,
+                                // Kartu barangnya terkirim sendiri begitu
+                                // ruang obrolannya terbuka.
+                                bagikanProdukId: (_currentItem['id'] ?? '').toString(),
                               ),
                             ),
                           );

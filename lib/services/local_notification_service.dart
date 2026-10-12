@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'notification_router.dart';
+
 class LocalNotificationService {
   static final FlutterLocalNotificationsPlugin _notificationsPlugin =
       FlutterLocalNotificationsPlugin();
@@ -22,10 +24,31 @@ class LocalNotificationService {
 
     await _notificationsPlugin.initialize(
       settings: initSettings,
+      // Ketukan notifikasi membawa pemakainya LANGSUNG ke ruang obrolan atau
+      // kolom komentar yang dimaksud — lihat NotificationRouter. Payload-nya
+      // diurai di sana; payload yang tidak dikenali diabaikan diam-diam.
       onDidReceiveNotificationResponse: (NotificationResponse details) {
         debugPrint('🔔 Notifikasi diklik: ${details.payload}');
+        NotificationRouter.buka(details.payload);
       },
     );
+
+    // Aplikasi dibuka DARI keadaan mati oleh sebuah ketukan notifikasi: balasan
+    // ketukan itu tidak lewat callback di atas, melainkan tersimpan sebagai
+    // maksud peluncuran. Diperiksa di sini supaya ketukan itu tidak hilang.
+    try {
+      final peluncuran =
+          await _notificationsPlugin.getNotificationAppLaunchDetails();
+      final payloadPeluncuran = peluncuran?.didNotificationLaunchApp == true
+          ? peluncuran?.notificationResponse?.payload
+          : null;
+      if (payloadPeluncuran != null && payloadPeluncuran.isNotEmpty) {
+        debugPrint('🔔 Aplikasi dibuka dari notifikasi: $payloadPeluncuran');
+        NotificationRouter.buka(payloadPeluncuran);
+      }
+    } catch (e) {
+      debugPrint('Maksud peluncuran notifikasi tidak terbaca: $e');
+    }
 
     final androidImplementation = _notificationsPlugin
         .resolvePlatformSpecificImplementation<
@@ -97,6 +120,11 @@ class LocalNotificationService {
         title: title,
         body: body,
         notificationDetails: platformDetails,
+        // WAJIB diteruskan: inilah satu-satunya hal yang dibaca saat
+        // notifikasinya diketuk untuk tahu layar mana yang harus dibuka.
+        // Sebelumnya parameter ini diterima tetapi tidak pernah dikirim, jadi
+        // ketukan notifikasi tidak membawa keterangan apa pun.
+        payload: payload,
       );
       debugPrint('🎉 [BERHASIL] Notifikasi melayang ditampilkan di layar!');
     } catch (e, stack) {

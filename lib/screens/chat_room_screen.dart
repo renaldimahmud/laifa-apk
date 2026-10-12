@@ -6,9 +6,11 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/chat_group.dart';
 import '../models/chat_poll.dart';
+import '../services/bumk_produk_service.dart';
 import '../services/chat_service.dart';
 import '../services/chat_group_service.dart';
 import '../services/chat_poll_service.dart';
@@ -22,6 +24,11 @@ import '../widgets/group_avatar.dart';
 import '../widgets/net_image.dart';
 import '../widgets/secure_avatar_dialog.dart';
 import '../widgets/swipe_to_reply.dart';
+// Impor melingkar dengan layar marketplace (`bumk_marketplace_screen.dart`
+// mengimpor berkas ini untuk membuka ruang obrolan), dan memang disengaja:
+// kartu barang membuka layar rincian iklan yang sama persis, bukan salinannya.
+// Dart mengizinkan impor melingkar antarkelas layar seperti ini.
+import 'bumk_marketplace_screen.dart' show BumkProductDetailScreen, kBumkKategori, kBumkKondisi, kBumkLokasi;
 import 'chat_attach_sheet.dart';
 import 'create_poll_sheet.dart';
 import 'group_info_sheet.dart';
@@ -51,6 +58,25 @@ class ChatRoomScreen extends StatefulWidget {
   final String? groupPhotoUrl;
   final int groupMemberCount;
 
+  /// Pesan yang sudah terisi di kotak ketik begitu ruang ini dibuka.
+  ///
+  /// Dipakai marketplace: pembeli yang menekan "Kirim pesan ke penjual"
+  /// mendapati pertanyaannya beserta identitas barangnya sudah tertulis —
+  /// tinggal dikirim, atau disunting dulu. Tanpa ini penjual hanya menerima
+  /// "Halo" tanpa tahu barang mana yang dimaksud, padahal satu penjual bisa
+  /// memasang beberapa iklan sekaligus.
+  ///
+  /// Sengaja TIDAK dikirim otomatis: yang terkirim harus tetap pesan yang
+  /// dilihat dan disetujui pengirimnya.
+  final String? draftPesan;
+
+  /// Id iklan BUMK yang dikirimkan sebagai kartu barang saat ruang ini dibuka.
+  ///
+  /// Diisi marketplace saat pembeli menekan "Kirim pesan ke penjual": kartunya
+  /// terkirim sekali di awal, sehingga penjual tahu barang mana yang dimaksud
+  /// sejak pesan pertama. Lihat _kirimKartuProduk.
+  final String? bagikanProdukId;
+
   const ChatRoomScreen({
     super.key,
     required this.myNpm,
@@ -63,6 +89,8 @@ class ChatRoomScreen extends StatefulWidget {
     this.groupName,
     this.groupPhotoUrl,
     this.groupMemberCount = 0,
+    this.draftPesan,
+    this.bagikanProdukId,
   }) : assert(
           groupRoomId != null || targetNpm != '',
           'ChatRoomScreen butuh targetNpm (obrolan 1:1) atau groupRoomId (grup).',
@@ -84,6 +112,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _isUploading = false;
   bool _isGettingLocation = false;
   bool _isLocationLocked = false;
+
+  /// Penjaga agar kartu barang hanya dikirim SEKALI.
+  ///
+  /// Pengiriman itu menulis ke database, dan `initState` bisa berjalan lebih
+  /// dari sekali untuk layar yang sama kalau rutenya dibangun ulang — tanpa
+  /// penjaga ini, penjual bisa menerima kartu yang sama dua kali.
+  bool _kartuProdukTerkirim = false;
 
   // Kontrol auto-scroll & pencarian pesan
   bool _hasInitialScrolled = false;
@@ -265,6 +300,28 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         if (mounted) setState(() {});
       });
     }
+
+    // Draf dari pemanggil dipasang sebelum kotak ketiknya digambar, dan
+    // kursornya ditaruh di ujung supaya tinggal menekan kirim. Keyboard
+    // dimunculkan setelah frame pertama: fokus yang diminta sebelum kotak
+    // ketiknya ada di layar tidak menghasilkan apa-apa.
+    final draf = (widget.draftPesan ?? '').trim();
+    if (draf.isNotEmpty) {
+      _msgController.text = draf;
+      _msgController.selection =
+          TextSelection.collapsed(offset: _msgController.text.length);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _inputFocus.requestFocus();
+      });
+    }
+
+    // Kartu barang dari marketplace dikirim di sini, bukan dititipkan ke
+    // pesan pertama: penjual harus sudah melihat barang mana yang ditanyakan
+    // sebelum membaca pertanyaannya.
+    final idProduk = (widget.bagikanProdukId ?? '').trim();
+    if (!_isGroup && idProduk.isNotEmpty) {
+      _kirimKartuProduk(idProduk);
+    }
   }
 
   void _scrollToBottom() {
@@ -294,6 +351,59 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     text = text.trim();
     if (text.isEmpty) return 'Coba lagi sebentar lagi.';
     return text.length > 140 ? '${text.substring(0, 140)}...' : text;
+  }
+
+  /// Mengirim kartu barang BUMK ke ruang ini — sekali, saat ruangnya dibuka
+  /// dari sebuah iklan.
+  ///
+  /// Sengaja TIDAK menunggu ditekan lagi oleh pembelinya: menekan "Kirim pesan
+  /// ke penjual" di marketplace sudah menyatakan maksud itu, dan penjual yang
+  /// menerima obrolan tanpa keterangan barang harus bertanya balik "maksudnya
+  /// yang mana?". Yang tetap menunggu giliran pengirimnya adalah teks
+  /// pertanyaannya — itu yang tertulis di kotak ketik dan belum terkirim.
+  Future<void> _kirimKartuProduk(String productId) async {
+    if (_kartuProdukTerkirim) return;
+    _kartuProdukTerkirim = true;
+
+    try {
+      final ringkasan = await BumkProdukService.fetchRingkasan(productId);
+      if (ringkasan == null) {
+        // Iklannya tidak terbaca (sudah dihapus, atau jaringannya bermasalah).
+        // Kartunya dilewati diam-diam: pertanyaan pembelinya tetap bisa
+        // dikirim, dan menuduh "iklan sudah tidak ada" di sini belum tentu
+        // benar.
+        debugPrint('Kartu barang dilewati: iklan $productId tidak terbaca.');
+        _kartuProdukTerkirim = false;
+        return;
+      }
+
+      await ChatService.sendProductMessage(
+        roomId: _roomId,
+        senderNpm: widget.myNpm,
+        senderName: widget.myName,
+        receiverNpm: widget.targetNpm,
+        receiverName: widget.targetName,
+        produk: ringkasan,
+      );
+      _scrollToBottom();
+    } catch (e) {
+      if (!mounted) return;
+      debugPrint('Gagal mengirim kartu barang: $e');
+      final sebab = _shortReason(e);
+      // Sama seperti kutipan balasan: kolom yang belum ada adalah sebab yang
+      // paling gampang ditelusuri sendiri, jadi ditambahkan penunjuk
+      // berkasnya. Galat asli dari server tetap ditampilkan di atasnya.
+      final petunjuk = sebab.contains('product_id')
+          ? '\n\nKartu barang butuh supabase/chat_product_share.sql dijalankan di Supabase.'
+          : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Kartu barang gagal terkirim.\n$sebab$petunjuk'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    }
   }
 
   Future<void> _handleSendText() async {
@@ -2164,6 +2274,222 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  /// Kartu barang BUMK di riwayat obrolan.
+  ///
+  /// Sengaja kecil — foto, nama, dan harga saja. Kartu ini PENANDA barang yang
+  /// sedang dibicarakan, bukan salinan layar produk; keterangan lengkapnya
+  /// sudah ikut terkirim sebagai pesan teks di bawahnya. Mengetuknya membuka
+  /// rincian iklannya.
+  Widget _buildKartuBarang(ChatMessage msg, bool isMe) {
+    final idProduk = (msg.productId ?? '').trim();
+    final ringkasan = BumkProdukService.getRingkasanTersimpan(idProduk);
+    final diketahuiHilang = BumkProdukService.sudahTidakAda(idProduk);
+
+    // Dibaca sekali per iklan: yang sudah tersimpan di cache tidak menembak
+    // server lagi, padahal daftar pesannya menyegar sendiri tiap 2 detik.
+    if (ringkasan == null && !diketahuiHilang) {
+      BumkProdukService.fetchRingkasan(idProduk).then((hasil) {
+        if (mounted && hasil != null) setState(() {});
+      });
+    }
+
+    // Selama ringkasannya belum terbaca — termasuk ketika iklannya sudah
+    // dihapus — isi pesannya yang dipakai. Isinya sudah berbunyi
+    // "nama — harga", jadi barisnya tidak pernah kosong.
+    final judul = ringkasan?.judul ?? (msg.content ?? 'Barang').trim();
+    final harga = ringkasan?.harga ?? '';
+    final gambar = ringkasan?.gambar ?? msg.attachmentUrl;
+    final waktu = msg.createdAt.toLocal();
+    final jam = '${waktu.hour.toString().padLeft(2, '0')}:'
+        '${waktu.minute.toString().padLeft(2, '0')}';
+
+    return Align(
+      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPress: () => _toggleSelectMessage(msg),
+          onTap: () {
+            if (_selectedMessages.isNotEmpty) {
+              _toggleSelectMessage(msg);
+              return;
+            }
+            _bukaIklan(idProduk);
+          },
+          child: Column(
+            crossAxisAlignment:
+                isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            children: [
+              if (_isGroup && !isMe && msg.senderName.trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text(
+                    msg.senderName,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0D47A1),
+                    ),
+                  ),
+                ),
+              if (msg.isReply) _buildQuotedBlock(msg, false),
+              Container(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.of(context).size.width * 0.74,
+                ),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(9),
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        color: const Color(0xFFEFF3F9),
+                        child: (gambar != null && gambar.trim().isNotEmpty)
+                            ? NetImage(
+                                imageUrl: gambar.trim(),
+                                fit: BoxFit.cover,
+                                placeholder: (_, __) => const Icon(
+                                    Icons.sell_outlined,
+                                    size: 18,
+                                    color: Color(0xFF94A3B8)),
+                                errorWidget: (_, __, ___) => const Icon(
+                                    Icons.sell_outlined,
+                                    size: 18,
+                                    color: Color(0xFF94A3B8)),
+                              )
+                            : const Icon(Icons.sell_outlined,
+                                size: 18, color: Color(0xFF94A3B8)),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            judul,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              height: 1.25,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          if (harga.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              harga,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF0D47A1),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 2),
+                          Text(
+                            // "Sudah tidak ada" hanya dipasang kalau database
+                            // memang memastikannya — kegagalan jaringan tidak
+                            // boleh menuduh iklannya terhapus.
+                            diketahuiHilang ? 'Iklan sudah tidak ada' : 'Lihat iklan',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.chevron_right_rounded,
+                        size: 16, color: Color(0xFF94A3B8)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 3),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  jam,
+                  style: const TextStyle(fontSize: 10, color: Colors.grey),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Membuka rincian iklan yang ditunjuk sebuah kartu barang.
+  ///
+  /// Iklannya diambil ULANG dari database, bukan disalin dari ringkasan yang
+  /// menempel di pesannya: harganya bisa sudah berubah, dan iklannya bisa
+  /// sudah dihapus — dua hal yang hanya diketahui server.
+  Future<void> _bukaIklan(String productId) async {
+    final baris = await BumkProdukService.fetchProduk(productId);
+    if (!mounted) return;
+
+    if (baris == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Iklan ini sudah tidak ada.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    // Peran pemilik akun dibaca dari penyimpanan sesi: ruang obrolan memang
+    // tidak menerimanya, dan satu-satunya yang membutuhkannya adalah layar
+    // rincian iklan — untuk memutuskan tombol ubah/hapus muncul atau tidak.
+    final peran = (await SharedPreferences.getInstance())
+            .getString('user_role') ??
+        'Mahasiswa';
+    if (!mounted) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BumkProductDetailScreen(
+          item: baris,
+          currentUserId: widget.myNpm,
+          currentUserName: widget.myName,
+          currentUserRole: peran,
+          categories: kBumkKategori,
+          conditions: kBumkKondisi,
+          campusLocations: kBumkLokasi,
+          uploadProductImage: BumkProdukService.uploadFotoProduk,
+          // Perubahan dari sini tidak perlu menyegarkan daftar marketplace
+          // yang sedang tidak terlihat; layar itu memuat ulang daftarnya saat
+          // dibuka. Yang penting rincian yang dibuka ini benar isinya.
+          onProductUpdated: (_) {},
+          onProductDeleted: (_) {},
+        ),
+      ),
+    );
+  }
+
   Widget _buildChatBubble(ChatMessage msg, bool isMe) {
     final nowUtc = DateTime.now().toUtc();
     final isLocation = msg.attachmentType == 'location';
@@ -2353,6 +2679,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ),
         ),
       );
+    }
+
+    // Kartu barang BUMK. Setingkat cabang stiker dan survei, dan BUKAN di
+    // dalam gelembung: kartunya berwarna terang dengan sasaran ketuk sendiri,
+    // jadi menaruhnya di dalam gelembung biru milik sendiri hanya menghasilkan
+    // kartu putih di atas balon biru.
+    //
+    // `product_id` yang kosong — pesan dari database yang belum menjalankan
+    // supabase/chat_product_share.sql — jatuh ke gelembung teks biasa di
+    // bawah, bukan kartu tanpa isi.
+    if (!isDeleted &&
+        msg.attachmentType == 'produk' &&
+        (msg.productId ?? '').trim().isNotEmpty) {
+      return _buildKartuBarang(msg, isMe);
     }
 
     return Align(
