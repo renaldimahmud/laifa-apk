@@ -94,12 +94,22 @@ from information_schema.columns
 where table_schema = 'public' and table_name = 'chat_messages'
   and column_name = 'product_id';
 
--- 4. Indeksnya terpasang, supaya membaca kartu di riwayat tidak memindai
---    seluruh tabel obrolan.
+-- 4. Indeksnya terpasang DAN benar-benar menunjuk product_id.
+--
+--    Memeriksa keberadaannya saja tidak ada gunanya: `create index if not
+--    exists` di Bagian A mengerjakan hal itu, jadi hasilnya selalu LULUS —
+--    baris yang tidak pernah bisa GAGAL hanya memberi rasa aman yang kosong.
+--
+--    Yang TIDAK dijamin perintah itu: bila nama `idx_chat_messages_product`
+--    ternyata sudah dipakai indeks lain di tabel ini, pembuatannya dilewati
+--    diam-diam dan yang terpasang adalah indeks yang bukan milik kita —
+--    pembacaan kartu di riwayat tetap memindai seluruh tabel obrolan, tanpa
+--    satu pun tanda di layar. Karena itu definisinya ikut diperiksa.
 insert into _cek_kartu_barang
-select 4, 'Indeks idx_chat_messages_product ada',
-  case when count(*) = 1 then 'LULUS' else 'GAGAL' end,
-  count(*) || ' dari 1 indeks'
+select 4, 'Indeks idx_chat_messages_product ada dan menunjuk product_id',
+  case when count(*) = 1 and bool_and(indexdef ilike '%(product_id)%')
+       then 'LULUS' else 'GAGAL' end,
+  coalesce(string_agg(indexdef, ' | '), 'tidak ada indeks bernama itu')
 from pg_indexes
 where schemaname = 'public' and indexname = 'idx_chat_messages_product';
 
