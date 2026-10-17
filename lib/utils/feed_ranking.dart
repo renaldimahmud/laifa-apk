@@ -2,18 +2,26 @@
 // dikunci unit test (lihat test/feed_ranking_test.dart).
 //
 // Yang dijaga di sini bukan sekadar "yang baru di atas", melainkan percampuran
-// tiga kepentingan yang gampang saling meniadakan:
+// empat kepentingan yang gampang saling meniadakan:
 //
 // 1. Sematan admin tetap di puncak. Itu keputusan pengelola, bukan giliran.
-// 2. Kiriman yang BELUM PERNAH dilihat pemakainya naik di atas yang sudah
-//    dilihat — inilah inti "seperti Facebook": kiriman lama tetap punya
-//    giliran selama ia belum pernah muncul di layar orang itu.
-// 3. Linimasa TIDAK boleh dibalik. Rancangan pertama mengurutkan seluruh
+// 2. Kiriman BARU (masih di bawah 24 jam) selalu di puncak, termasuk yang sudah
+//    dilihat. Tanpa ini, kiriman hari ini yang kebetulan sudah terbaca akan
+//    tenggelam di bawah kiriman lama yang belum terbaca — dan beranda terasa
+//    tidak lagi "yang terbaru di atas".
+// 3. Kiriman yang BELUM PERNAH dilihat naik di atas yang sudah dilihat —
+//    inilah inti "seperti Facebook": kiriman lama tetap punya giliran selama
+//    ia belum pernah muncul di layar orang itu.
+// 4. Linimasa TIDAK boleh dibalik. Rancangan pertama mengurutkan seluruh
 //    kiriman yang sudah dilihat dari yang paling lama dilihat; akibatnya
 //    pemakai yang baru membuka aplikasi setelah beberapa hari justru melihat
 //    kiriman TERTUA di puncak. Karena itu "muncul lagi" dibatasi beberapa
 //    kiriman saja dan hanya dipakai saat kiriman baru sudah menipis, sedangkan
 //    sisanya tetap terbaru-dulu.
+
+/// Kiriman yang umurnya masih di bawah ini selalu di puncak linimasa,
+/// terbaru dulu, TERMASUK yang sudah pernah dilihat.
+const Duration kFeedBaru = Duration(hours: 24);
 
 /// Kiriman yang sudah dilihat boleh naik lagi setelah selama ini.
 const Duration kFeedMunculLagi = Duration(days: 3);
@@ -69,15 +77,20 @@ class _Calon {
 /// [dilihat] memetakan id kiriman ke kapan terakhir ia terlihat di layar.
 /// Kiriman yang tidak ada di peta itu berarti belum pernah dilihat.
 /// Daftar masukan TIDAK diubah.
+///
+/// Susunannya: sematan admin → kiriman baru (≤ [jedaBaru], terbaru dulu) →
+/// yang belum pernah dilihat → yang muncul lagi → sisanya terbaru dulu.
 List<Map<String, dynamic>> urutkanLinimasa({
   required List<Map<String, dynamic>> kiriman,
   required Map<String, DateTime> dilihat,
   required DateTime sekarang,
+  Duration jedaBaru = kFeedBaru,
   Duration jedaMunculLagi = kFeedMunculLagi,
   int batasMunculLagi = kBatasMunculLagi,
   int ambangTanpaMunculLagi = kAmbangTanpaMunculLagi,
 }) {
   final sematan = <_Calon>[];
+  final baru = <_Calon>[];
   final belum = <_Calon>[];
   final sudah = <_Calon>[];
 
@@ -93,6 +106,10 @@ List<Map<String, dynamic>> urutkanLinimasa({
     );
     if (calon.disematkan) {
       sematan.add(calon);
+    } else if (sekarang.difference(calon.waktu) <= jedaBaru) {
+      // Kiriman baru selalu di puncak — dilihat atau belum. Waktu di masa
+      // depan (jam perangkat yang meleset) juga dianggap baru, bukan dibuang.
+      baru.add(calon);
     } else if (calon.dilihat == null) {
       belum.add(calon);
     } else {
@@ -109,10 +126,13 @@ List<Map<String, dynamic>> urutkanLinimasa({
   }
 
   sematan.sort(terbaruDulu);
+  baru.sort(terbaruDulu);
   belum.sort(terbaruDulu);
 
   final munculLagi = <_Calon>[];
-  if (belum.length < ambangTanpaMunculLagi) {
+  // Kiriman baru ikut dihitung sebagai isi segar: selama puncak sudah penuh
+  // kiriman hari ini, tidak perlu memunculkan yang lama.
+  if (baru.length + belum.length < ambangTanpaMunculLagi) {
     final kandidat = sudah
         .where((c) => sekarang.difference(c.dilihat!) >= jedaMunculLagi)
         .toList()
@@ -132,6 +152,7 @@ List<Map<String, dynamic>> urutkanLinimasa({
 
   return <Map<String, dynamic>>[
     for (final c in sematan) c.kiriman,
+    for (final c in baru) c.kiriman,
     for (final c in belum) c.kiriman,
     for (final c in munculLagi) c.kiriman,
     for (final c in sisaSudah) c.kiriman,

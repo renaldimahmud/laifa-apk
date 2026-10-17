@@ -49,13 +49,15 @@ List<String> urutan(
 
 void main() {
   group('Belum dilihat naik ke atas', () {
-    test('kiriman lama yang belum dilihat mendahului kiriman baru yang sudah', () {
+    test('kiriman lama yang belum dilihat mendahului kiriman yang sudah', () {
       final lama = kiriman('lama', dibuat: DateTime.utc(2026, 9, 1));
-      final baru = kiriman('baru', dibuat: DateTime.utc(2026, 10, 17));
+      // Dua hari: di luar jendela "baru" (24 jam), jadi yang menentukan
+      // urutannya hanya status dilihat.
+      final kemarin = kiriman('kemarin', dibuat: DateTime.utc(2026, 10, 15));
 
       expect(
-        urutan([baru, lama], dilihat: {'baru': sekarang}),
-        ['lama', 'baru'],
+        urutan([kemarin, lama], dilihat: {'kemarin': sekarang}),
+        ['lama', 'kemarin'],
       );
     });
 
@@ -82,15 +84,62 @@ void main() {
     });
   });
 
+  group('Kiriman baru (<= 24 jam) selalu di puncak', () {
+    test('walau sudah dilihat, kiriman baru tetap di atas yang belum dilihat', () {
+      final baru = kiriman('baru', dibuat: sekarang.subtract(const Duration(hours: 2)));
+      final lama = kiriman('lama', dibuat: sekarang.subtract(const Duration(days: 3)));
+
+      // 'baru' sudah dilihat dan 'lama' belum; tanpa tingkat "baru", 'lama'
+      // akan berada di atas. Kiriman hari ini tidak boleh tenggelam.
+      expect(urutan([lama, baru], dilihat: {'baru': sekarang}), ['baru', 'lama']);
+    });
+
+    test('di dalam bagian baru, yang terbaru tetap di atas', () {
+      final satu = kiriman('1', dibuat: sekarang.subtract(const Duration(hours: 1)));
+      final lima = kiriman('5', dibuat: sekarang.subtract(const Duration(hours: 5)));
+
+      expect(
+        urutan([lima, satu], dilihat: {'1': sekarang, '5': sekarang}),
+        ['1', '5'],
+      );
+    });
+
+    test('batas 24 jam: 23 jam masih baru, 25 jam tidak', () {
+      final baru = kiriman('baru', dibuat: sekarang.subtract(const Duration(hours: 23)));
+      final agakLama = kiriman('agak-lama', dibuat: sekarang.subtract(const Duration(hours: 25)));
+      final lamaBelumDilihat =
+          kiriman('lama', dibuat: sekarang.subtract(const Duration(hours: 26)));
+
+      expect(
+        urutan(
+          [agakLama, lamaBelumDilihat, baru],
+          dilihat: {'baru': sekarang, 'agak-lama': sekarang},
+        ),
+        // 'baru' di puncak; 'agak-lama' sudah lewat 24 jam dan sudah dilihat,
+        // jadi ia di bawah 'lama' yang belum pernah dilihat.
+        ['baru', 'lama', 'agak-lama'],
+      );
+    });
+
+    test('sematan admin tetap di atas kiriman baru', () {
+      final p = kiriman('p',
+          dibuat: sekarang.subtract(const Duration(days: 5)), disematkan: true);
+      final baru = kiriman('baru', dibuat: sekarang.subtract(const Duration(hours: 1)));
+
+      expect(urutan([baru, p]), ['p', 'baru']);
+    });
+  });
+
   group('Muncul lagi dibatasi, linimasa tidak dibalik', () {
     // Dua belas kiriman yang semuanya sudah dilihat lebih dari 3 hari lalu,
     // dengan waktu-dilihat yang berbeda-beda.
     List<Map<String, dynamic>> duaBelas() {
       final hasil = <Map<String, dynamic>>[];
       for (var i = 0; i < 12; i++) {
-        // 'k0' paling baru, 'k11' paling tua.
+        // 'k0' paling baru, 'k11' paling tua. Semuanya LEBIH tua dari 24 jam
+        // (kiriman yang masih baru punya tingkatnya sendiri di puncak).
         hasil.add(kiriman('k$i',
-            dibuat: sekarang.subtract(Duration(days: i + 1))));
+            dibuat: sekarang.subtract(Duration(days: i + 1, minutes: 1))));
       }
       return hasil;
     }
@@ -163,7 +212,7 @@ void main() {
     test('pin tanpa kolom pinned dianggap tidak disematkan', () {
       final tanpaKolom = <String, dynamic>{
         'id': 'a',
-        'created_at': iso(DateTime.utc(2026, 10, 17)),
+        'created_at': iso(DateTime.utc(2026, 10, 1)),
       };
       final disematkan = kiriman('b', dibuat: DateTime.utc(2026, 1, 1), disematkan: true);
 
