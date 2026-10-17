@@ -157,6 +157,71 @@ void main() {
     });
   });
 
+  // Rentang yang diminta pemilik aplikasi: S1 1-8, KP 1-6, S2 digabung tanpa
+  // semester. Diuji SELURUH rentang, bukan hanya kedua ujungnya, sebab aturan
+  // yang "hampir benar" (mis. S1 berhenti di 7, atau KP sampai 7) tetap lolos
+  // dari uji batas yang hanya memeriksa satu angka.
+  //
+  // Catatan penting soal tampilan: pada satu tanggal, SEMUA angkatan berada di
+  // paritas semester yang sama — Oktober ganjil (Smt 1, 3, 5, 7), Februari
+  // genap (Smt 2, 4, 6, 8). Jadi tab yang muncul memang selalu berselang satu,
+  // dan itu bukan data yang hilang: tidak ada mahasiswa di semester genap pada
+  // bulan Oktober.
+  group('Rentang semester lengkap', () {
+    final ganjil = DateTime(2026, 10, 17); // TA 2026, semester ganjil
+    final genap = DateTime(2027, 2, 17); // TA 2026, semester genap
+
+    test('S1: semester 1 sampai 8 semuanya terjangkau', () {
+      // Ganjil: 2026 -> Smt 1, 2025 -> Smt 3, 2024 -> Smt 5, 2023 -> Smt 7.
+      for (final (angkatan, smt) in [(2026, 1), (2025, 3), (2024, 5), (2023, 7)]) {
+        final k = kelompok('${angkatan % 100}01001', saat: ganjil);
+        expect(k.tab.kunci, 'smt-$smt', reason: 'S1 angkatan $angkatan');
+        expect(k.tab.label, 'Smt $smt');
+      }
+      // Genap: 2026 -> Smt 2, 2025 -> Smt 4, 2024 -> Smt 6, 2023 -> Smt 8.
+      for (final (angkatan, smt) in [(2026, 2), (2025, 4), (2024, 6), (2023, 8)]) {
+        final k = kelompok('${angkatan % 100}01001', saat: genap);
+        expect(k.tab.kunci, 'smt-$smt', reason: 'S1 angkatan $angkatan');
+      }
+    });
+
+    test('S1: semester 9 bukan lagi Smt 9, melainkan Alumni', () {
+      // Angkatan 2022 di Oktober 2026 = semester 9.
+      expect(kelompok('2201001', saat: ganjil).tab.kunci, 'alumni');
+    });
+
+    test('KP: semester 1 sampai 6 semuanya terjangkau', () {
+      for (final (angkatan, smt) in [(2026, 1), (2025, 3), (2024, 5)]) {
+        final k = kelompok('${angkatan % 100}02001', saat: ganjil);
+        expect(k.tab.kunci, 'smt-$smt', reason: 'KP angkatan $angkatan');
+      }
+      for (final (angkatan, smt) in [(2026, 2), (2025, 4), (2024, 6)]) {
+        final k = kelompok('${angkatan % 100}02001', saat: genap);
+        expect(k.tab.kunci, 'smt-$smt', reason: 'KP angkatan $angkatan');
+      }
+    });
+
+    test('KP: semester 7 bukan Smt 7, melainkan Alumni', () {
+      expect(kelompok('2302001', saat: ganjil).tab.kunci, 'alumni');
+    });
+
+    test('setiap tab semester memecah sub-judul menurut prodi', () {
+      final s1 = kelompok('2501001', saat: ganjil);
+      final kp = kelompok('2502001', saat: ganjil);
+      expect(s1.subJudul, kJudulS1);
+      expect(kp.subJudul, kJudulKp);
+      expect(s1.urutanSub, lessThan(kp.urutanSub)); // S1 di atas KP
+    });
+
+    test('S2 tidak ikut rentang semester, tetap satu tab gabungan', () {
+      for (var th = 2026; th >= 2015; th--) {
+        final k = kelompok('${th % 100}03001', saat: ganjil);
+        expect(k.tab.kunci, 's2', reason: 'S2 angkatan $th');
+        expect(k.subJudul, isNull);
+      }
+    });
+  });
+
   group('Manajemen (S2) jadi tab sendiri tanpa semester', () {
     test('S2 berlaku untuk seluruh angkatan', () {
       expect(kelompok('2403001').tab.kunci, 's2');
