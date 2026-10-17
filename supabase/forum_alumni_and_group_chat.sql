@@ -70,6 +70,13 @@ grant select (npm, nama, role, status, prodi, created_at,
 --     SELECT). Karena itu hak tingkat tabel dicabut lebih dulu, baru diberikan
 --     kembali hanya untuk kolom yang benar-benar dipakai aplikasi.
 --
+--     CATATAN (ditambahkan kemudian): halaman Admin > Anggota sekarang bisa
+--     MENAMBAH, MENYUNTING, dan MENGHAPUS anggota. Itu TIDAK dikerjakan dengan
+--     melonggarkan hak tulis di sini, melainkan lewat fungsi `security definer`
+--     di supabase/admin_member_management.sql — lihat berkas itu. Baris
+--     pemeriksaan 18-20 di bawah tetap berlaku apa adanya, dan berkas itu
+--     memeriksa ulang bahwa daftar 8 kolom ini tidak bertambah.
+--
 --     Daftar kolom di bawah diambil dari KODE, bukan dikira-kira:
 --       password, status              -> register_screen.dart (aktivasi akun)
 --       password                      -> change_password_screen.dart,
@@ -92,6 +99,10 @@ grant select (npm, nama, role, status, prodi, created_at,
 --         "hanya admin" mustahil dilakukan di server; semua penjagaan admin
 --         hari ini hanya ada di sisi aplikasi. Penutup yang benar-benar rapat
 --         adalah Supabase Auth + RLS, dan itu pekerjaan tersendiri.
+--         Sebagian sudah diperbaiki di tempat lain: fungsi kelola anggota di
+--         supabase/admin_member_management.sql MEMERIKSA SANDI ADMIN di dalam
+--         database, sehingga perintah "hanya admin" akhirnya tidak lagi hanya
+--         di tampilan. `role`-nya sengaja tetap tidak bisa ditulis klien.
 revoke update on public.members from anon, authenticated;
 
 grant update (password, status, alumni, angkatan, tahun_lulus,

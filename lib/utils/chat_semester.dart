@@ -19,9 +19,13 @@
 // belum terbaca tidak boleh hilang dari daftar, dan tidak boleh pula berpindah
 // tab di depan mata pemakainya begitu cache-nya tiba.
 
-const String kJudulS1 = 'Manajemen (S1)';
-const String kJudulKp = 'KP (D3)';
-const String kJudulS2 = 'Manajemen (S2)';
+import 'prodi_rules.dart';
+
+// Nama-nama prodi tinggal di prodi_rules.dart supaya berkas ini, layar admin,
+// dan pengurai CSV memakai daftar yang sama persis. Di-ekspor ulang dari sini
+// agar pemanggil lama (dan test-nya) tidak perlu ikut berubah.
+export 'prodi_rules.dart' show kJudulS1, kJudulKp, kJudulS2, kPilihanProdi;
+
 const String kJudulAlumni = 'Alumni';
 const String kJudulLainnya = 'Lainnya';
 const String kJudulStaf = 'Dosen & Staf';
@@ -171,22 +175,6 @@ KelompokKontak _kelompokS2(int angkatan) => KelompokKontak(
       keterangan: '$kJudulS2 · Angkatan $angkatan',
     );
 
-/// Prodi apa adanya dari database dijadikan salah satu judul yang dikenal.
-///
-/// Dicocokkan tanpa membedakan besar-kecil huruf dan spasi pinggir, sebab nilai
-/// ini bisa datang dari isian manual admin.
-String? _prodiKanoni(String prodi) {
-  switch (prodi.trim().toLowerCase()) {
-    case 'manajemen (s1)':
-      return kJudulS1;
-    case 'kp (d3)':
-      return kJudulKp;
-    case 'manajemen (s2)':
-      return kJudulS2;
-  }
-  return null;
-}
-
 /// Tab Alumni — satu tab untuk SELURUH program studi, sesuai permintaan pemilik
 /// aplikasi.
 ///
@@ -220,13 +208,13 @@ KelompokKontak kelompokKontak({
   // Bukan NIM mahasiswa: tidak ada angkatan yang bisa dibaca darinya.
   if (angkatan == null) return _kelompokStaf;
 
-  final tercatat = (prodi ?? '').trim().toLowerCase();
+  final tercatat = prodi ?? '';
   // Penanda non-mahasiswa. Diperiksa SEBELUM tebakan NIM: kalau database
   // menyebut 'Umum'/'Karyawan', baris ini memang bukan mahasiswa walau NIM-nya
   // berbentuk NIM.
-  if (tercatat == 'umum' || tercatat == 'karyawan') return _kelompokStaf;
+  if (prodiNonMahasiswa(tercatat)) return _kelompokStaf;
 
-  final prodiKanon = _prodiKanoni(tercatat) ?? prodiDariNim(bersih);
+  final prodiKanon = prodiKanoni(tercatat) ?? prodiDariNim(bersih);
   // Mahasiswa yang prodinya tak terbaca dari mana pun. Ditaruh di tab
   // tersendiri, bukan ditumpangkan ke "Dosen & Staf" — di sana ia akan terbaca
   // sebagai salah tampil, sebab seluruh isi tab itu bertanda centang biru.

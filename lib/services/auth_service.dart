@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../utils/hash_helper.dart';
 import '../utils/image_pick.dart';
 
 class AuthService extends ChangeNotifier {
@@ -262,52 +261,6 @@ class AuthService extends ChangeNotifier {
     } catch (e) {
       debugPrint('Login Supabase error: $e');
       _errorMessage = 'Koneksi bermasalah: $e';
-      return false;
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
-  }
-
-  // ========== REGISTER ==========
-  Future<bool> register({
-    required String nama,
-    required String npm,
-    required String password,
-  }) async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      final cleanNama = nama.trim();
-      final cleanNpm = npm.trim();
-      final hashedPass = HashHelper.hashPassword(password);
-
-      final existing = await Supabase.instance.client
-          .from('members')
-          .select('npm')
-          .eq('npm', cleanNpm)
-          .maybeSingle();
-
-      if (existing != null) {
-        _errorMessage = 'User ID $cleanNpm sudah terdaftar. Silakan login.';
-        return false;
-      }
-
-      await Supabase.instance.client.from('members').insert({
-        'npm': cleanNpm,
-        'nama': cleanNama,
-        'password': hashedPass,
-        'role': 'Mahasiswa',
-        'status': 'Aktif',
-        'prodi': 'Umum',
-      });
-
-      return true;
-    } catch (e) {
-      debugPrint('Register Supabase error: $e');
-      _errorMessage = 'Gagal mendaftar: $e';
       return false;
     } finally {
       _isLoading = false;

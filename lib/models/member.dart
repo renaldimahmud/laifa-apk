@@ -11,6 +11,17 @@ class Member {
   final String? angkatan;
   final String? tahunLulus;
 
+  /// Kolom `members.prodi` — menentukan tab semester di daftar kontak obrolan.
+  final String? prodi;
+
+  /// Kolom `members.status` — 'Aktif' / 'Nonaktif'. Login menolak yang nonaktif.
+  final String? status;
+
+  /// Kolom `members.role` — DIBACA saja. Dipakai untuk mematikan tombol Hapus
+  /// pada akun administrator sebelum server yang menolaknya; tidak ada satu pun
+  /// layar yang mengubahnya.
+  final String? role;
+
   Member({
     required this.npm,
     required this.name,
@@ -18,10 +29,26 @@ class Member {
     this.alumni = false,
     this.angkatan,
     this.tahunLulus,
+    this.prodi,
+    this.status,
+    this.role,
   });
 
   // Getter agar kompatibel dengan UI yang memanggil member.nama
   String get nama => name;
+
+  /// true bila akun ini ditangguhkan. Nilai apa pun selain 'aktif' yang tidak
+  /// mengandung 'nonaktif'/'tidak aktif' dianggap aktif — sama dengan yang
+  /// dilakukan layar penangguhan dan `auth_service.dart` saat login.
+  bool get nonaktif {
+    final teks = (status ?? '').trim().toLowerCase();
+    return teks == 'nonaktif' || teks == 'tidak aktif';
+  }
+
+  /// true bila akun ini administrator. Server tetap menolak penghapusan akun
+  /// admin; ini hanya supaya tombolnya tidak ditawarkan sejak awal.
+  bool get administrator =>
+      (role ?? '').trim().toLowerCase().contains('admin');
 
   factory Member.fromJson(dynamic raw) {
     if (raw is List) {
@@ -47,6 +74,9 @@ class Member {
         alumni: json['alumni'] == true,
         angkatan: _clean(json['angkatan']),
         tahunLulus: _clean(json['tahun_lulus'] ?? json['tahunLulus']),
+        prodi: _clean(json['prodi'] ?? json['Prodi']),
+        status: _clean(json['status'] ?? json['Status']),
+        role: _clean(json['role'] ?? json['Role']),
       );
     }
 

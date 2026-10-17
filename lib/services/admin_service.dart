@@ -1,17 +1,30 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/admin_action_result.dart';
 import '../models/admin_stats.dart';
 import '../models/member.dart';
 import '../models/borrowing.dart';
 import '../models/reading_stat.dart';
 import '../utils/hash_helper.dart';
+import 'admin_moderation_service.dart';
 
 class AdminService extends ChangeNotifier {
   bool _isAdminLoggedIn = false;
   String? _adminName;
   bool _isLoading = false;
   String? _errorMessage;
+
+  /// Akun admin yang sedang masuk, dan sandinya SELAMA SESI INI SAJA.
+  ///
+  /// Sandi disimpan di memori, tidak pernah ke disk: ia dipakai untuk
+  /// membuktikan ke SERVER bahwa yang menekan tombol Tambah/Ubah/Hapus memang
+  /// administrator (fungsi `security definer` di
+  /// supabase/admin_member_management.sql memeriksanya sendiri). Sesi yang
+  /// dipulihkan dari `prefs` tidak punya sandi — layar yang membutuhkannya
+  /// meminta sekali, lalu menyimpannya di sini sampai aplikasi ditutup.
+  String? _adminNpm;
+  String? _adminSandi;
 
   AdminStats? _stats;
   List<Member> _members = [];
@@ -26,6 +39,22 @@ class AdminService extends ChangeNotifier {
   List<Member> get members => _members;
   List<Borrowing> get allBorrowings => _allBorrowings;
   List<ReadingStat> get topReaders => _topReaders;
+
+  /// User ID admin yang sedang masuk (bukan rahasia — dipakai sebagai penanda
+  /// pemanggil di sisi server).
+  String? get adminNpm => _adminNpm;
+
+  /// true bila sandi admin sudah ada di memori sesi ini.
+  bool get punyaSandiAdmin => (_adminSandi ?? '').isNotEmpty;
+
+  /// Menyimpan sandi admin untuk sisa sesi ini.
+  ///
+  /// Hanya di memori. `prefs` sengaja dilewati: sandi yang tersimpan di
+  /// perangkat akan tetap ada setelah aplikasi ditutup, dan itu membuat
+  /// pemisahan "sedang masuk sebagai admin" jadi tidak berarti apa-apa.
+  void simpanSandiAdmin(String sandi) {
+    _adminSandi = sandi.trim();
+  }
 
   /// Teks bersih dari server, atau null bila kosong — supaya pemanggil cukup
   /// memeriksa null, bukan string kosong.
@@ -135,15 +164,22 @@ class AdminService extends ChangeNotifier {
   }
 
   // ========== FETCH MEMBERS ==========
-  Future<void> fetchMembers() async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+  //
+  /// [senyap] dipakai setelah tindakan tulis (tambah/ubah/hapus/impor):
+  /// daftarnya diperbarui TANPA diganti pemutar di tengah layar. Yang berubah
+  /// hanya satu baris, dan menghilangkan seluruh daftar dari pandangan admin
+  /// justru membuatnya kehilangan tempat ia sedang bekerja.
+  Future<void> fetchMembers({bool senyap = false}) async {
+    if (!senyap) {
+      _isLoading = true;
+      _errorMessage = null;
+      notifyListeners();
+    }
 
     try {
       final res = await Supabase.instance.client
           .from('members')
-          .select('npm, nama, alumni, angkatan, tahun_lulus')
+          .select('npm, nama, alumni, angkatan, tahun_lulus, prodi, status, role')
           .order('nama', ascending: true);
 
       _members = (res as List).map((item) {
@@ -154,17 +190,269 @@ class AdminService extends ChangeNotifier {
           alumni: item['alumni'] == true,
           angkatan: _textOrNull(item['angkatan']),
           tahunLulus: _textOrNull(item['tahun_lulus']),
+          prodi: _textOrNull(item['prodi']),
+          status: _textOrNull(item['status']),
+          role: _textOrNull(item['role']),
         );
       }).where((m) => m.npm.isNotEmpty && m.npm != '-').toList();
 
       debugPrint('✅ Berhasil memuat ${_members.length} anggota dari Supabase');
+      if (senyap) notifyListeners();
     } catch (e) {
       debugPrint('❌ Error fetchMembers Supabase: $e');
-      _errorMessage = e.toString();
+      // Saat menyegarkan senyap, daftar yang sudah ada DIPERTAHANKAN: satu
+      // kegagalan jaringan sesaat tidak boleh mengubah layar penuh menjadi
+      // layar galat, sebab datanya masih benar — hanya belum terbaru.
+      if (!senyap) _errorMessage = e.toString();
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (!senyap) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
+  }
+
+  // ========== KELOLA ANGGOTA (tambah / ubah / hapus / impor) ==========
+  //
+  /// Seluruh tindakan di bawah ini berjalan lewat fungsi `security definer` di
+  /// supabase/admin_member_management.sql, bukan lewat tulis langsung ke tabel.
+  /// Alasannya ada di kepala berkas SQL itu: `nama`, `prodi`, `npm`, dan `role`
+  /// sengaja TIDAK bisa ditulis klien, dan berkas ini tidak mengubahnya.
+  ///
+  /// Setiap panggilan membawa sandi admin, dan pemeriksaannya terjadi DI DALAM
+  /// database — jadi izin "hanya admin" akhirnya tidak lagi hanya ada di
+  /// tampilan.
+
+  /// Menambah satu anggota baru.
+  ///
+  /// `role` selalu 'Mahasiswa': nilainya dipatok di dalam fungsi SQL, jadi
+  /// jalur ini tidak bisa dipakai menaikkan peran siapa pun. Sandi awalnya
+  /// adalah hash User ID — keadaan "belum diaktifkan" yang sama dengan hasil
+  /// Reset Password, sehingga anggotanya tetap harus aktivasi lewat layar
+  /// Daftar sebelum bisa masuk.
+  Future<HasilAksi> createMember({
+    required String npm,
+    required String nama,
+    required String prodi,
+    required String status,
+    String? angkatan,
+    String? tahunLulus,
+    bool alumni = false,
+  }) async {
+    final hasil = await _panggilFungsiAdmin('admin_create_member', {
+      'p_npm': npm.trim(),
+      'p_nama': nama.trim(),
+      'p_prodi': prodi.trim(),
+      'p_angkatan': _textOrNull(angkatan),
+      'p_tahun_lulus': _textOrNull(tahunLulus),
+      'p_alumni': alumni,
+      'p_status': status,
+    });
+
+    if (hasil.berhasil) {
+      AdminModerationService.logFireAndForget(
+        action: 'create_member',
+        targetType: 'member',
+        targetId: npm.trim(),
+        targetLabel: '${nama.trim()} (${npm.trim()})',
+      );
+      await fetchMembers(senyap: true);
+    }
+    return hasil;
+  }
+
+  /// Memperbaiki nama, program studi, dan status seorang anggota.
+  ///
+  /// Sengaja hanya tiga kolom itu: `role` dan `password` tidak boleh berubah
+  /// dari sini, dan penanda alumni/angkatan/tahun lulus punya penulisnya
+  /// sendiri di bagian "Status Alumni" halaman anggota.
+  Future<HasilAksi> updateMember({
+    required String npm,
+    required String nama,
+    required String prodi,
+    required String status,
+  }) async {
+    final hasil = await _panggilFungsiAdmin('admin_update_member', {
+      'p_npm': npm.trim(),
+      'p_nama': nama.trim(),
+      'p_prodi': prodi.trim(),
+      'p_status': status,
+    });
+
+    if (hasil.berhasil) {
+      AdminModerationService.logFireAndForget(
+        action: 'update_member',
+        targetType: 'member',
+        targetId: npm.trim(),
+        targetLabel: '${nama.trim()} (${npm.trim()})',
+        detail: {'prodi': prodi.trim(), 'status': status},
+      );
+      await fetchMembers(senyap: true);
+    }
+    return hasil;
+  }
+
+  /// Menghapus seorang anggota beserta keanggotaan grup obrolannya.
+  ///
+  /// Database menolak akun administrator dan menolak anggota yang masih
+  /// memegang buku. Riwayat peminjaman, kiriman linimasa, dan pesan lama TIDAK
+  /// ikut terhapus — namanya berubah menjadi "Tanpa Nama", dan itulah yang
+  /// diperingatkan di dialog konfirmasi.
+  Future<HasilAksi> deleteMember(String npm) async {
+    final nama = _members
+        .firstWhere((m) => m.npm.trim() == npm.trim(),
+            orElse: () => Member(npm: npm, name: npm))
+        .nama;
+
+    final hasil = await _panggilFungsiAdmin('admin_delete_member', {
+      'p_npm': npm.trim(),
+    });
+
+    if (hasil.berhasil) {
+      AdminModerationService.logFireAndForget(
+        action: 'delete_member',
+        targetType: 'member',
+        targetId: npm.trim(),
+        targetLabel: '$nama (${npm.trim()})',
+        detail: hasil.data,
+      );
+      await fetchMembers(senyap: true);
+    }
+    return hasil;
+  }
+
+  /// Mengimpor banyak anggota sekaligus dari baris yang sudah diurai
+  /// (lihat `lib/utils/member_csv.dart`).
+  ///
+  /// Seluruh berkas dikirim dalam SATU panggilan: 300 anggota berarti 300
+  /// perjalanan bolak-balik jaringan bila dikirim satu per satu, dan setiap
+  /// perjalanan adalah kesempatan gagal separuh jalan.
+  ///
+  /// [perbarui] false (bawaan) = User ID yang sudah ada dilewati.
+  Future<HasilAksi> importMembers(
+    List<Map<String, dynamic>> baris, {
+    bool perbarui = false,
+  }) async {
+    if (baris.isEmpty) {
+      return const HasilAksi.gagal('Tidak ada baris yang bisa diimpor.');
+    }
+
+    final hasil = await _panggilFungsiAdmin('admin_import_members', {
+      'p_rows': baris,
+      'p_perbarui': perbarui,
+    });
+
+    if (hasil.berhasil) {
+      // SATU catatan untuk seluruh impor, bukan satu per anggota: daftar
+      // catatan moderasi dibatasi 100 baris, dan impor 300 anggota akan
+      // menghapus seluruh riwayat tindakan lain dari layar itu.
+      AdminModerationService.logFireAndForget(
+        action: 'import_members',
+        targetType: 'member',
+        targetId: null,
+        targetLabel: '${baris.length} baris (${perbarui ? 'perbarui' : 'lewati'} yang sudah ada)',
+        detail: hasil.data,
+      );
+      await fetchMembers(senyap: true);
+    }
+    return hasil;
+  }
+
+  /// Menghitung riwayat yang menunjuk seorang anggota sebelum ia dihapus.
+  ///
+  /// Hanya JUMLAHNYA yang diambil (`count: exact`), bukan isinya: yang perlu
+  /// diketahui admin adalah berapa banyak yang akan kehilangan nama pemiliknya,
+  /// dan itu tidak perlu mengunduh satu kiriman pun.
+  ///
+  /// Tabel yang gagal dihitung (belum ada di pemasangan tertentu) dilewati,
+  /// bukan menjadikan seluruh jawaban gagal — angka yang tidak diketahui lebih
+  /// baik daripada dialog yang tidak bisa dibuka.
+  Future<Map<String, int>> hitungRiwayatAnggota(String npm) async {
+    final clean = npm.trim();
+    final client = Supabase.instance.client;
+    final hasil = <String, int>{};
+    if (clean.isEmpty) return hasil;
+
+    Future<void> hitung(String label, String tabel, String kolom) async {
+      try {
+        // `limit(1)`: yang diambil hanya JUMLAHNYA, dan tanpa batas ini
+        // PostgREST ikut mengirim seluruh baris yang cocok — untuk anggota
+        // yang aktif mengobrol, itu ratusan pesan yang tidak dipakai.
+        final res = await client
+            .from(tabel)
+            .select(kolom)
+            .eq(kolom, clean)
+            .limit(1)
+            .count(CountOption.exact);
+        hasil[label] = res.count;
+      } catch (e) {
+        debugPrint('⚠️ Gagal menghitung $tabel untuk $clean: $e');
+      }
+    }
+
+    await hitung('peminjaman', 'borrowings', 'student_npm');
+    await hitung('kiriman', 'feed_posts', 'author_id');
+    await hitung('pesan', 'chat_messages', 'sender_npm');
+    await hitung('grup', 'chat_group_members', 'npm');
+    return hasil;
+  }
+
+  /// Memanggil satu fungsi kelola anggota, lengkap dengan identitas admin.
+  ///
+  /// Penerjemahan galat PostgREST dilakukan SEKALI di sini supaya setiap layar
+  /// tidak perlu menebak-nebak arti kodenya sendiri.
+  Future<HasilAksi> _panggilFungsiAdmin(
+    String fungsi,
+    Map<String, dynamic> params,
+  ) async {
+    final npm = (_adminNpm ?? '').trim();
+    final sandi = _adminSandi ?? '';
+
+    if (npm.isEmpty || sandi.isEmpty) {
+      return const HasilAksi.gagal(
+        'Sandi admin belum dimasukkan pada sesi ini. '
+        'Masukkan sandi Anda sekali untuk melanjutkan.',
+      );
+    }
+
+    try {
+      final res = await Supabase.instance.client.rpc(fungsi, params: {
+        'p_admin_npm': npm,
+        'p_admin_password': sandi,
+        ...params,
+      });
+      return HasilAksi.sukses(
+        '',
+        res is Map ? Map<String, dynamic>.from(res) : null,
+      );
+    } on PostgrestException catch (e) {
+      debugPrint('❌ $fungsi ditolak server: ${e.code} ${e.message}');
+      return HasilAksi.gagal(_pesanGalatAdmin(e));
+    } catch (e) {
+      debugPrint('❌ $fungsi gagal: $e');
+      return HasilAksi.gagal('Tidak bisa menghubungi server: $e');
+    }
+  }
+
+  /// Kalimat yang layak dibaca admin untuk galat PostgREST.
+  static String _pesanGalatAdmin(PostgrestException e) {
+    // PGRST202 = fungsi tidak ada di skema cache. Artinya berkas SQL-nya belum
+    // dijalankan — bukan aplikasinya yang salah. Tanpa penerjemahan ini, yang
+    // muncul adalah kalimat panjang tentang schema cache yang tidak menunjuk
+    // ke mana pun.
+    if (e.code == 'PGRST202') {
+      return 'Fungsi kelola anggota belum ada di database. Jalankan '
+          'supabase/admin_member_management.sql di SQL Editor Supabase, lalu '
+          'coba lagi.';
+    }
+
+    // Pesan dari `raise exception` di database sudah berbahasa Indonesia dan
+    // sudah menyebut sebabnya (sandi salah, User ID sudah terdaftar, masih ada
+    // peminjaman). Membungkusnya dengan kalimat buatan sendiri hanya menambah
+    // satu lapisan yang bisa keliru.
+    final pesan = e.message.trim();
+    if (pesan.isNotEmpty) return pesan;
+    return 'Gagal (kode ${e.code ?? 'tanpa kode'}).';
   }
 
   // ========== RESET MEMBER PASSWORD ==========
@@ -447,9 +735,16 @@ class AdminService extends ChangeNotifier {
       _isAdminLoggedIn = true;
       _adminName = (res['nama'] ?? res['name'] ?? 'Admin Perpustakaan').toString();
 
+      // Identitas untuk tindakan tulis. Nama pengguna disimpan (bukan rahasia,
+      // dan dipakai sebagai penanda pemanggil di sisi server); sandinya HANYA
+      // di memori — lihat penjelasan di atas kelas ini.
+      _adminNpm = cleanUser;
+      _adminSandi = cleanPass;
+
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('isAdminLoggedIn', true);
       await prefs.setString('adminName', _adminName!);
+      await prefs.setString('adminNpm', cleanUser);
 
       return true;
     } catch (e) {
@@ -466,9 +761,14 @@ class AdminService extends ChangeNotifier {
   Future<void> adminLogout() async {
     _isAdminLoggedIn = false;
     _adminName = null;
+    // Sandinya ikut dibuang dari memori: keluar sebagai admin harus benar-benar
+    // keluar, bukan sekadar menyembunyikan layarnya.
+    _adminNpm = null;
+    _adminSandi = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('isAdminLoggedIn');
     await prefs.remove('adminName');
+    await prefs.remove('adminNpm');
     notifyListeners();
   }
 
@@ -477,6 +777,10 @@ class AdminService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _isAdminLoggedIn = prefs.getBool('isAdminLoggedIn') ?? false;
     _adminName = prefs.getString('adminName');
+    _adminNpm = prefs.getString('adminNpm');
+    // Sandi sengaja TIDAK ikut dipulihkan: ia tidak pernah ditulis ke disk.
+    // Selama sesi ini belum memasukkannya, tindakan tulis akan memintanya.
+    _adminSandi = null;
     if (_isAdminLoggedIn) notifyListeners();
   }
 }

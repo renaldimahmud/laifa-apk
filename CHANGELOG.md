@@ -1,5 +1,109 @@
 # Catatan Rilis
 
+## [1.0.15] — belum dirilis
+
+### Fitur Baru
+
+- **Admin akhirnya bisa MENAMBAH anggota, bukan hanya melihatnya.** Halaman
+  **Admin > Anggota** kini punya tombol **Tambah Anggota** (satu-satu) dan
+  **Impor CSV** (borongan dari berkas). Sebelumnya tidak ada satu pun jalan
+  menambah anggota dari aplikasi: layar Daftar hanya *mengaktifkan* User ID yang
+  sudah ada di database, dan kalau belum ada jawabannya "User ID tidak ditemukan
+  di database kampus" — tanpa jalan keluar selain membuka SQL Editor.
+
+- **Impor CSV yang memperlihatkan berkasnya lebih dulu.** Berkas dari Excel
+  sering benar isinya tetapi salah bentuknya, jadi isinya dibaca di perangkat,
+  lalu **diperiksa sebelum satu baris pun dikirim**: berapa yang akan
+  ditambahkan, berapa User ID yang sudah ada (dilewati), dan baris mana saja yang
+  bermasalah beserta alasannya. Yang ditangani, dan masing-masing pernah menjadi
+  penyebab data masuk dengan bentuk yang salah tanpa satu pun galat muncul:
+  - pemisah `;` dan baris `sep=;` khas Excel Indonesia, koma di dalam tanda
+    petik, baris baru di dalam satu sel, BOM, dan akhir baris CRLF;
+  - CSV Windows-1252 (bawaan Excel di Windows) dibaca apa adanya, sementara
+    berkas "Unicode Text" (UTF-16) **ditolak dengan pesan sebabnya** — kalau
+    tidak, ia terbaca sebagai teks ber-NUL dan seluruh berkas tampak kosong;
+  - User ID yang berubah jadi notasi ilmiah (`2,10101E+06`) dan angka nol di
+    depan yang dimakan Excel **ditolak per baris**, bukan diimpor diam-diam;
+  - judul kolom boleh ditulis bebas (`NIM`, `User ID`, `Nama Lengkap`,
+    `Jurusan`, `Angkatan`, `Tahun Lulus`, …);
+  - program studi dan angkatan yang kosong **diisi dari bentuk NIM**, dan
+    tulisan seperti "manajemen s1" diseragamkan menjadi `Manajemen (S1)` —
+    nilainya menentukan tab semester di daftar kontak obrolan, dan satu anggota
+    dengan ejaan berbeda akan muncul di tab yang salah tanpa ada yang tahu.
+  - Sakelar **"Perbarui data yang sudah ada"** (mati secara bawaan) dipakai bila
+    berkasnya dimaksudkan untuk *merapikan* data, bukan menambah yang baru.
+
+- **Data anggota bisa diperbaiki**, bukan hanya ditampilkan: nama, program studi,
+  dan status akun (Aktif/Nonaktif) kini bisa diubah dari lembar detail anggota.
+  Nama yang salah ketik atau program studi yang keliru tidak lagi menuntut
+  SQL Editor.
+
+- **Anggota bisa dihapus**, dengan peringatan tegas: jumlah riwayat yang akan
+  kehilangan nama pemiliknya dihitung lebih dulu dan disebutkan, dan
+  penghapusannya harus dikonfirmasi dengan **mengetik User ID** anggotanya.
+  Akun administrator tidak bisa dihapus dari aplikasi, dan anggota yang masih
+  memegang buku ditolak sampai bukunya kembali. Riwayat peminjaman, kiriman
+  linimasa, dan pesan lama **tidak** ikut terhapus — namanya berubah menjadi
+  "Tanpa Nama" — sedangkan keanggotaan grup obrolannya ikut dibersihkan.
+
+### Keamanan & Catatan Pemasangan
+
+- **Jalankan `supabase/admin_member_management.sql` LEBIH DULU daripada merilis
+  versi ini.** Selama berkas itu belum dijalankan, tombol Tambah/Ubah/Hapus akan
+  menjawab "Fungsi kelola anggota belum ada di database".
+- Berkas itu **tidak melonggarkan satu pun hak tulis tabel `members`**. `nama`,
+  `prodi`, `npm`, dan `role` tetap tidak bisa ditulis klien; `insert` dan
+  `delete` tingkat tabel tetap tidak ada. Semua pekerjaan itu lewat fungsi
+  `security definer`, dan **setiap fungsi memeriksa sandi admin di dalam
+  database** — inilah pemeriksaan "hanya admin" pertama di proyek ini yang
+  benar-benar terjadi di sisi server, bukan hanya di tampilan. Sandinya disimpan
+  **hanya di memori** sesi, tidak pernah ditulis ke perangkat, dan diminta sekali
+  bila aplikasi sempat ditutup.
+- **Dua lubang ditemukan saat pemasangan pertama di Supabase (16 Okt 2026) —
+  dan sudah ditambal.** Keduanya tertangkap oleh baris pemeriksaan mandiri
+  berkas itu (5, 8, dan 10), bukan oleh pembacaan kode:
+  - `anon` ternyata **masih memegang `INSERT`/`DELETE` tingkat tabel pada
+    `members`** — sisa pemasangan awal yang tidak pernah tercabut, sebab
+    pemeriksaan sebelumnya hanya menyisir `UPDATE`. Selama dua hak itu terbuka,
+    siapa pun pemegang anon key bisa menambah/menghapus anggota **langsung ke
+    API**, melewati seluruh pemeriksaan sandi admin. Sekarang dicabut (B5b).
+    Aman: `grep` atas seluruh `lib/` tidak menemukan satu pun `insert`/`delete`
+    pada tabel `members`.
+  - **Supabase memasang `ALTER DEFAULT PRIVILEGES`** di schema `public`,
+    sehingga setiap fungsi baru langsung diberi hak panggil kepada
+    `anon`/`authenticated` secara eksplisit — jadi `revoke … from public` tidak
+    menutup `is_admin_member`, dan fungsi itu bisa dipakai menebak-nebak sandi
+    admin. Sekarang dicabut eksplisit dari `anon, authenticated` (BAGIAN A).
+  - Dibuktikan dua arah di Postgres lokal yang menirukan keadaan produksi:
+    versi lama mereproduksi ketiga GAGAL itu kata-per-kata, versi bertambal
+    menghasilkan 0 GAGAL dan tetap idempoten.
+
+- **Peran (role) sengaja tidak bisa diubah dari aplikasi.** Anggota baru selalu
+  dibuat sebagai `Mahasiswa`, sehingga jalur ini tidak bisa dipakai menaikkan
+  peran siapa pun dan penjagaan Forum Alumni utuh. Dosen/staf yang diimpor perlu
+  diubah `role`-nya di database — hal itu disebut apa adanya di layar impor dan
+  di layar Tambah Anggota.
+- **Yang masih terbuka, ditulis terus terang:** siapa pun yang memegang anon key
+  dari dalam APK masih bisa mengubah `alumni` dan `password` anggota lewat grant
+  lama (A3 `forum_alumni_and_group_chat.sql`). Fitur baru ini tidak menambah
+  kebocoran baru, tetapi juga tidak menutup yang itu — penutup yang benar-benar
+  rapat tetap Supabase Auth + RLS.
+- Berkas pemeriksaan mandiri ikut disertakan di dalam berkas SQL itu (24 baris
+  LULUS/GAGAL/INFO), termasuk uji perilaku **sebagai peran `anon` sungguhan**:
+  menambah, mengubah, dan menghapus anggota; menolak sandi admin yang salah;
+  menolak akun admin; menolak anggota yang masih meminjam. Keadaannya diuji dua
+  arah di Postgres sekali pakai: seluruh baris LULUS pada keadaan yang benar, dan
+  baris yang tepat berubah menjadi **GAGAL** ketika grant-nya sengaja dihilangkan.
+
+### Beres-beres
+
+- `AuthService.register()` dihapus: tidak dipanggil siapa pun, dan `insert`-nya
+  memang tidak punya hak di database. Dua jalan membuat anggota — salah satunya
+  rusak — lebih buruk daripada satu.
+- Aturan penamaan program studi dipindahkan ke `lib/utils/prodi_rules.dart`,
+  supaya layar admin, daftar kontak obrolan, dan pengurai CSV memakai daftar yang
+  sama persis.
+
 ## [1.0.14+15] — 2026-10-12
 
 ### Fitur Baru

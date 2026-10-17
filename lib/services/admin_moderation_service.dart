@@ -122,6 +122,14 @@ class AdminModerationService {
         return 'Menonaktifkan akun';
       case 'unsuspend_member':
         return 'Mengaktifkan akun kembali';
+      case 'create_member':
+        return 'Menambah anggota';
+      case 'update_member':
+        return 'Memperbaiki data anggota';
+      case 'delete_member':
+        return 'Menghapus anggota';
+      case 'import_members':
+        return 'Mengimpor anggota dari berkas';
       default:
         return action;
     }
