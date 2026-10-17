@@ -1,6 +1,7 @@
 ﻿import '../widgets/secure_avatar_dialog.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../widgets/net_image.dart';
@@ -12,9 +13,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 import '../services/chat_service.dart';
 import '../services/chat_group_service.dart';
 import '../services/admin_moderation_service.dart';
+import '../services/feed_seen_service.dart';
+import '../utils/feed_ranking.dart';
+import '../utils/feed_visibility.dart';
 import '../models/chat_group.dart';
 import '../widgets/mention_composer.dart';
 import '../widgets/dock_metrics.dart';
@@ -168,7 +173,8 @@ class FeedScreen extends StatefulWidget {
   State<FeedScreen> createState() => FeedScreenState();
 }
 
-class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMixin {
+class FeedScreenState extends State<FeedScreen>
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   int get currentNavIndex => _currentNavIndex;
 
   bool resetToBerandaTab() {
@@ -192,6 +198,45 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   bool _isLoadingPosts = false;
   List<Map<String, dynamic>> _cachedFeedDocs = []; // Cache lokal agar tidak flicker/reload saat koneksi berkedip
   final Set<String> _reactionInFlight = {}; // Serialisasi tulis reaksi per-postingan
+
+  // ── Linimasa bergiliran ────────────────────────────────────────────────
+  //
+  // Jejak "sudah dilihat" + urutan yang dihitung darinya. Aturan urutannya
+  // tinggal di lib/utils/feed_ranking.dart supaya bisa dikunci unit test;
+  // di sini hanya penyambungannya.
+  static const int _ukuranHalamanFeed = 50;
+  static const int _batasFeedDimuat = 120;
+
+  FeedSeenService? _seenService;
+
+  /// Urutan id kiriman yang sedang berlaku. null = perlu dihitung ulang.
+  ///
+  /// Sengaja dihitung sekali per pemuatan, bukan di setiap build: kalau tidak,
+  /// satu ketukan "suka" — yang memicu setState — bisa menyusun ulang daftar
+  /// dan membuat pemakai kehilangan tempatnya.
+  Map<String, int>? _posisiUrutan;
+
+  /// Satu pengawas kediaman per kiriman yang sedang terlihat.
+  final Map<String, PengawasDwell> _dwell = <String, PengawasDwell>{};
+
+  /// Callback VisibilityDetector per kiriman, DIPAKAI ULANG antar-build.
+  ///
+  /// Bukan optimisasi: `visibility_detector` memanggil `forget(key)` setiap
+  /// kali callback-nya berubah, dan hasil "tidak terlihat" yang pertama bisa
+  /// diabaikan. Dengan closure baru tiap build, timer lama dapat terus berjalan
+  /// dan menandai kiriman yang sudah keluar layar.
+  final Map<String, void Function(VisibilityInfo)> _callbackVisibilitas =
+      <String, void Function(VisibilityInfo)>{};
+
+  /// Ada permintaan muat yang datang saat pemuatan lain berjalan.
+  bool _muatLagiSetelahSelesai = false;
+
+  /// Penanda generasi: jawaban dari permintaan lama tidak boleh menimpa yang
+  /// baru (mis. saat pengguna berganti di tengah pemuatan).
+  int _generasiMuat = 0;
+
+  /// null = belum dicoba; false = kolom `pinned` belum ada di database.
+  bool? _adaKolomPinned;
 
   // Controller terpisah agar posisi scroll Beranda dan Shared tidak berbenturan
   final ScrollController _berandaScrollController = ScrollController();
@@ -260,16 +305,44 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.initialGroup != null && widget.initialGroup!.isNotEmpty) {
       _selectedGroup = widget.initialGroup!;
     }
-    _fetchPosts();
+    // Jejak "sudah dilihat" dimuat LEBIH DULU, baru kiriman: kalau tidak,
+    // pemuatan pertama memakai jejak kosong dan fiturnya diam-diam tidak
+    // bekerja sampai pemakai menekan Segarkan.
+    unawaited(_siapkanJejakDilihat());
     _initChatResources();
     _refreshAllAvatars();
   }
 
   @override
+  void didUpdateWidget(covariant FeedScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentUserId.trim() != widget.currentUserId.trim()) {
+      unawaited(_gantiPenggunaJejak());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      // Saat aplikasi ditinggalkan, hitungan kediaman dibatalkan (kirimannya
+      // tidak sedang terlihat) dan jejak yang tertunda ditulis sekarang —
+      // penundaan 2 detik tidak boleh menghilangkan tanda terakhir.
+      _batalkanSemuaDwell();
+      unawaited(_seenService?.flush() ?? Future<void>.value());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _batalkanSemuaDwell();
+    unawaited(_seenService?.flush() ?? Future<void>.value());
     _berandaScrollController.dispose();
     _sharedScrollController.dispose();
     _searchPostCtrl.dispose();
@@ -395,53 +468,258 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   }
 
   Future<void> _fetchPosts({bool isRefresh = false}) async {
-    if (_isLoadingPosts) return;
-    if (_cachedFeedDocs.isEmpty || isRefresh) {
-      setState(() => _isLoadingPosts = true);
+    if (_isLoadingPosts) {
+      // Jangan menelan permintaan. Dulu `return` di sini membuat kiriman yang
+      // baru dibuat — dan rollback sematan yang gagal — tidak pernah muncul
+      // sampai pemakai menekan Segarkan lagi.
+      _muatLagiSetelahSelesai = true;
+      return;
     }
+
+    _isLoadingPosts = true;
+    final generasi = ++_generasiMuat;
+
+    // Spinner hanya muncul saat layar masih kosong; daftar yang sudah ada
+    // dipertahankan selama penyegaran supaya tidak berkedip.
+    if (mounted && (_cachedFeedDocs.isEmpty || isRefresh)) {
+      setState(() {});
+    }
+
     try {
-      List<dynamic> res;
-      try {
-        res = await Supabase.instance.client
-            .from('feed_posts')
-            .select()
-            // Kiriman yang disematkan admin selalu di puncak, baru sisanya urut
-            // waktu. Diurutkan di server, bukan di aplikasi, supaya sematan
-            // tetap teratas walau cache lokal belum sempat menyusul.
-            .order('pinned', ascending: false)
-            .order('created_at', ascending: false)
-            .limit(50);
-      } catch (e) {
-        // Kolom `pinned` baru ada setelah supabase/admin_moderation_suite.sql
-        // dijalankan. Karena pemasangannya manual, permintaan yang gagal diulang
-        // TANPA kolom itu — supaya linimasa tidak kosong total hanya karena
-        // berkas SQL-nya belum sempat dijalankan.
-        debugPrint('Kolom `pinned` belum ada, memakai urutan lama: $e');
-        res = await Supabase.instance.client
-            .from('feed_posts')
-            .select()
-            .order('created_at', ascending: false)
-            .limit(50);
+      var semua = await _ambilHalaman(offset: 0, limit: _ukuranHalamanFeed);
+      if (!mounted || generasi != _generasiMuat) return;
+
+      // Halaman lebih dalam hanya bila kiriman yang belum dilihat sudah
+      // menipis. Inilah yang memberi giliran kepada kiriman lama yang belum
+      // pernah muncul di layar pemakainya.
+      if (perluHalamanKedua(
+        belumDilihat: hitungBelumDilihat(semua, _jejakDilihat),
+        jumlahDimuat: semua.length,
+        ukuranHalaman: _ukuranHalamanFeed,
+      )) {
+        try {
+          final lebihDalam = await _ambilHalaman(
+            offset: _ukuranHalamanFeed,
+            limit: _batasFeedDimuat - _ukuranHalamanFeed,
+          );
+          if (!mounted || generasi != _generasiMuat) return;
+          semua = _gabungTanpaDuplikat(semua, lebihDalam);
+        } catch (e) {
+          // Kegagalan halaman kedua TIDAK membuang halaman pertama: lebih baik
+          // menampilkan 50 kiriman daripada layar kosong karena satu permintaan.
+          debugPrint('Halaman kedua linimasa gagal (halaman pertama tetap dipakai): $e');
+        }
       }
-      if (mounted) {
-        setState(() {
-          _cachedFeedDocs = List<Map<String, dynamic>>.from(res).map((post) {
-            final reactions = post['user_reactions'];
-            if (reactions is Map) {
-              post['user_reactions'] = {
-                for (final entry in reactions.entries)
-                  entry.key.toString(): canonicalReaction(entry.value.toString()),
-              };
-            }
-            return post;
-          }).toList();
-          _isLoadingPosts = false;
-        });
-      }
+
+      if (!mounted || generasi != _generasiMuat) return;
+      setState(() {
+        _cachedFeedDocs = semua.map(_normalisasiKiriman).toList();
+        _tandaiUrutanBasi();
+      });
     } catch (e) {
       debugPrint('Error fetch feed: $e');
-      if (mounted) setState(() => _isLoadingPosts = false);
+    } finally {
+      _isLoadingPosts = false;
+      if (mounted) setState(() {});
+
+      if (_muatLagiSetelahSelesai) {
+        _muatLagiSetelahSelesai = false;
+        if (mounted) unawaited(_fetchPosts(isRefresh: true));
+      }
     }
+  }
+
+  /// Mengambil satu halaman kiriman, sematan admin lebih dulu lalu terbaru.
+  ///
+  /// `id` dipakai sebagai penentu urutan terakhir: tanpa itu, dua kiriman yang
+  /// `created_at`-nya sama bisa muncul di dua halaman sekaligus — atau
+  /// terlewat — saat halaman diambil lewat offset.
+  Future<List<Map<String, dynamic>>> _ambilHalaman({
+    required int offset,
+    required int limit,
+  }) async {
+    final client = Supabase.instance.client;
+
+    Future<List<Map<String, dynamic>>> tanpaSematan() async {
+      final res = await client
+          .from('feed_posts')
+          .select()
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .range(offset, offset + limit - 1);
+      return List<Map<String, dynamic>>.from(res);
+    }
+
+    if (_adaKolomPinned == false) return tanpaSematan();
+
+    try {
+      final res = await client
+          .from('feed_posts')
+          .select()
+          .order('pinned', ascending: false)
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .range(offset, offset + limit - 1);
+      _adaKolomPinned = true;
+      return List<Map<String, dynamic>>.from(res);
+    } on PostgrestException catch (e) {
+      // 42703 = kolom tidak ada. Kolom `pinned` baru terpasang setelah
+      // supabase/admin_moderation_suite.sql dijalankan, dan pemasangannya
+      // manual. Galat LAIN (jaringan, hak akses) tidak boleh disamarkan
+      // sebagai "berkas SQL belum dijalankan".
+      final kolomHilang = e.code == '42703' || e.message.toLowerCase().contains('pinned');
+      if (!kolomHilang) rethrow;
+      debugPrint('Kolom `pinned` belum ada, memakai urutan lama: $e');
+      _adaKolomPinned = false;
+      return tanpaSematan();
+    }
+  }
+
+  /// Menyeragamkan bentuk reaksi pada satu baris kiriman.
+  static Map<String, dynamic> _normalisasiKiriman(dynamic post) {
+    final data = Map<String, dynamic>.from(post as Map);
+    final reactions = data['user_reactions'];
+    if (reactions is Map) {
+      data['user_reactions'] = {
+        for (final entry in reactions.entries)
+          entry.key.toString(): canonicalReaction(entry.value.toString()),
+      };
+    }
+    return data;
+  }
+
+  /// Menggabungkan dua halaman tanpa baris kembar di batas halaman.
+  static List<Map<String, dynamic>> _gabungTanpaDuplikat(
+    List<Map<String, dynamic>> halaman1,
+    List<Map<String, dynamic>> halaman2,
+  ) {
+    final hasil = List<Map<String, dynamic>>.from(halaman1);
+    final id = <String>{
+      for (final p in hasil)
+        if (idKiriman(p).isNotEmpty) idKiriman(p),
+    };
+    for (final p in halaman2) {
+      final kunci = idKiriman(p);
+      if (kunci.isNotEmpty && !id.add(kunci)) continue;
+      hasil.add(p);
+    }
+    return hasil;
+  }
+
+  // ── Jejak "sudah dilihat" dan urutan ───────────────────────────────────
+
+  Map<String, DateTime> get _jejakDilihat =>
+      _seenService?.jejak ?? const <String, DateTime>{};
+
+  Future<void> _siapkanJejakDilihat() async {
+    final layanan = FeedSeenService.untuk(widget.currentUserId);
+    await layanan.muat();
+    if (!mounted) return;
+    setState(() {
+      _seenService = layanan;
+      _tandaiUrutanBasi();
+    });
+    await _fetchPosts();
+  }
+
+  /// Pengguna berganti (layar ini dipertahankan IndexedStack, jadi tidak
+  /// dibuat ulang): tulis jejak lama lebih dulu, jangan sampai tanda terakhir
+  /// pengguna sebelumnya ikut tertulis ke kunci pengguna baru.
+  Future<void> _gantiPenggunaJejak() async {
+    final lama = _seenService;
+    unawaited(lama?.flush() ?? Future<void>.value());
+    _batalkanSemuaDwell();
+
+    final layanan = FeedSeenService.untuk(widget.currentUserId);
+    await layanan.muat();
+    if (!mounted) return;
+    setState(() {
+      _seenService = layanan;
+      _tandaiUrutanBasi();
+    });
+  }
+
+  /// Urutan perlu dihitung ulang.
+  ///
+  /// Dipanggil hanya saat data berubah, sematan berubah, atau pengguna
+  /// berganti — TIDAK saat suka/komentar/terlihat, supaya daftar tidak
+  /// melompat di bawah jari pemakainya.
+  void _tandaiUrutanBasi() {
+    _posisiUrutan = null;
+    _batalkanSemuaDwell();
+  }
+
+  void _pastikanUrutan() {
+    if (_posisiUrutan != null) return;
+    final terurut = urutkanLinimasa(
+      kiriman: _cachedFeedDocs,
+      dilihat: _jejakDilihat,
+      sekarang: DateTime.now(),
+    );
+    final posisi = <String, int>{};
+    for (var i = 0; i < terurut.length; i++) {
+      final id = idKiriman(terurut[i]);
+      if (id.isNotEmpty) posisi[id] = i;
+    }
+    _posisiUrutan = posisi;
+  }
+
+  /// Membungkus kartu dengan pengawas "benar-benar terlihat".
+  ///
+  /// Hanya baris ber-id asli yang diawasi: id cadangan `index` berubah begitu
+  /// urutan berubah, dan jejak yang tersimpan dengan id semacam itu akan
+  /// menandai kiriman yang salah.
+  Widget _bungkusPengawas(
+    String postId,
+    Map<String, dynamic> data,
+    Widget kartu, {
+    required bool hanyaTautan,
+  }) {
+    final layanan = _seenService;
+    final idAsli = (data['id'] ?? '').toString().trim();
+    if (layanan == null || idAsli.isEmpty) return kartu;
+
+    final awasi = _callbackVisibilitas.putIfAbsent(
+      idAsli,
+      () => (info) => _perbaruiVisibilitas(idAsli, info),
+    );
+    return VisibilityDetector(
+      // Kunci BERBEDA per tab: beranda dan tab tautan hidup di IndexedStack
+      // yang sama, dan VisibilityDetector menuntut kunci yang unik.
+      key: Key('vis_${hanyaTautan ? 'tautan' : 'beranda'}_$idAsli'),
+      onVisibilityChanged: awasi,
+      child: kartu,
+    );
+  }
+
+  void _perbaruiVisibilitas(String postId, VisibilityInfo info) {
+    final layanan = _seenService;
+    if (!mounted || layanan == null) return;
+
+    if (info.visibleFraction < 0.5) {
+      _dwell.remove(postId)?.batal();
+      return;
+    }
+    if (_dwell.containsKey(postId)) return;
+    if (layanan.sudahDilihatBaru(postId)) return; // sudah tercatat, tidak perlu timer
+
+    final pengawas = PengawasDwell(
+      jeda: const Duration(seconds: 1),
+      onLihat: () {
+        _dwell.remove(postId);
+        // Sengaja TANPA setState: urutan tidak boleh bergerak saat menggulir.
+        layanan.tandai(postId, DateTime.now());
+      },
+    );
+    _dwell[postId] = pengawas;
+    pengawas.perbarui(terlihat: true);
+  }
+
+  void _batalkanSemuaDwell() {
+    for (final pengawas in _dwell.values) {
+      pengawas.dispose();
+    }
+    _dwell.clear();
   }
 
   static String extractFirstName(String fullName) {
@@ -906,6 +1184,10 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
               .toString()
               .compareTo((a['created_at'] ?? '').toString());
         });
+        // Sematan mengubah urutan tampil, jadi posisi yang tersimpan harus
+        // dibuang — kalau tidak, kiriman yang baru disematkan tidak melompat
+        // ke puncak sampai linimasa dimuat ulang.
+        _tandaiUrutanBasi();
       });
     }
 
@@ -1177,7 +1459,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
     }
 
     final rawDocs = _cachedFeedDocs;
-    final filteredDocs = rawDocs.where((data) {
+    var filteredDocs = rawDocs.where((data) {
       final content = (data['content'] ?? '').toString();
       final postGroup = (data['group'] ?? 'Umum').toString();
       final postCat = (data['category'] ?? 'Umum').toString();
@@ -1207,6 +1489,16 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
       }
       return true;
     }).toList();
+
+    // Urutan "bergiliran" hanya untuk linimasa. Tab tautan sengaja tetap
+    // kronologis: ia arsip tautan, bukan linimasa yang diputar.
+    if (!onlySharedLinks) {
+      _pastikanUrutan();
+      filteredDocs = urutkanMenurutPosisi(
+        filteredDocs,
+        _posisiUrutan ?? const <String, int>{},
+      );
+    }
 
     Widget body;
     if (filteredDocs.isEmpty) {
@@ -1245,7 +1537,7 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
         itemBuilder: (context, index) {
           final data = filteredDocs[index];
           final postId = (data['id'] ?? index).toString();
-          return FeedPostCard(
+          final kartu = FeedPostCard(
             key: ValueKey<String>('post_$postId'),
             postId: postId,
             data: data,
@@ -1263,6 +1555,12 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
             onOpenFullscreenImage: _openFullscreenImage,
             onOpenYoutube: (pId, vId) => _openDedicatedVideoPage(data, pId, vId),
             onOpenTiktok: (pId, tUrl) => _openTiktokPage(data, pId, tUrl),
+          );
+          return _bungkusPengawas(
+            postId,
+            data,
+            kartu,
+            hanyaTautan: onlySharedLinks,
           );
         },
       );
@@ -2618,7 +2916,16 @@ class FeedScreenState extends State<FeedScreen> with AutomaticKeepAliveClientMix
   /// Pindah tab dari dock. Getaran hanya saat tab benar-benar berpindah;
   /// menekan tab yang sedang aktif tak perlu terasa.
   void _selectTab(int index) {
-    if (_currentNavIndex != index) HapticFeedback.selectionClick();
+    final berpindah = _currentNavIndex != index;
+    if (berpindah) HapticFeedback.selectionClick();
+    if (berpindah) {
+      // Kartu yang tadinya terlihat tidak sedang terlihat lagi: hitungan
+      // kediamannya harus berhenti, dan jejak yang tertunda ditulis sekarang.
+      _batalkanSemuaDwell();
+      if (_currentNavIndex == 0) {
+        unawaited(_seenService?.flush() ?? Future<void>.value());
+      }
+    }
     setState(() {
       _currentNavIndex = index;
       _visitedTabs.add(index);
