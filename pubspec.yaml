@@ -26,7 +26,12 @@ dependencies:
   youtube_player_iframe: ^6.0.2
   visibility_detector: ^0.4.0+2
   web: ^1.1.1
-  cached_network_image: ^4.0.0
+  # Minimal 4.0.5: versi itu berhenti mendekode ulang gambar statis setiap kali
+  # pendengar gambar dipasang kembali. Tanpa perbaikan itu, di PWA foto linimasa
+  # menjadi kosong begitu kembali dari penampil gambar penuh layar — persis
+  # keluhan yang ditangani lib/widgets/net_image.dart. 4.0.6 menutup kebocoran
+  # frame animasi yang tersisa.
+  cached_network_image: ^4.0.6
   # Enum ImageRenderMethodForWeb tidak di-ekspor ulang oleh cached_network_image,
   # padahal dipakai lib/widgets/net_image.dart untuk memilih jalur render di web.
   cached_network_image_platform_interface: ^5.0.3

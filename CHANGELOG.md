@@ -95,6 +95,26 @@
   arah di Postgres sekali pakai: seluruh baris LULUS pada keadaan yang benar, dan
   baris yang tepat berubah menjadi **GAGAL** ketika grant-nya sengaja dihilangkan.
 
+### Perbaikan
+
+- **PWA: foto kiriman lain tidak lagi hilang setelah menutup foto layar penuh.**
+  Ketuk salah satu foto pada sebuah kiriman, lalu tekan kembali: foto-foto lain
+  di linimasa tampil kosong, sementara foto yang barusan dibuka tetap ada.
+  - Sebabnya ada di `cached_network_image` 4.0.4. Saat jalur layar penuh
+    ditutup, daftar linimasa dibangun ulang, dan pendengar gambar tiap foto
+    dipasang kembali. Paket itu **mendekode ulang** gambar statis pada setiap
+    pemasangan pendengar; hasil dekode ulang itulah yang tampil kosong di web —
+    paling jelas di Firefox dan Safari, termasuk PWA yang dipasang di iPhone dan
+    iPad. Foto yang barusan dibuka lolos karena sudah didekode segar oleh layar
+    penuh.
+  - `cached_network_image` dinaikkan ke **4.0.6** (batas minimal, bukan sekadar
+    versi terkunci). Sejak 4.0.5 gambar statis tidak lagi didekode ulang saat
+    pendengar dipasang kembali; 4.0.6 menutup kebocoran frame animasi yang
+    tersisa. Tidak ada perubahan API, jadi pemanggil `NetImage` tidak tersentuh.
+  - Catatan ini ditambahkan ke kepala `lib/widgets/net_image.dart` supaya batas
+    versi itu tidak diturunkan lagi tanpa sengaja: jalur `HttpGet` di berkas itu
+    **tidak cukup sendirian** untuk kasus ini.
+
 ### Beres-beres
 
 - `AuthService.register()` dihapus: tidak dipanggil siapa pun, dan `insert`-nya

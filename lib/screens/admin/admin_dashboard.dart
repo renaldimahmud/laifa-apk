@@ -10,6 +10,8 @@ import 'admin_stickers.dart';
 import 'admin_announcements.dart';
 import 'admin_members.dart';
 import 'admin_borrowings.dart';
+import 'admin_ppkpt_reports.dart';
+import 'admin_softskill_verifikasi.dart';
 import 'admin_moderation_home.dart';
 import 'admin_settings.dart';
 
@@ -606,6 +608,90 @@ class _AdminDashboardHomeViewState extends State<AdminDashboardHomeView> {
                                 SizedBox(height: 6),
                                 Text('Stiker Obrolan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                                 Text('Gambar yang boleh dikirim di obrolan',
+                                    style: TextStyle(fontSize: 10, color: Colors.grey)),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        // Verifikasi poin softskill mahasiswa.
+                        InkWell(
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const AdminSoftskillVerifikasiScreen(),
+                              ),
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFFDE68A)),
+                            ),
+                            child: const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(Icons.workspace_premium_rounded,
+                                        size: 18, color: Color(0xFFB45309)),
+                                    Spacer(),
+                                    Icon(Icons.arrow_forward_ios,
+                                        size: 10, color: Colors.grey),
+                                  ],
+                                ),
+                                SizedBox(height: 6),
+                                Text('Verifikasi Softskill',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12)),
+                                Text('Setujui, revisi, atau tolak pengajuan',
+                                    style: TextStyle(
+                                        fontSize: 10, color: Colors.grey)),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        // Laporan pengaduan. Sengaja TIDAK menampilkan jumlah di
+                        // sini: angkanya baru bisa dibaca dengan sandi admin, dan
+                        // memintanya saat dashboard dibuka hanya menambah
+                        // gesekan. Jumlahnya tampil setelah layarnya dibuka.
+                        InkWell(
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const AdminPpkptReportsScreen(),
+                              ),
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFDF2F4),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFFECDD3)),
+                            ),
+                            child: const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(Icons.shield_rounded, size: 18, color: Color(0xFF881337)),
+                                    Spacer(),
+                                    Icon(Icons.arrow_forward_ios, size: 10, color: Colors.grey),
+                                  ],
+                                ),
+                                SizedBox(height: 6),
+                                Text('PPKPT Hotline', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                Text('Pantau laporan pengaduan rahasia',
                                     style: TextStyle(fontSize: 10, color: Colors.grey)),
                               ],
                             ),

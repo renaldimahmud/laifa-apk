@@ -15,6 +15,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import '../services/chat_service.dart';
+import '../services/chat_live_service.dart';
 import '../services/chat_group_service.dart';
 import '../services/admin_moderation_service.dart';
 import '../services/feed_seen_service.dart';
@@ -261,8 +262,8 @@ class FeedScreenState extends State<FeedScreen>
   ///
   /// Dulu stream ini mengalirkan daftar pesan dan panjangnya dipakai sebagai
   /// angka. Kini pesan grup tidak lagi punya satu penerima, sehingga jumlahnya
-  /// tidak bisa dihitung dari daftar itu — ChatService.getTotalUnreadCountStream
-  /// yang menghitungnya, termasuk `last_read_at` tiap grup.
+  /// tidak bisa dihitung dari daftar itu — ChatListLive yang menghitungnya,
+  /// termasuk `last_read_at` tiap grup.
   Stream<int>? _navChatStream;
 
   Stream<List<Map<String, dynamic>>>? _tabChatStream;
@@ -322,6 +323,7 @@ class FeedScreenState extends State<FeedScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.currentUserId.trim() != widget.currentUserId.trim()) {
       unawaited(_gantiPenggunaJejak());
+      _gantiPenggunaChat();
     }
   }
 
@@ -378,8 +380,11 @@ class FeedScreenState extends State<FeedScreen>
       role: widget.currentUserRole,
     );
     _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
-    _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
-    _navChatStream = ChatService.getTotalUnreadCountStream(widget.currentUserId);
+    // Satu pipeline per pengguna: daftar dan lencana berbagi saluran realtime
+    // dan cache yang sama.
+    final live = ChatLiveService.daftar(widget.currentUserId);
+    _tabChatStream = live.aliranDaftar;
+    _navChatStream = live.aliranAngka;
     _loadGroups();
   }
 
@@ -401,12 +406,25 @@ class FeedScreenState extends State<FeedScreen>
   }
 
   void _refreshContacts() {
+    // JANGAN membuat stream chat baru di sini. ChatListLive memegang satu
+    // saluran realtime + cache per pengguna; membuat ulang stream setiap kali
+    // kembali dari ruang chat akan memulai ulang saluran dan membuang cache —
+    // persis pemborosan yang sedang dihapus.
     setState(() {
       _contactsFuture = ChatService.getRegisteredContacts(widget.currentUserId);
-      _tabChatStream = ChatService.getAllRecentMessagesStream(widget.currentUserId);
     });
     _loadGroups();
     _refreshAllAvatars();
+  }
+
+  /// Pengguna berganti: aliran chat harus menunjuk pipeline pengguna baru.
+  /// Tanpa ini, daftar dan lencana tetap memakai data pengguna sebelumnya.
+  void _gantiPenggunaChat() {
+    final live = ChatLiveService.daftar(widget.currentUserId);
+    setState(() {
+      _tabChatStream = live.aliranDaftar;
+      _navChatStream = live.aliranAngka;
+    });
   }
 
   /// Alur "Buat Grup Baru": buka lembarnya, lalu langsung masuk ke ruang grup
@@ -1806,6 +1824,11 @@ class FeedScreenState extends State<FeedScreen>
 
                   return StreamBuilder<List<Map<String, dynamic>>>(
                     stream: _tabChatStream,
+                    // Isi awal dari cache: tab Chat dibuka SETELAH pipeline
+                    // berjalan (dipicu lencana di dock), dan stream broadcast
+                    // tidak memutar ulang emisi untuk pendengar yang telat.
+                    initialData: ChatLiveService.daftar(widget.currentUserId)
+                        .daftarSekarang,
                     builder: (context, msgSnap) {
                       final allMessages = msgSnap.data ?? [];
                       final unreadCounts = <String, int>{};
@@ -2862,8 +2885,11 @@ class FeedScreenState extends State<FeedScreen>
           Expanded(
             child: StreamBuilder<int>(
               stream: _navChatStream,
+              // Nilai awal dari cache, alasan yang sama dengan daftar chat.
+              initialData: ChatLiveService.daftar(widget.currentUserId)
+                  .angkaSekarang,
               builder: (context, snapshot) {
-                // Angkanya kini datang sudah jadi dari ChatService: pesan grup
+                // Angkanya kini datang sudah jadi dari ChatListLive: pesan grup
                 // tidak punya satu penerima, jadi tidak bisa lagi dihitung
                 // dari daftar pesan seperti sebelumnya.
                 return _DockItem(

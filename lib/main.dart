@@ -13,6 +13,7 @@ import 'services/admin_service.dart';
 import 'services/admin_book_service.dart';
 import 'services/admin_member_service.dart';
 import 'services/announcement_service.dart';
+import 'services/softskill_service.dart';
 import 'theme/theme_provider.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -24,15 +25,16 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Alokasi memori cache gambar HP agar 60+ foto linimasa tidak pernah reload saat discroll
   PaintingBinding.instance.imageCache.maximumSize = 500;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 200 * 1024 * 1024; // 200 MB
+  PaintingBinding.instance.imageCache.maximumSizeBytes =
+      200 * 1024 * 1024; // 200 MB
   await Supabase.initialize(
     url: 'https://api.perpusstielm.my.id',
-    publishableKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJhbm9uIiwKICAgICJpc3MiOiAic3VwYWJhc2UtZGVtbyIsCiAgICAiaWF0IjogMTY0MTc2OTIwMCwKICAgICJleHAiOiAxNzk5NTM1NjAwCn0.dc_X5iR_VP_qT0zsiyj_I_OZ2T9FtRU2BBNWN8Bu4GE',
+    publishableKey:
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJhbm9uIiwKICAgICJpc3MiOiAic3VwYWJhc2UtZGVtbyIsCiAgICAiaWF0IjogMTY0MTc2OTIwMCwKICAgICJleHAiOiAxNzk5NTM1NjAwCn0.dc_X5iR_VP_qT0zsiyj_I_OZ2T9FtRU2BBNWN8Bu4GE',
   );
   await initializeDateFormatting('id_ID', null);
 
   try {
-    
     await LocalNotificationService.initialize();
     NotificationListenerService.startListening();
   } catch (e) {
@@ -49,7 +51,8 @@ class PerpusSTIELMApp extends StatefulWidget {
   State<PerpusSTIELMApp> createState() => _PerpusSTIELMAppState();
 }
 
-class _PerpusSTIELMAppState extends State<PerpusSTIELMApp> with WidgetsBindingObserver {
+class _PerpusSTIELMAppState extends State<PerpusSTIELMApp>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -81,6 +84,7 @@ class _PerpusSTIELMAppState extends State<PerpusSTIELMApp> with WidgetsBindingOb
         ChangeNotifierProvider(create: (_) => AdminBookService()),
         ChangeNotifierProvider(create: (_) => AdminMemberService()),
         ChangeNotifierProvider(create: (_) => AnnouncementService()),
+        ChangeNotifierProvider(create: (_) => SoftskillService()),
       ],
       child: Consumer2<ThemeProvider, SettingsService>(
         builder: (context, themeProvider, settingsService, child) {
@@ -123,16 +127,3 @@ class _PerpusSTIELMAppState extends State<PerpusSTIELMApp> with WidgetsBindingOb
     );
   }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-

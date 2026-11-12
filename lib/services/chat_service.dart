@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../models/chat_group.dart';
 import '../utils/chat_produk.dart';
 
 class ChatMessage {
@@ -104,6 +103,42 @@ class ChatMessage {
   bool get canModify {
     final diff = DateTime.now().difference(createdAt.toLocal());
     return diff.inMinutes < 10;
+  }
+
+  /// Salinan dengan beberapa medan diganti.
+  ///
+  /// Dipakai untuk perubahan LOKAL yang tidak perlu menunggu server — terutama
+  /// menandai pesan sudah dibaca di cache ruang, supaya cache tidak perlu
+  /// dimuat ulang hanya untuk satu boolean.
+  ChatMessage copyWith({
+    String? content,
+    bool? isRead,
+    bool? isEdited,
+    bool? isDeleted,
+    String? attachmentUrl,
+    String? attachmentType,
+  }) {
+    return ChatMessage(
+      id: id,
+      roomId: roomId,
+      senderNpm: senderNpm,
+      senderName: senderName,
+      receiverNpm: receiverNpm,
+      receiverName: receiverName,
+      content: content ?? this.content,
+      attachmentUrl: attachmentUrl ?? this.attachmentUrl,
+      attachmentType: attachmentType ?? this.attachmentType,
+      isEdited: isEdited ?? this.isEdited,
+      isDeleted: isDeleted ?? this.isDeleted,
+      isRead: isRead ?? this.isRead,
+      createdAt: createdAt,
+      replyToId: replyToId,
+      replyToSender: replyToSender,
+      replyToPreview: replyToPreview,
+      replyToType: replyToType,
+      pollId: pollId,
+      productId: productId,
+    );
   }
 }
 
@@ -325,39 +360,13 @@ class ChatService {
     }
   }
 
-    // Stream seluruh pesan aktif (masuk & keluar) untuk rekap last message ala WhatsApp
-  static Stream<List<Map<String, dynamic>>> getAllRecentMessagesStream(String myNpm) async* {
-    final cleanNpm = myNpm.trim();
-    if (cleanNpm.isEmpty) return;
-
-    while (true) {
-      List<Map<String, dynamic>> direct = [];
-      try {
-        final res = await _client
-            .from('chat_messages')
-            .select()
-            .or('sender_npm.eq.$cleanNpm,receiver_npm.eq.$cleanNpm')
-            .order('created_at', ascending: false)
-            .limit(500);
-        direct = List<Map<String, dynamic>>.from(res);
-      } catch (e) {
-        debugPrint('Error getAllRecentMessagesStream: $e');
-      }
-
-      // Pesan grup diambil lewat kueri terpisah dan punya penanganan galatnya
-      // sendiri: filter `.or()` di atas TIDAK menemukan pesan grup (di sana
-      // pemilik akun bukan pengirim maupun penerima), dan bila tabel grup
-      // belum ada karena berkas SQL belum dijalankan, obrolan 1:1 tetap harus
-      // berjalan apa adanya.
-      final groupRows = await _fetchMyGroupMessages(cleanNpm);
-
-      final merged = <Map<String, dynamic>>[...direct, ...groupRows]
-        ..sort(_compareCreatedAtDesc);
-      yield merged.length > 500 ? merged.sublist(0, 500) : merged;
-
-      await Future.delayed(const Duration(seconds: 3));
-    }
-  }
+  /// Versi publik dari pembanding di bawah; dipakai cache daftar chat agar
+  /// urutannya sama persis dengan rekap lama.
+  static int bandingkanWaktuTurun(
+    Map<String, dynamic> a,
+    Map<String, dynamic> b,
+  ) =>
+      _compareCreatedAtDesc(a, b);
 
   /// Urut menurun berdasarkan created_at, dibandingkan sebagai waktu — bukan
   /// sebagai teks. Nilai `created_at` bisa datang dalam dua bentuk
@@ -372,32 +381,75 @@ class ChatService {
     return db.compareTo(da);
   }
 
-  /// Pesan dari seluruh ruang grup yang diikuti [myNpm].
-  static Future<List<Map<String, dynamic>>> _fetchMyGroupMessages(String myNpm) async {
-    try {
-      final mem = await _client
-          .from('chat_group_members')
-          .select('room_id')
-          .eq('npm', myNpm.trim());
-      // `chat_group_members.room_id` berisi UUID grup, sedangkan
-      // `chat_messages.room_id` berisi 'group_' + UUID. Diterjemahkan di sini —
-      // lupa menerjemahkan berarti pesan grup tidak pernah ikut terbaca.
-      final rooms = (mem as List)
-          .map((e) => groupChatRoomId(e['room_id'].toString()))
-          .toList();
-      if (rooms.isEmpty) return [];
-
-      final res = await _client
-          .from('chat_messages')
-          .select()
-          .inFilter('room_id', rooms)
-          .order('created_at', ascending: false)
-          .limit(200);
-      return List<Map<String, dynamic>>.from(res);
-    } catch (e) {
-      debugPrint('Error _fetchMyGroupMessages: $e');
-      return [];
+  /// Menggabungkan dua kumpulan pesan: dedupe per id (versi yang diberikan
+  /// belakangan menang), urut naik berdasarkan waktu, simpan [batas] terbaru.
+  ///
+  /// `created_at` bisa datang dalam dua bentuk (`...Z` dari aplikasi,
+  /// `... +00:00` dari database), jadi pengurutannya memakai `DateTime`, bukan
+  /// perbandingan teks.
+  static List<ChatMessage> gabungPesan(
+    Iterable<ChatMessage> lama,
+    Iterable<ChatMessage> baru, {
+    int batas = kBatasPesanPerRuang,
+  }) {
+    final perId = <String, ChatMessage>{};
+    for (final m in lama) {
+      if (m.id.isNotEmpty) perId[m.id] = m;
     }
+    for (final m in baru) {
+      if (m.id.isNotEmpty) perId[m.id] = m;
+    }
+    final hasil = perId.values.toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final lebih = hasil.length - batas;
+    return lebih > 0 ? hasil.sublist(lebih) : hasil;
+  }
+
+  /// Apakah dua daftar pesan akan TAMPIL sama.
+  ///
+  /// `isRead` sengaja diabaikan: ruang chat tidak menggambar status baca, jadi
+  /// perubahan baca tidak boleh membangun ulang seluruh daftar pesan. Medan
+  /// yang benar-benar digambar dibandingkan satu per satu — membandingkan
+  /// identitas objek tidak berguna karena setiap emisi membuat objek baru.
+  static bool pesanTampilanSama(List<ChatMessage> a, List<ChatMessage> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i];
+      final y = b[i];
+      if (x.id != y.id ||
+          x.content != y.content ||
+          x.attachmentUrl != y.attachmentUrl ||
+          x.attachmentType != y.attachmentType ||
+          x.isEdited != y.isEdited ||
+          x.isDeleted != y.isDeleted ||
+          x.replyToId != y.replyToId ||
+          x.replyToPreview != y.replyToPreview ||
+          x.replyToType != y.replyToType ||
+          x.pollId != y.pollId ||
+          x.productId != y.productId ||
+          x.createdAt != y.createdAt) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Apakah daftar ini memuat pesan masuk yang belum dibaca oleh [myNpm].
+  ///
+  /// Hanya pesan 1:1: pesan grup tidak punya penerima, dan status bacanya
+  /// disimpan di `chat_group_members.last_read_at`, bukan di `is_read`.
+  static bool adaPesanMasukBelumDibaca(
+    Iterable<ChatMessage> pesan,
+    String myNpm,
+  ) {
+    final me = myNpm.trim();
+    if (me.isEmpty) return false;
+    for (final m in pesan) {
+      if (m.receiverNpm.trim() != me) continue;
+      if (!m.isRead) return true;
+    }
+    return false;
   }
 
   /// Menghitung pesan grup yang belum dibaca pemilik akun.
@@ -406,6 +458,9 @@ class ChatService {
   /// - hanya baris pesan grup (`receiver_npm` kosong) yang dihitung,
   /// - kiriman sendiri tidak pernah dihitung,
   /// - pesan yang lebih tua dari [lastReadAt] sudah dianggap terbaca.
+  ///
+  /// Pemanggil WAJIB menyaring baris per ruangnya lebih dulu; fungsi ini
+  /// menghitung seluruh baris yang diberikan.
   static int groupUnreadCount(
     List<Map<String, dynamic>> messages, {
     required String myNpm,
@@ -434,83 +489,22 @@ class ChatService {
   static Future<void> markGroupRead({
     required String groupId,
     required String myNpm,
+    DateTime? sampai,
   }) async {
     final cleanGroup = groupId.trim();
     final cleanNpm = myNpm.trim();
     if (cleanGroup.isEmpty || cleanNpm.isEmpty) return;
+    // Penerima yang jamnya lebih maju bisa mengirim pesan dengan `created_at`
+    // di masa depan; menulis `now()` membuat pesan itu tetap terhitung belum
+    // dibaca selamanya. Pemanggil yang tahu waktu pesan terbaru boleh
+    // mengirimkannya lewat [sampai].
+    final waktu = (sampai ?? DateTime.now()).toUtc().toIso8601String();
     try {
       await _client.from('chat_group_members').update({
-        'last_read_at': DateTime.now().toUtc().toIso8601String(),
+        'last_read_at': waktu,
       }).eq('room_id', cleanGroup).eq('npm', cleanNpm);
     } catch (e) {
       debugPrint('Mark group read error: $e');
-    }
-  }
-
-  /// Jumlah total pesan belum dibaca (1:1 + seluruh grup), untuk lencana dock.
-  static Stream<int> getTotalUnreadCountStream(String myNpm) async* {
-    final cleanNpm = myNpm.trim();
-    if (cleanNpm.isEmpty) {
-      yield 0;
-      return;
-    }
-
-    while (true) {
-      var total = 0;
-      try {
-        final res = await _client
-            .from('chat_messages')
-            .select('id')
-            .eq('receiver_npm', cleanNpm)
-            .eq('is_read', false);
-        total += (res as List).length;
-      } catch (e) {
-        // Sengaja hanya menambah 0: bila kueri ini gagal, hitungan grup di
-        // bawah tetap dilaporkan — lencana tidak jatuh ke 0 begitu saja.
-        debugPrint('Error getTotalUnreadCountStream (1:1): $e');
-      }
-
-      total += await _countGroupUnread(cleanNpm);
-      yield total;
-      await Future.delayed(const Duration(seconds: 4));
-    }
-  }
-
-  static Future<int> _countGroupUnread(String myNpm) async {
-    try {
-      final mem = await _client
-          .from('chat_group_members')
-          .select('room_id, last_read_at')
-          .eq('npm', myNpm.trim());
-      final memberships =
-          (mem as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      if (memberships.isEmpty) return 0;
-
-      final rooms = memberships
-          .map((e) => groupChatRoomId(e['room_id'].toString()))
-          .toList();
-      final res = await _client
-          .from('chat_messages')
-          .select('room_id, sender_npm, receiver_npm, created_at')
-          .inFilter('room_id', rooms)
-          .order('created_at', ascending: false)
-          .limit(300);
-      final messages = List<Map<String, dynamic>>.from(res);
-
-      var count = 0;
-      for (final membership in memberships) {
-        // Keanggotaan memakai UUID grup; pesan memakai 'group_' + UUID.
-        final chatRoomId = groupChatRoomId(membership['room_id'].toString());
-        count += groupUnreadCount(
-          messages.where((m) => m['room_id'].toString() == chatRoomId).toList(),
-          myNpm: myNpm,
-          lastReadAt: DateTime.tryParse(membership['last_read_at']?.toString() ?? ''),
-        );
-      }
-      return count;
-    } catch (e) {
-      debugPrint('Error _countGroupUnread: $e');
-      return 0;
     }
   }
 
@@ -530,7 +524,9 @@ class ChatService {
       } catch (e) {
         debugPrint('Error getIncomingMessages: $e');
       }
-      await Future.delayed(const Duration(seconds: 4));
+      // Lembar kontak hanya terbuka sebentar; 8 detik sudah cukup segar dan
+      // lima kali lebih ringan daripada 4 detik yang lama.
+      await Future.delayed(const Duration(seconds: 8));
     }
   }
 
@@ -622,7 +618,7 @@ class ChatService {
   ///
   /// [replyToId] dan kawan-kawan mengisi kutipan balasan; isinya dibentuk
   /// lib/utils/chat_reply.dart, bukan di sini.
-  static Future<void> sendTextMessage({
+  static Future<ChatMessage?> sendTextMessage({
     required String roomId,
     required String senderNpm,
     required String senderName,
@@ -650,7 +646,14 @@ class ChatService {
       replyToPreview: replyToPreview,
       replyToType: replyToType,
     );
-    await _client.from('chat_messages').insert(payload);
+    final row = await _client
+        .from('chat_messages')
+        .insert(payload)
+        .select()
+        .single();
+    // Baris yang dikembalikan server dipakai layar untuk menampilkan pesan
+    // seketika, tanpa menunggu realtime atau penyegaran berikutnya.
+    return ChatMessage.fromMap(Map<String, dynamic>.from(row));
   }
 
   /// Mengirim satu kartu barang BUMK ke sebuah ruang obrolan.
@@ -664,7 +667,7 @@ class ChatService {
   /// Menulis `product_id` akan DITOLAK server selama supabase/
   /// chat_product_share.sql belum dijalankan; pemanggilnya yang menampilkan
   /// petunjuknya (lihat _kirimKartuProduk di chat_room_screen.dart).
-  static Future<void> sendProductMessage({
+  static Future<ChatMessage?> sendProductMessage({
     required String roomId,
     required String senderNpm,
     required String senderName,
@@ -672,7 +675,7 @@ class ChatService {
     String? receiverName,
     required RingkasanProduk produk,
   }) async {
-    await _client.from('chat_messages').insert({
+    final row = await _client.from('chat_messages').insert({
       'room_id': roomId,
       'sender_npm': senderNpm,
       'sender_name': senderName,
@@ -686,7 +689,8 @@ class ChatService {
       'attachment_url': produk.gambar,
       'product_id': produk.id,
       'created_at': DateTime.now().toUtc().toIso8601String(),
-    });
+    }).select().single();
+    return ChatMessage.fromMap(Map<String, dynamic>.from(row));
   }
 
   static Future<void> editMessage({
@@ -749,7 +753,7 @@ class ChatService {
   /// Menerima byte supaya jalur ini bekerja juga di web: `File` berasal dari
   /// `dart:io` yang tidak berfungsi di peramban, sehingga lampiran obrolan
   /// dulu mati di PWA.
-  static Future<void> sendDriveFileMessage({
+  static Future<ChatMessage?> sendDriveFileMessage({
     required Uint8List bytes,
     required String fileName,
     required String roomId,
@@ -788,7 +792,12 @@ class ChatService {
         replyToPreview: replyToPreview,
         replyToType: replyToType,
       );
-      await _client.from('chat_messages').insert(payload);
+      final row = await _client
+          .from('chat_messages')
+          .insert(payload)
+          .select()
+          .single();
+      return ChatMessage.fromMap(Map<String, dynamic>.from(row));
     } catch (e) {
       debugPrint('Error upload lampiran chat: $e');
       rethrow;
@@ -809,7 +818,7 @@ class ChatService {
   /// dulu di pratinjau daftar obrolan, jadi ia menampilkan "Anda: Stiker".
   /// Kalau dikosongkan, versi lama jatuh ke label bawaannya dan menulis
   /// "[Dokumen]" — menyesatkan, padahal memperbaikinya sesederhana ini.
-  static Future<void> sendStickerMessage({
+  static Future<ChatMessage?> sendStickerMessage({
     required String roomId,
     required String senderNpm,
     required String senderName,
@@ -822,7 +831,7 @@ class ChatService {
     String? replyToType,
   }) async {
     final url = imageUrl.trim();
-    if (url.isEmpty) return;
+    if (url.isEmpty) return null;
 
     final payload = <String, dynamic>{
       'room_id': roomId,
@@ -842,15 +851,20 @@ class ChatService {
       replyToPreview: replyToPreview,
       replyToType: replyToType,
     );
-    await _client.from('chat_messages').insert(payload);
+    final row = await _client
+        .from('chat_messages')
+        .insert(payload)
+        .select()
+        .single();
+    return ChatMessage.fromMap(Map<String, dynamic>.from(row));
   }
 
   static int _lastLocationSendEpoch = 0;
 
-  /// Mengirim kartu lokasi. Mengembalikan `false` bila pengiriman ditelan
+  /// Mengirim kartu lokasi. Mengembalikan `null` bila pengiriman ditelan
   /// pembatas 5 detik — bukan galat, dan pemanggil perlu tahu supaya mode balas
   /// tidak dibersihkan untuk pesan yang tidak pernah terkirim.
-  static Future<bool> sendLocationMessage({
+  static Future<ChatMessage?> sendLocationMessage({
     required String roomId,
     required String senderNpm,
     required String senderName,
@@ -866,7 +880,7 @@ class ChatService {
     final now = DateTime.now().millisecondsSinceEpoch;
 
     if (now - _lastLocationSendEpoch < 5000) {
-      return false;
+      return null;
     }
     _lastLocationSendEpoch = now;
 
@@ -891,8 +905,12 @@ class ChatService {
       replyToPreview: replyToPreview,
       replyToType: replyToType,
     );
-    await _client.from('chat_messages').insert(payload);
-    return true;
+    final row = await _client
+        .from('chat_messages')
+        .insert(payload)
+        .select()
+        .single();
+    return ChatMessage.fromMap(Map<String, dynamic>.from(row));
   }
 }
 

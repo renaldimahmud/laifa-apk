@@ -12,6 +12,7 @@ import '../models/chat_group.dart';
 import '../models/chat_poll.dart';
 import '../services/bumk_produk_service.dart';
 import '../services/chat_service.dart';
+import '../services/chat_live_service.dart';
 import '../services/chat_group_service.dart';
 import '../services/chat_poll_service.dart';
 import '../utils/chat_reply.dart';
@@ -120,6 +121,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// penjaga ini, penjual bisa menerima kartu yang sama dua kali.
   bool _kartuProdukTerkirim = false;
 
+  /// Cache + realtime ruang ini.
+  ///
+  /// Stream dibuat SEKALI di [initState]. Dulu ia dibuat di dalam `build`,
+  /// sehingga setiap `setState` — termasuk timer survei tiap 3 detik — membuang
+  /// stream lama dan memulai pemuatan 100 pesan dari awal; itulah yang membuat
+  /// obrolan terasa "reload terus".
+  late final ChatRoomLive _ruangLive;
+  late final Stream<List<ChatMessage>> _aliranPesan;
+  StreamSubscription<List<ChatMessage>>? _langgananPesan;
+
+  /// Penjaga agar penandaan "sudah dibaca" tidak dikirim berkali-kali.
+  bool _menandaiTerbaca = false;
+  DateTime? _terakhirTandaiGrup;
+  String? _idPesanTerakhir;
+
   // Kontrol auto-scroll & pencarian pesan
   bool _hasInitialScrolled = false;
   bool _isSearching = false;
@@ -214,6 +230,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           messageId: m.id,
           reason: 'Berbagi lokasi telah kedaluwarsa (otomatis ditarik demi privasi)',
         );
+        _ruangLive.segarkanSekarang();
       } catch (e) {
         // Dikeluarkan lagi supaya putaran berikutnya mencoba sekali lagi —
         // lokasi yang gagal ditarik tidak boleh dibiarkan tampak sebagai
@@ -291,7 +308,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ChatService.markGroupRead(groupId: _groupId, myNpm: widget.myNpm);
       _muatPeranGrup();
       _muatSurvei();
-      _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _muatSurvei());
+      _pollTimer = Timer.periodic(const Duration(seconds: 8), (_) {
+        // Timer hidup sampai dispose, tetapi tidak perlu menembak server saat
+        // aplikasi di latar.
+        if (WidgetsBinding.instance.lifecycleState ==
+            AppLifecycleState.resumed) {
+          _muatSurvei();
+        }
+      });
     } else {
       _roomId = ChatService.getRoomId(widget.myNpm, widget.targetNpm);
       ChatService.markMessagesAsRead(roomId: _roomId, myNpm: widget.myNpm);
@@ -300,6 +324,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         if (mounted) setState(() {});
       });
     }
+
+    _ruangLive = ChatLiveService.ruang(_roomId);
+    _aliranPesan = _ruangLive.aliran;
+    // Pendengar kedua untuk efek samping (tandai terbaca, muat survei, gulir
+    // otomatis). StreamBuilder tetap memakai aliran yang sama.
+    _langgananPesan = _aliranPesan.listen(_saatPesanBerubah);
 
     // Draf dari pemanggil dipasang sebelum kotak ketiknya digambar, dan
     // kursornya ditaruh di ujung supaya tinggal menekan kirim. Keyboard
@@ -377,7 +407,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         return;
       }
 
-      await ChatService.sendProductMessage(
+      final pesanTerkirim = await ChatService.sendProductMessage(
         roomId: _roomId,
         senderNpm: widget.myNpm,
         senderName: widget.myName,
@@ -385,6 +415,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         receiverName: widget.targetName,
         produk: ringkasan,
       );
+      _catatPesanTerkirim(pesanTerkirim);
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
@@ -419,7 +450,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final kutipan = targetBalas == null ? null : _kutipanDari(targetBalas);
 
     try {
-      await ChatService.sendTextMessage(
+      final pesanTerkirim = await ChatService.sendTextMessage(
         roomId: _roomId,
         senderNpm: widget.myNpm,
         senderName: widget.myName,
@@ -434,6 +465,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         replyToPreview: kutipan?.preview,
         replyToType: kutipan?.type,
       );
+      _catatPesanTerkirim(pesanTerkirim);
       _scrollToBottom();
     } catch (e) {
       // Di grup, pengiriman bisa ditolak server karena keanggotaan sudah
@@ -490,7 +522,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     setState(() => _isUploading = true);
     try {
-      await ChatService.sendDriveFileMessage(
+      final pesanTerkirim = await ChatService.sendDriveFileMessage(
         // Dibaca sebagai byte, bukan dibungkus `File`: `dart:io` tidak
         // berfungsi di web, sehingga lampiran gambar dulu mati di PWA.
         bytes: await picked.readAsBytes(),
@@ -508,6 +540,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         replyToPreview: kutipan?.preview,
         replyToType: kutipan?.type,
       );
+      _catatPesanTerkirim(pesanTerkirim);
       // Baru dilepas setelah benar-benar terkirim; di blok catch sengaja
       // dibiarkan menyala supaya tinggal menekan kirim lagi.
       if (mounted && targetBalas != null) setState(() => _replyTarget = null);
@@ -541,7 +574,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final kutipan = targetBalas == null ? null : _kutipanDari(targetBalas);
 
     try {
-      await ChatService.sendStickerMessage(
+      final pesanTerkirim = await ChatService.sendStickerMessage(
         roomId: _roomId,
         senderNpm: widget.myNpm,
         senderName: widget.myName,
@@ -555,6 +588,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         replyToPreview: kutipan?.preview,
         replyToType: kutipan?.type,
       );
+      _catatPesanTerkirim(pesanTerkirim);
       // Baru dilepas setelah benar-benar terkirim — pola yang sama dengan
       // lampiran gambar. Di blok catch sengaja dibiarkan menyala supaya tinggal
       // menekan stikernya lagi.
@@ -637,10 +671,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         replyToType: kutipan?.type,
       );
 
-      // `terkirim` bernilai false bila pengiriman ditelan pembatas 5 detik.
-      // Itu bukan galat, tetapi juga bukan alasan membuang mode balas — pesan
-      // yang tidak pernah terkirim tidak boleh ikut menghabiskan kutipannya.
-      if (terkirim && mounted && targetBalas != null) {
+      // `terkirim` null bila pengiriman ditelan pembatas 5 detik. Itu bukan
+      // galat, tetapi juga bukan alasan membuang mode balas — pesan yang tidak
+      // pernah terkirim tidak boleh ikut menghabiskan kutipannya.
+      _catatPesanTerkirim(terkirim);
+      if (terkirim != null && mounted && targetBalas != null) {
         setState(() => _replyTarget = null);
       }
 
@@ -776,8 +811,114 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// Tutup/Sematkan di dalam lembar tampak tidak melakukan apa pun — padahal
   /// perubahannya sudah tersimpan di server.
   void _pasangSurvei(PollState baru) {
+    // Timer survei berjalan tiap 8 detik; tanpa pembanding ini layar dibangun
+    // ulang 7-8 kali semenit walau tidak ada suara yang berubah.
+    if (_sidikSurvei(baru) == _sidikSurvei(_pollState)) return;
     setState(() => _pollState = baru);
     _pollRevisi.value++;
+  }
+
+  int _sidikSurvei(PollState s) => Object.hash(
+        s.memberCount,
+        Object.hashAll(s.polls.map((p) => Object.hash(p.id, p.closedAt, p.pinned))),
+        Object.hashAll(s.votes.values.expand((vs) => vs).map(
+            (v) => Object.hash(v.pollId, v.voterNpm, v.optionIndex, v.answerText, v.updatedAt))),
+      );
+
+  // ── Efek samping dari aliran pesan ──────────────────────────────────────
+
+  /// Dipanggil setiap kali daftar pesan berubah, di luar build.
+  void _saatPesanBerubah(List<ChatMessage> msgs) {
+    if (!mounted) return;
+
+    _tandaiTerbacaBilaPerlu(msgs);
+
+    // Kartu survei yang pesannya baru tiba bisa tampil sebagai balon teks
+    // sampai timer survei berikutnya; minta datanya sekarang.
+    if (_isGroup &&
+        msgs.any((m) => m.isPoll && _pollState.pollById(m.pollId) == null)) {
+      _muatSurvei();
+    }
+
+    final idTerakhir = msgs.isEmpty ? '' : msgs.last.id;
+    final adaBaru = idTerakhir.isNotEmpty && idTerakhir != _idPesanTerakhir;
+    _idPesanTerakhir = idTerakhir;
+    if (adaBaru && _dekatDasar()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToBottom();
+      });
+    }
+  }
+
+  bool _dekatDasar() {
+    if (!_scrollController.hasClients) return false;
+    final posisi = _scrollController.position;
+    return posisi.maxScrollExtent - posisi.pixels < 200;
+  }
+
+  /// Menandai pesan yang masuk terbaca — HANYA bila pesan itu benar-benar
+  /// sedang dilihat.
+  Future<void> _tandaiTerbacaBilaPerlu(List<ChatMessage> msgs) async {
+    if (_menandaiTerbaca || msgs.isEmpty) return;
+
+    // Aplikasi di latar atau ada lembar/dialog di atas ruang ini: pesannya
+    // tidak terlihat, jadi tidak boleh dianggap terbaca.
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    final rute = ModalRoute.of(context);
+    if (rute != null && !rute.isCurrent) return;
+
+    if (_isGroup) {
+      // Status baca grup ada di keanggotaan (last_read_at), bukan is_read.
+      final terbaru = msgs.last.createdAt;
+      if (_terakhirTandaiGrup != null && !terbaru.isAfter(_terakhirTandaiGrup!)) {
+        return;
+      }
+      final sampai = terbaru.add(const Duration(seconds: 1));
+      final target = sampai.isAfter(DateTime.now()) ? sampai : DateTime.now();
+      _menandaiTerbaca = true;
+      _terakhirTandaiGrup = terbaru;
+      try {
+        await ChatService.markGroupRead(
+          groupId: _groupId,
+          myNpm: widget.myNpm,
+          sampai: target,
+        );
+        ChatLiveService.daftar(widget.myNpm)
+            .laporTerbaca(roomId: _roomId, lastReadAt: target);
+      } finally {
+        _menandaiTerbaca = false;
+      }
+      return;
+    }
+
+    if (!ChatService.adaPesanMasukBelumDibaca(msgs, widget.myNpm)) return;
+    _menandaiTerbaca = true;
+    try {
+      await ChatService.markMessagesAsRead(
+        roomId: _roomId,
+        myNpm: widget.myNpm,
+      );
+      // Tandai cache lokal juga, supaya tidak terpicu berulang sebelum
+      // perubahan barisnya datang kembali dari server.
+      final belumDibaca = [
+        for (final m in _ruangLive.pesan)
+          if (m.receiverNpm.trim() == widget.myNpm.trim() && !m.isRead)
+            m.copyWith(isRead: true),
+      ];
+      if (belumDibaca.isNotEmpty) {
+        _ruangLive.terapkanPerubahan(ganti: belumDibaca);
+      }
+      ChatLiveService.daftar(widget.myNpm).laporTerbaca(roomId: _roomId);
+    } finally {
+      _menandaiTerbaca = false;
+    }
+  }
+
+  /// Menampilkan pesan yang baru kita tulis tanpa menunggu realtime.
+  void _catatPesanTerkirim(ChatMessage? pesan) {
+    if (pesan != null) _ruangLive.sisipkan(pesan);
   }
 
   ChatPoll? _surveiUntukPesan(ChatMessage msg) => _pollState.pollById(msg.pollId);
@@ -938,6 +1079,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       myName: widget.myName,
     );
     if (survei == null || !mounted) return;
+    // Pesan kartu survei dibuat di layanan terpisah dan tidak dikembalikan ke
+    // layar ini, jadi ambil ulang cache ruang sekarang juga.
+    _ruangLive.segarkanSekarang();
     _muatSurvei();
     _scrollToBottom();
   }
@@ -1307,6 +1451,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               final newTxt = editController.text.trim();
               if (newTxt.isNotEmpty && newTxt != msg.content) {
                 await ChatService.editMessage(messageId: msg.id, newContent: newTxt);
+                // Sunting tidak mengubah created_at, jadi tidak bisa diturunkan
+                // dari pengambilan tambahan; segarkan cache ruang.
+                _ruangLive.segarkanSekarang();
               }
               if (ctx.mounted) Navigator.pop(ctx);
             },
@@ -1351,6 +1498,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ? 'Lokasi telah ditarik oleh pengirim'
                     : 'Pesan ini telah ditarik',
               );
+              _ruangLive.segarkanSekarang();
               // Ditariknya pesan juga menutup surveinya: kartunya sudah tidak
               // bisa dipakai mengisi, jadi membiarkannya tetap terbuka hanya
               // menyisakan bilah tersemat yang buntu.
@@ -1382,6 +1530,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    _langgananPesan?.cancel();
     _msgController.dispose();
     _scrollController.dispose();
     _searchController.dispose();
@@ -1437,6 +1586,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       final idsToDelete = _selectedMessages.keys.toList();
       setState(() => _selectedMessages.clear());
       await ChatService.deleteMultipleMessages(idsToDelete);
+      _ruangLive.segarkanSekarang();
       // Pesan survei yang dihapus massal ikut menutup surveinya. Barisnya
       // benar-benar hilang dari database, jadi tidak ada lagi kartu yang bisa
       // dipakai mengisi — survei yang masih terbuka hanya akan menyisakan
@@ -1470,6 +1620,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     if (confirm == true) {
       await ChatService.clearRoomMessages(_roomId);
+      _ruangLive.segarkanSekarang();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Riwayat obrolan telah dibersihkan'), duration: Duration(seconds: 2)),
@@ -1847,7 +1998,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           Expanded(
             child: StreamBuilder<List<ChatMessage>>(
-              stream: ChatService.getMessagesStream(_roomId),
+              stream: _aliranPesan,
+              // Cache ruang dipakai sebagai isi awal. Emisi pertama bisa saja
+              // terjadi sebelum StreamBuilder ini berlangganan, dan tanpa ini
+              // ruang yang dibuka ulang menampilkan pemutar sampai
+              // penyegaran berikutnya — padahal isinya sudah ada di memori.
+              initialData:
+                  _ruangLive.pesan.isEmpty ? null : _ruangLive.pesan,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return Center(
@@ -1876,7 +2033,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 _sapuLokasiKedaluwarsa(msgs);
 
                 // Scroll ke bawah hanya saat pertama kali membuka obrolan
-                if (!_hasInitialScrolled && msgs.isNotEmpty) {
+                if (!_hasInitialScrolled &&
+                    msgs.isNotEmpty &&
+                    _ruangLive.dariServer) {
                   _hasInitialScrolled = true;
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (_scrollController.hasClients) {
@@ -1971,8 +2130,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                           : (isSelected ? const Color(0x280D47A1) : Colors.transparent),
                                       child: SwipeToReply(
                                         // Dikunci per id supaya draf geseran
-                                        // tidak hilang saat stream menyegarkan
-                                        // daftarnya tiap 2 detik.
+                                        // tidak hilang saat daftar pesan
+                                        // disegarkan (realtime atau berkala).
                                         key: ValueKey<String>(msg.id),
                                         // Saat mode tandai menyala, geseran
                                         // hanya akan bertabrakan dengan

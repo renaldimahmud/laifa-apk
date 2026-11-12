@@ -397,14 +397,33 @@ class AdminService extends ChangeNotifier {
     return hasil;
   }
 
+  // ========== LAPORAN PPKPT HOTLINE ==========
+  //
+  /// Daftar laporan pengaduan, terbaru lebih dulu.
+  ///
+  /// Dibaca LEWAT FUNGSI yang memeriksa sandi admin di database, bukan dengan
+  /// `select` langsung: hak baca tabel `ppkpt_reports` sengaja dicabut dari
+  /// klien supaya isi pengaduan tidak bisa dibaca siapa pun yang memegang anon
+  /// key. Lihat supabase/ppkpt_admin.sql.
+  ///
+  /// [HasilAksi.data] berisi `{'total': n, 'laporan': [...]}`.
+  Future<HasilAksi> fetchPpktReports({int limit = 200}) {
+    return _panggilFungsiAdmin(
+      'admin_ppkpt_reports',
+      {'p_limit': limit},
+      berkasSql: 'supabase/ppkpt_admin.sql',
+    );
+  }
+
   /// Memanggil satu fungsi kelola anggota, lengkap dengan identitas admin.
   ///
   /// Penerjemahan galat PostgREST dilakukan SEKALI di sini supaya setiap layar
   /// tidak perlu menebak-nebak arti kodenya sendiri.
   Future<HasilAksi> _panggilFungsiAdmin(
     String fungsi,
-    Map<String, dynamic> params,
-  ) async {
+    Map<String, dynamic> params, {
+    String berkasSql = 'supabase/admin_member_management.sql',
+  }) async {
     final npm = (_adminNpm ?? '').trim();
     final sandi = _adminSandi ?? '';
 
@@ -427,7 +446,7 @@ class AdminService extends ChangeNotifier {
       );
     } on PostgrestException catch (e) {
       debugPrint('❌ $fungsi ditolak server: ${e.code} ${e.message}');
-      return HasilAksi.gagal(_pesanGalatAdmin(e));
+      return HasilAksi.gagal(_pesanGalatAdmin(e, berkasSql));
     } catch (e) {
       debugPrint('❌ $fungsi gagal: $e');
       return HasilAksi.gagal('Tidak bisa menghubungi server: $e');
@@ -435,15 +454,19 @@ class AdminService extends ChangeNotifier {
   }
 
   /// Kalimat yang layak dibaca admin untuk galat PostgREST.
-  static String _pesanGalatAdmin(PostgrestException e) {
+  static String _pesanGalatAdmin(
+    PostgrestException e,
+    String berkasSql,
+  ) {
     // PGRST202 = fungsi tidak ada di skema cache. Artinya berkas SQL-nya belum
     // dijalankan — bukan aplikasinya yang salah. Tanpa penerjemahan ini, yang
     // muncul adalah kalimat panjang tentang schema cache yang tidak menunjuk
     // ke mana pun.
     if (e.code == 'PGRST202') {
-      return 'Fungsi kelola anggota belum ada di database. Jalankan '
-          'supabase/admin_member_management.sql di SQL Editor Supabase, lalu '
-          'coba lagi.';
+      // Nama berkasnya disebut sesuai fitur yang memanggil, supaya pesan ini
+      // tidak menuntun admin ke berkas SQL yang salah.
+      return 'Fungsi yang dibutuhkan belum ada di database. Jalankan '
+          '$berkasSql di SQL Editor Supabase, lalu coba lagi.';
     }
 
     // Pesan dari `raise exception` di database sudah berbahasa Indonesia dan

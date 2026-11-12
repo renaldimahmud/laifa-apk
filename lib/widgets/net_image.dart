@@ -18,6 +18,14 @@
 /// `HtmlImage` keduanya diabaikan sehingga setiap foto naik ke GPU seukuran
 /// berkas aslinya.
 ///
+/// Satu lagi yang wajib, dan letaknya BUKAN di berkas ini: `cached_network_image`
+/// sebelum 4.0.5 mendekode ulang gambar statis setiap kali pendengar gambar
+/// dipasang kembali. Itu terjadi justru pada kasus yang dilaporkan pengguna —
+/// buka foto penuh layar, lalu kembali: daftar linimasa dibangun ulang, dan foto
+/// lain di kiriman yang sama tampil kosong (paling parah di peramban Firefox
+/// dan Safari). Versi 4.0.5 berhenti mendekode ulang; jangan turunkan batas
+/// versinya di `pubspec.yaml`.
+///
 /// Android/iOS tidak tersentuh: pembaca IO (`_image_loader.dart` pada paket
 /// `cached_network_image`) tidak pernah melihat parameter ini, jadi nilainya
 /// benar-benar no-op di APK.

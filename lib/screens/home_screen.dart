@@ -29,6 +29,8 @@ import 'book_detail_screen.dart';
 import 'scan_attendance_screen.dart';
 import 'kemahasiswaan_screen.dart';
 import 'ppkpt_hotline_screen.dart';
+import 'softskill/softskill_screen.dart';
+import '../utils/softskill_rules.dart';
 
 import 'history_screen.dart';
 import 'borrowing_screen.dart';
@@ -42,8 +44,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const MethodChannel _nativeChannel = MethodChannel('app.perpusstielm/native');
-  final GlobalKey<FeedScreenState> _feedScreenKey = GlobalKey<FeedScreenState>();
+  static const MethodChannel _nativeChannel =
+      MethodChannel('app.perpusstielm/native');
+  final GlobalKey<FeedScreenState> _feedScreenKey =
+      GlobalKey<FeedScreenState>();
   DateTime? _lastBackPressTime;
 
   /// Sedang menyegarkan beranda dari tombol Segarkan.
@@ -59,6 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
       debugPrint('Minimize error: $e');
     }
   }
+
   int _selectedMenuIndex = 0;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
@@ -71,13 +76,14 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Provider.of<BookService>(context, listen: false).fetchBooks();
-      Provider.of<AnnouncementService>(context, listen: false).fetchAnnouncements();
+      Provider.of<AnnouncementService>(context, listen: false)
+          .fetchAnnouncements();
       final auth = Provider.of<AuthService>(context, listen: false);
-            NotificationListenerService.startListening(
+      NotificationListenerService.startListening(
         explicitUserId: auth.currentNpm,
         explicitUserName: auth.currentNama,
       );
-    
+
       ChatService.syncAllAvatars().then((_) {
         if (mounted) setState(() {});
       });
@@ -96,7 +102,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-    @override
+  @override
   void dispose() {
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -130,7 +136,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       bookService.fetchBooks();
-      Provider.of<AnnouncementService>(context, listen: false).fetchAnnouncements();
+      Provider.of<AnnouncementService>(context, listen: false)
+          .fetchAnnouncements();
       final auth = Provider.of<AuthService>(context, listen: false);
       NotificationListenerService.startListening(
         explicitUserId: auth.currentNpm,
@@ -201,11 +208,15 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(18, 6, 12, 10),
               child: Row(
                 children: [
-                  const Icon(Icons.notifications_active_rounded, color: Color(0xFF0D47A1), size: 22),
+                  const Icon(Icons.notifications_active_rounded,
+                      color: Color(0xFF0D47A1), size: 22),
                   const SizedBox(width: 8),
                   const Text(
                     'Pemberitahuan',
-                    style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                    style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A)),
                   ),
                   const Spacer(),
                   if (myId.isNotEmpty)
@@ -221,11 +232,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                       child: const Text(
                         'Tandai Dibaca',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF0D47A1)),
                       ),
                     ),
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.black54, size: 20),
+                    icon: const Icon(Icons.close_rounded,
+                        color: Colors.black54, size: 20),
                     onPressed: () => Navigator.pop(sheetCtx),
                   ),
                 ],
@@ -235,15 +250,19 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(
               child: myId.isEmpty
                   ? const Center(
-                      child: Text('Silakan masuk untuk melihat notifikasi Anda.',
+                      child: Text(
+                          'Silakan masuk untuk melihat notifikasi Anda.',
                           style: TextStyle(color: Colors.grey, fontSize: 13)),
                     )
                   : StreamBuilder<List<Map<String, dynamic>>>(
                       stream: ChatService.getNotificationsStream(myId),
                       builder: (context, snapshot) {
-                        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+                        if (snapshot.connectionState ==
+                                ConnectionState.waiting &&
+                            !snapshot.hasData) {
                           return const Center(
-                            child: CircularProgressIndicator(color: Color(0xFF0D47A1), strokeWidth: 2),
+                            child: CircularProgressIndicator(
+                                color: Color(0xFF0D47A1), strokeWidth: 2),
                           );
                         }
 
@@ -259,17 +278,24 @@ class _HomeScreenState extends State<HomeScreen> {
                                     color: Color(0xFFF1F5F9),
                                     shape: BoxShape.circle,
                                   ),
-                                  child: const Icon(Icons.notifications_off_outlined, size: 38, color: Colors.grey),
+                                  child: const Icon(
+                                      Icons.notifications_off_outlined,
+                                      size: 38,
+                                      color: Colors.grey),
                                 ),
                                 const SizedBox(height: 10),
                                 const Text(
                                   'Belum ada notifikasi baru',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF334155)),
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                      color: Color(0xFF334155)),
                                 ),
                                 const SizedBox(height: 4),
                                 const Text(
                                   'Komentar dan sebutan linimasa akan muncul di sini',
-                                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                                  style: TextStyle(
+                                      fontSize: 12, color: Colors.grey),
                                 ),
                               ],
                             ),
@@ -277,13 +303,16 @@ class _HomeScreenState extends State<HomeScreen> {
                         }
 
                         return ListView.separated(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
                           itemCount: docs.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
                           itemBuilder: (context, idx) {
                             final data = docs[idx];
                             final notifId = data['id'];
-                            final sender = (data['sender_name'] ?? 'Seseorang').toString();
+                            final sender =
+                                (data['sender_name'] ?? 'Seseorang').toString();
                             final comment = (data['comment'] ?? '').toString();
                             final postId = (data['post_id'] ?? '').toString();
                             final type = (data['type'] ?? 'comment').toString();
@@ -292,7 +321,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
                             String timeStr = 'Baru saja';
                             if (createdAt != null) {
-                              final dt = DateTime.tryParse(createdAt.toString())?.toLocal();
+                              final dt = DateTime.tryParse(createdAt.toString())
+                                  ?.toLocal();
                               if (dt != null) {
                                 final diff = DateTime.now().difference(dt);
                                 if (diff.inSeconds < 60) {
@@ -313,25 +343,36 @@ class _HomeScreenState extends State<HomeScreen> {
 
                             return Container(
                               decoration: BoxDecoration(
-                                color: isRead ? Colors.white : const Color(0xFFF0FDF4),
+                                color: isRead
+                                    ? Colors.white
+                                    : const Color(0xFFF0FDF4),
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: isRead ? const Color(0xFFE2E8F0) : const Color(0xFF86EFAC),
+                                  color: isRead
+                                      ? const Color(0xFFE2E8F0)
+                                      : const Color(0xFF86EFAC),
                                   width: isRead ? 1 : 1.2,
                                 ),
                               ),
                               child: ListTile(
                                 dense: true,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 2),
                                 leading: Stack(
                                   clipBehavior: Clip.none,
                                   children: [
                                     CircleAvatar(
                                       radius: 17,
-                                      backgroundColor: isComment ? const Color(0xFFEFF6FF) : const Color(0xFFECFDF5),
+                                      backgroundColor: isComment
+                                          ? const Color(0xFFEFF6FF)
+                                          : const Color(0xFFECFDF5),
                                       child: Icon(
-                                        isComment ? Icons.chat_bubble_outline_rounded : Icons.alternate_email_rounded,
-                                        color: isComment ? const Color(0xFF1D4ED8) : const Color(0xFF059669),
+                                        isComment
+                                            ? Icons.chat_bubble_outline_rounded
+                                            : Icons.alternate_email_rounded,
+                                        color: isComment
+                                            ? const Color(0xFF1D4ED8)
+                                            : const Color(0xFF059669),
                                         size: 16,
                                       ),
                                     ),
@@ -345,7 +386,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                           decoration: BoxDecoration(
                                             color: Colors.redAccent,
                                             shape: BoxShape.circle,
-                                            border: Border.all(color: Colors.white, width: 1.5),
+                                            border: Border.all(
+                                                color: Colors.white,
+                                                width: 1.5),
                                           ),
                                         ),
                                       ),
@@ -357,7 +400,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                       : '$sender menyebut Anda dalam komentar',
                                   style: TextStyle(
                                     fontSize: 12.5,
-                                    fontWeight: isRead ? FontWeight.w600 : FontWeight.w800,
+                                    fontWeight: isRead
+                                        ? FontWeight.w600
+                                        : FontWeight.w800,
                                     color: const Color(0xFF0F172A),
                                   ),
                                 ),
@@ -370,17 +415,24 @@ class _HomeScreenState extends State<HomeScreen> {
                                         comment,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+                                        style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: Color(0xFF475569)),
                                       ),
                                     ],
                                     const SizedBox(height: 3),
                                     Text(
                                       timeStr,
-                                      style: TextStyle(fontSize: 10, color: Colors.grey.shade500),
+                                      style: TextStyle(
+                                          fontSize: 10,
+                                          color: Colors.grey.shade500),
                                     ),
                                   ],
                                 ),
-                                trailing: const Icon(Icons.chevron_right_rounded, size: 16, color: Colors.grey),
+                                trailing: const Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 16,
+                                    color: Colors.grey),
                                 onTap: () {
                                   if (!isRead && notifId != null) {
                                     Supabase.instance.client
@@ -426,7 +478,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final uiSettings = settingsService.appSettings;
 
     // Judul AppBar dinamis sesuai halaman aktif
-    final String pageTitle = _selectedMenuIndex == 0 ? 'Beranda Linimasa' : 'Buku Kita';
+    final String pageTitle =
+        _selectedMenuIndex == 0 ? 'Beranda Linimasa' : 'Buku Kita';
 
     return PopScope(
       canPop: false,
@@ -442,14 +495,16 @@ class _HomeScreenState extends State<HomeScreen> {
         }
 
         // B. Jika sedang di tab selain Beranda di Linimasa (Chat / Shared / Grup / BUMK), kembali ke tab 0
-        if (_feedScreenKey.currentState != null && _feedScreenKey.currentState!.currentNavIndex != 0) {
+        if (_feedScreenKey.currentState != null &&
+            _feedScreenKey.currentState!.currentNavIndex != 0) {
           _feedScreenKey.currentState!.resetToBerandaTab();
           return;
         }
 
         // C. Jika sudah di Beranda Linimasa: Cek Double Back Press
         final now = DateTime.now();
-        if (_lastBackPressTime == null || now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+        if (_lastBackPressTime == null ||
+            now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
           _lastBackPressTime = now;
           ScaffoldMessenger.of(context).clearSnackBars();
           ScaffoldMessenger.of(context).showSnackBar(
@@ -460,14 +515,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   SizedBox(width: 10),
                   Text(
                     'Tekan sekali lagi untuk keluar',
-                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13),
                   ),
                 ],
               ),
               backgroundColor: const Color(0xFF1E293B),
               behavior: SnackBarBehavior.floating,
               duration: const Duration(seconds: 2),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
               margin: const EdgeInsets.only(bottom: 24, left: 24, right: 24),
             ),
           );
@@ -478,181 +537,196 @@ class _HomeScreenState extends State<HomeScreen> {
         await _minimizeApp();
       },
       child: Scaffold(
-      // Layar di belakang laci digelapkan lebih tipis daripada bawaan Material
-      // (hitam 54%). Panelnya kini kaca yang memantulkan halaman di belakangnya;
-      // di bawah selimut sepekat itu pantulannya hilang dan panelnya kembali
-      // terlihat seperti kertas putih biasa.
-      drawerScrimColor: Colors.black.withValues(alpha: 0.30),
-      appBar: AppBar(
-        titleSpacing: 0,
-        leading: Builder(
-          builder: (context) => IconButton(
-            icon: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: Image.asset(
-                'assets/images/depan.png',
-                height: 30,
-                width: 30,
-                fit: BoxFit.contain,
-                cacheWidth: 90,
-                cacheHeight: 90,
-                errorBuilder: (_, __, ___) => const Icon(Icons.school, color: Colors.white),
-              ),
-            ),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
-        title: Text(pageTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontWeight: FontWeight.w800,
-            fontSize: 13.5,
-            letterSpacing: -0.2,
-          ),
-        ),
-        centerTitle: false,
-        backgroundColor: Color(uiSettings.primaryColorValue),
-        foregroundColor: Colors.white,
-        actions: [
-          StreamBuilder<List<Map<String, dynamic>>>(
-            stream: (authService.currentNpm != null && authService.currentNpm!.isNotEmpty)
-                ? ChatService.getNotificationsStream(authService.currentNpm!)
-                : const Stream.empty(),
-            builder: (context, snapshot) {
-              final unreadCount = snapshot.hasData
-                  ? snapshot.data!.where((d) => d['is_read'] != true).length
-                  : 0;
-
-              return IconButton(
-                icon: Badge(
-                  isLabelVisible: unreadCount > 0,
-                  label: Text('$unreadCount', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                  child: const Icon(Icons.notifications_outlined, size: 24),
+        // Layar di belakang laci digelapkan lebih tipis daripada bawaan Material
+        // (hitam 54%). Panelnya kini kaca yang memantulkan halaman di belakangnya;
+        // di bawah selimut sepekat itu pantulannya hilang dan panelnya kembali
+        // terlihat seperti kertas putih biasa.
+        drawerScrimColor: Colors.black.withValues(alpha: 0.30),
+        appBar: AppBar(
+          titleSpacing: 0,
+          leading: Builder(
+            builder: (context) => IconButton(
+              icon: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Image.asset(
+                  'assets/images/depan.png',
+                  height: 30,
+                  width: 30,
+                  fit: BoxFit.contain,
+                  cacheWidth: 90,
+                  cacheHeight: 90,
+                  errorBuilder: (_, __, ___) =>
+                      const Icon(Icons.school, color: Colors.white),
                 ),
-                tooltip: 'Pemberitahuan',
-                onPressed: () => _showNotificationDrawer(context, authService),
-              );
-            },
+              ),
+              onPressed: () => Scaffold.of(context).openDrawer(),
+            ),
           ),
-          IconButton(
-            icon: const Icon(Icons.support_agent_rounded, size: 24),
-            tooltip: 'Hubungi Pak Perpus',
-            onPressed: () {
-              showDialog(
-                context: context,
-                builder: (_) => const ContactAdminDialog(),
-              );
-            },
+          title: Text(
+            pageTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 13.5,
+              letterSpacing: -0.2,
+            ),
           ),
-          IconButton(
-            // Selama menyegarkan, ikonnya berganti jadi tanda putar — inilah
-            // umpan balik yang paling dekat dengan jarinya. Tombolnya
-            // dimatikan sekalian supaya ketukan beruntun tidak menumpuk
-            // permintaan.
-            icon: _isRefreshing
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.refresh_rounded, size: 22),
-            tooltip: 'Segarkan',
-            onPressed: _isRefreshing ? null : () => _refreshAll(bookService),
-          ),
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'display') {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const SettingsScreen()),
+          centerTitle: false,
+          backgroundColor: Color(uiSettings.primaryColorValue),
+          foregroundColor: Colors.white,
+          actions: [
+            StreamBuilder<List<Map<String, dynamic>>>(
+              stream: (authService.currentNpm != null &&
+                      authService.currentNpm!.isNotEmpty)
+                  ? ChatService.getNotificationsStream(authService.currentNpm!)
+                  : const Stream.empty(),
+              builder: (context, snapshot) {
+                final unreadCount = snapshot.hasData
+                    ? snapshot.data!.where((d) => d['is_read'] != true).length
+                    : 0;
+
+                return IconButton(
+                  icon: Badge(
+                    isLabelVisible: unreadCount > 0,
+                    label: Text('$unreadCount',
+                        style: const TextStyle(
+                            fontSize: 10, fontWeight: FontWeight.bold)),
+                    child: const Icon(Icons.notifications_outlined, size: 24),
+                  ),
+                  tooltip: 'Pemberitahuan',
+                  onPressed: () =>
+                      _showNotificationDrawer(context, authService),
                 );
-              } else if (value == 'about') {
-                _showAboutDialog(context);
-              } else if (value == 'contact') {
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.support_agent_rounded, size: 24),
+              tooltip: 'Hubungi Pak Perpus',
+              onPressed: () {
                 showDialog(
                   context: context,
                   builder: (_) => const ContactAdminDialog(),
                 );
-              } else if (value == 'logout') {
-                _showLogoutDialog(context, authService);
-              }
-            },
-            itemBuilder: (BuildContext context) => [
-              // Pintasan ke layar yang sama dengan menu "Pengaturan Tampilan"
-              // di laci: mode terang/gelap dan bahasa antarmuka. Ikon sengaja
-              // tanpa warna tetap supaya ikut tema aplikasi — di mode gelap
-              // warna hitam transparan yang dulu dipakai jadi tak terbaca.
-              const PopupMenuItem<String>(
-                value: 'display',
-                child: Row(
-                  children: [
-                    Icon(Icons.palette_outlined),
-                    SizedBox(width: 8),
-                    Text('Pengaturan Tampilan'),
-                  ],
+              },
+            ),
+            IconButton(
+              // Selama menyegarkan, ikonnya berganti jadi tanda putar — inilah
+              // umpan balik yang paling dekat dengan jarinya. Tombolnya
+              // dimatikan sekalian supaya ketukan beruntun tidak menumpuk
+              // permintaan.
+              icon: _isRefreshing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.refresh_rounded, size: 22),
+              tooltip: 'Segarkan',
+              onPressed: _isRefreshing ? null : () => _refreshAll(bookService),
+            ),
+            PopupMenuButton<String>(
+              onSelected: (value) {
+                if (value == 'display') {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (context) => const SettingsScreen()),
+                  );
+                } else if (value == 'about') {
+                  _showAboutDialog(context);
+                } else if (value == 'contact') {
+                  showDialog(
+                    context: context,
+                    builder: (_) => const ContactAdminDialog(),
+                  );
+                } else if (value == 'logout') {
+                  _showLogoutDialog(context, authService);
+                }
+              },
+              itemBuilder: (BuildContext context) => [
+                // Pintasan ke layar yang sama dengan menu "Pengaturan Tampilan"
+                // di laci: mode terang/gelap dan bahasa antarmuka. Ikon sengaja
+                // tanpa warna tetap supaya ikut tema aplikasi — di mode gelap
+                // warna hitam transparan yang dulu dipakai jadi tak terbaca.
+                const PopupMenuItem<String>(
+                  value: 'display',
+                  child: Row(
+                    children: [
+                      Icon(Icons.palette_outlined),
+                      SizedBox(width: 8),
+                      Text('Pengaturan Tampilan'),
+                    ],
+                  ),
                 ),
-              ),
-              const PopupMenuItem<String>(
-                value: 'about',
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline),
-                    SizedBox(width: 8),
-                    Text('Tentang Perpus'),
-                  ],
+                const PopupMenuItem<String>(
+                  value: 'about',
+                  child: Row(
+                    children: [
+                      Icon(Icons.info_outline),
+                      SizedBox(width: 8),
+                      Text('Tentang Perpus'),
+                    ],
+                  ),
                 ),
-              ),
-              const PopupMenuItem<String>(
-                value: 'contact',
-                child: Row(
-                  children: [
-                    Icon(Icons.contact_support_outlined),
-                    SizedBox(width: 8),
-                    Text('Hubungi Pak Perpus'),
-                  ],
+                const PopupMenuItem<String>(
+                  value: 'contact',
+                  child: Row(
+                    children: [
+                      Icon(Icons.contact_support_outlined),
+                      SizedBox(width: 8),
+                      Text('Hubungi Pak Perpus'),
+                    ],
+                  ),
                 ),
-              ),
-              const PopupMenuItem<String>(
-                value: 'logout',
-                child: Row(
-                  children: [
-                    Icon(Icons.logout, color: Colors.red),
-                    SizedBox(width: 8),
-                    Text('Keluar', style: TextStyle(color: Colors.red)),
-                  ],
+                const PopupMenuItem<String>(
+                  value: 'logout',
+                  child: Row(
+                    children: [
+                      Icon(Icons.logout, color: Colors.red),
+                      SizedBox(width: 8),
+                      Text('Keluar', style: TextStyle(color: Colors.red)),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
+        drawer: _buildDrawer(context),
+        body: IndexedStack(
+          index: _selectedMenuIndex == 0 ? 0 : 1,
+          children: [
+            FeedScreen(
+              key: _feedScreenKey,
+              currentUserName:
+                  _getCleanNameWithoutDegree(authService.currentNama),
+              currentUserId: authService.currentNpm ?? 'guest',
+              currentUserRole:
+                  (authService.currentNpm ?? '').toLowerCase() == 'admin'
+                      ? 'Admin Perpus'
+                      : (authService.currentRole ?? 'Mahasiswa'),
+              currentUserProdi: authService.currentProdi ?? 'Umum',
+              currentUserAksesPosting: authService.currentAksesPosting ?? '',
+              currentUserIsAlumni: authService.currentIsAlumni,
+            ),
+            _buildBodyWithSettings(context, bookService, authService,
+                announcementService, uiSettings),
+          ],
+        ),
       ),
-      drawer: _buildDrawer(context),
-      body: IndexedStack(
-        index: _selectedMenuIndex == 0 ? 0 : 1,
-        children: [
-          FeedScreen(
-            key: _feedScreenKey,
-            currentUserName: _getCleanNameWithoutDegree(authService.currentNama),
-            currentUserId: authService.currentNpm ?? 'guest',
-            currentUserRole: (authService.currentNpm ?? '').toLowerCase() == 'admin'
-                ? 'Admin Perpus'
-                : (authService.currentRole ?? 'Mahasiswa'),
-            currentUserProdi: authService.currentProdi ?? 'Umum',
-            currentUserAksesPosting: authService.currentAksesPosting ?? '',
-            currentUserIsAlumni: authService.currentIsAlumni,
-          ),
-          _buildBodyWithSettings(context, bookService, authService, announcementService, uiSettings),
-        ],
-      ),
-    ),
-  );
+    );
   }
+
   String _extractCoreName(String? fullName) {
     if (fullName == null || fullName.trim().isEmpty) return 'Civitas';
     String name = fullName.split(',').first.trim();
-    final titlePattern = RegExp(r'^(dr\.|drs\.|dra\.|prof\.|ir\.|h\.|hj\.|kh\.|ust\.|r\.)\s*', caseSensitive: false);
+    final titlePattern = RegExp(
+        r'^(dr\.|drs\.|dra\.|prof\.|ir\.|h\.|hj\.|kh\.|ust\.|r\.)\s*',
+        caseSensitive: false);
     while (titlePattern.hasMatch(name)) {
       name = name.replaceFirst(titlePattern, '').trim();
     }
@@ -682,7 +756,9 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 CircularProgressIndicator(color: Colors.white),
                 SizedBox(height: 12),
-                Text('Memuat koleksi buku...', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                Text('Memuat koleksi buku...',
+                    style: TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold)),
               ],
             ),
           )
@@ -693,27 +769,26 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 _buildCompactGreeting(authService),
                 const SizedBox(height: 8),
-
-                if (uiSettings.showAnnouncements && announcementService.announcements.isNotEmpty) ...[
+                if (uiSettings.showAnnouncements &&
+                    announcementService.announcements.isNotEmpty) ...[
                   _buildDynamicAnnouncement(announcementService),
                   const SizedBox(height: 8),
                 ],
-
                 if (uiSettings.showSearchBar) ...[
                   _buildModernSearchBar(uiSettings),
                   const SizedBox(height: 8),
                 ],
-
                 AnimatedCrossFade(
                   firstChild: const SizedBox.shrink(),
                   secondChild: Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: _buildFilterSection(bookService),
                   ),
-                  crossFadeState: _showFilterPanel ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+                  crossFadeState: _showFilterPanel
+                      ? CrossFadeState.showSecond
+                      : CrossFadeState.showFirst,
                   duration: const Duration(milliseconds: 250),
                 ),
-
                 Expanded(
                   child: ShaderMask(
                     shaderCallback: (Rect bounds) {
@@ -759,7 +834,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 )
               : null,
-          color: uiSettings.useGradient ? null : Color(uiSettings.primaryColorValue),
+          color: uiSettings.useGradient
+              ? null
+              : Color(uiSettings.primaryColorValue),
         ),
         child: content,
       );
@@ -776,7 +853,10 @@ class _HomeScreenState extends State<HomeScreen> {
             color: Colors.white,
             fontWeight: FontWeight.w800,
             letterSpacing: 0.3,
-            shadows: [Shadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 1.5))],
+            shadows: [
+              Shadow(
+                  color: Colors.black54, blurRadius: 6, offset: Offset(0, 1.5))
+            ],
           ),
         ),
         const SizedBox(width: 6),
@@ -787,7 +867,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildDynamicAnnouncement(AnnouncementService announcementService) {
     final latest = announcementService.announcements.first;
-    final String label = (latest.priority.isNotEmpty ? latest.priority : 'INFO').toUpperCase();
+    final String label =
+        (latest.priority.isNotEmpty ? latest.priority : 'INFO').toUpperCase();
     final String title = latest.title.trim();
     final String content = latest.content.trim();
 
@@ -812,7 +893,8 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                 decoration: BoxDecoration(
                   color: label.contains('TINGGI') || label.contains('PENTING')
                       ? Colors.red.shade600
@@ -821,7 +903,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 child: Text(
                   label.contains('TINGGI') ? 'PENTING' : label,
-                  style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold),
                 ),
               ),
               const SizedBox(width: 8),
@@ -830,11 +915,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   title.isNotEmpty ? '$title: $content' : content,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: Colors.black87, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                      fontSize: 11,
+                      color: Colors.black87,
+                      fontWeight: FontWeight.w600),
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(Icons.chevron_right_rounded, size: 16, color: Colors.grey.shade500),
+              Icon(Icons.chevron_right_rounded,
+                  size: 16, color: Colors.grey.shade500),
             ],
           ),
         ),
@@ -854,7 +943,8 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(
               child: Text(
                 item.title.isNotEmpty ? item.title : 'Pengumuman Perpustakaan',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
           ],
@@ -866,7 +956,8 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               Text(
                 item.content,
-                style: const TextStyle(fontSize: 13, height: 1.5, color: Colors.black87),
+                style: const TextStyle(
+                    fontSize: 13, height: 1.5, color: Colors.black87),
               ),
               const SizedBox(height: 12),
               if (item.date != null && item.date.isNotEmpty)
@@ -883,7 +974,8 @@ class _HomeScreenState extends State<HomeScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF0D47A1),
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
             ),
             child: const Text('Tutup'),
           ),
@@ -916,10 +1008,12 @@ class _HomeScreenState extends State<HomeScreen> {
               decoration: InputDecoration(
                 hintText: 'Cari judul, penulis, kategori...',
                 hintStyle: TextStyle(fontSize: 12, color: Colors.grey.shade400),
-                prefixIcon: Icon(Icons.search_rounded, size: 20, color: Color(uiSettings.primaryColorValue)),
+                prefixIcon: Icon(Icons.search_rounded,
+                    size: 20, color: Color(uiSettings.primaryColorValue)),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(
-                        icon: const Icon(Icons.clear, size: 16, color: Colors.grey),
+                        icon: const Icon(Icons.clear,
+                            size: 16, color: Colors.grey),
                         onPressed: () {
                           _searchController.clear();
                           setState(() {});
@@ -935,7 +1029,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(width: 8),
         Material(
-          color: _showFilterPanel ? const Color(0xFF0D47A1) : Colors.white.withValues(alpha: 0.95),
+          color: _showFilterPanel
+              ? const Color(0xFF0D47A1)
+              : Colors.white.withValues(alpha: 0.95),
           borderRadius: BorderRadius.circular(22),
           elevation: 2,
           child: InkWell(
@@ -950,7 +1046,8 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Icon(
                 Icons.tune_rounded,
                 size: 20,
-                color: _showFilterPanel ? Colors.white : const Color(0xFF0D47A1),
+                color:
+                    _showFilterPanel ? Colors.white : const Color(0xFF0D47A1),
               ),
             ),
           ),
@@ -960,8 +1057,19 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildFilterSection(BookService bookService) {
-    final categories = ['Semua', ...bookService.books.map((b) => b.category.trim()).where((c) => c.isNotEmpty).toSet()];
-    final sortOptions = ['Judul (A-Z)', 'Judul (Z-A)', 'Penulis', 'Ketersediaan'];
+    final categories = [
+      'Semua',
+      ...bookService.books
+          .map((b) => b.category.trim())
+          .where((c) => c.isNotEmpty)
+          .toSet()
+    ];
+    final sortOptions = [
+      'Judul (A-Z)',
+      'Judul (Z-A)',
+      'Penulis',
+      'Ketersediaan'
+    ];
 
     return Container(
       padding: const EdgeInsets.all(10),
@@ -1036,11 +1144,15 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.search_off_rounded, color: Color(0xFF0D47A1), size: 38),
+              const Icon(Icons.search_off_rounded,
+                  color: Color(0xFF0D47A1), size: 38),
               const SizedBox(height: 8),
               const Text(
                 'Buku Tidak Ditemukan',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F172A)),
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: Color(0xFF0F172A)),
               ),
               const SizedBox(height: 4),
               Text(
@@ -1060,12 +1172,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   bookService.fetchBooks();
                 },
                 icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('Muat Ulang Koleksi', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                label: const Text('Muat Ulang Koleksi',
+                    style:
+                        TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF0D47A1),
                   foregroundColor: Colors.white,
                   elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
                 ),
               ),
             ],
@@ -1186,15 +1301,18 @@ class _HomeScreenState extends State<HomeScreen> {
                               child: SizedBox(
                                 width: 20,
                                 height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0D47A1)),
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Color(0xFF0D47A1)),
                               ),
                             ),
                             errorWidget: (_, __, ___) => Center(
-                              child: Icon(Icons.broken_image_rounded, size: 32, color: Colors.blue.shade200),
+                              child: Icon(Icons.broken_image_rounded,
+                                  size: 32, color: Colors.blue.shade200),
                             ),
                           )
                         : Center(
-                            child: Icon(Icons.book_outlined, size: 36, color: Colors.blue.shade200),
+                            child: Icon(Icons.book_outlined,
+                                size: 36, color: Colors.blue.shade200),
                           ),
                   ),
                 ),
@@ -1225,7 +1343,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             book.author,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 9, color: Colors.grey.shade600),
+                            style: TextStyle(
+                                fontSize: 9, color: Colors.grey.shade600),
                           ),
                         ],
                       ),
@@ -1233,9 +1352,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 2),
                             decoration: BoxDecoration(
-                              color: book.availableCopies > 0 ? Colors.green.shade50 : Colors.red.shade50,
+                              color: book.availableCopies > 0
+                                  ? Colors.green.shade50
+                                  : Colors.red.shade50,
                               borderRadius: BorderRadius.circular(5),
                             ),
                             child: Text(
@@ -1243,7 +1365,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               style: TextStyle(
                                 fontSize: 8.5,
                                 fontWeight: FontWeight.bold,
-                                color: book.availableCopies > 0 ? Colors.green.shade700 : Colors.red.shade700,
+                                color: book.availableCopies > 0
+                                    ? Colors.green.shade700
+                                    : Colors.red.shade700,
                               ),
                             ),
                           ),
@@ -1296,13 +1420,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     // berkas aslinya.
                     memCacheWidth: 144,
                     memCacheHeight: 195,
-                    errorWidget: (_, __, ___) => const Icon(Icons.broken_image_rounded, color: Colors.grey),
+                    errorWidget: (_, __, ___) => const Icon(
+                        Icons.broken_image_rounded,
+                        color: Colors.grey),
                   )
                 : const Icon(Icons.book, color: Colors.grey),
           ),
         ),
-        title: Text(book.title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-        subtitle: Text('${book.author} • ${book.category}', style: const TextStyle(fontSize: 11)),
+        title: Text(book.title,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+        subtitle: Text('${book.author} • ${book.category}',
+            style: const TextStyle(fontSize: 11)),
         trailing: Icon(Icons.chevron_right, color: Colors.grey.shade400),
         onTap: () {
           Navigator.push(
@@ -1316,7 +1444,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-    Future<void> _pickDrawerPhoto(BuildContext context, AuthService authService) async {
+  Future<void> _pickDrawerPhoto(
+      BuildContext context, AuthService authService) async {
     final picker = ImagePicker();
     // Kompresi native: ukuran maksimal 512x512 dan kualitas 70% (~50-80 KB)
     final picked = await picker.pickImage(
@@ -1335,7 +1464,8 @@ class _HomeScreenState extends State<HomeScreen> {
             SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: Colors.white),
             ),
             SizedBox(width: 12),
             Text('Mengompresi & mengunggah foto profil...'),
@@ -1372,9 +1502,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Widget _buildDrawer(BuildContext context) { return SafeArea(top: false, bottom: true, child: _buildRawDrawer(context)); } Widget _buildRawDrawer(BuildContext context) {
+  Widget _buildDrawer(BuildContext context) {
+    return SafeArea(top: false, bottom: true, child: _buildRawDrawer(context));
+  }
+
+  Widget _buildRawDrawer(BuildContext context) {
     final authService = Provider.of<AuthService>(context);
-    final String currentNama = _getCleanNameWithoutDegree(authService.currentNama);
+    final String currentNama =
+        _getCleanNameWithoutDegree(authService.currentNama);
     final String currentNpm = authService.currentNpm ?? '-';
     final bookService = Provider.of<BookService>(context, listen: false);
 
@@ -1423,9 +1558,8 @@ class _HomeScreenState extends State<HomeScreen> {
               right: BorderSide(
                 // Garis tepi kaca: putih tipis di mode terang, putih lebih
                 // tipis lagi di mode gelap — di sana ia jadi pantulan tepi.
-                color: _isDark
-                    ? const Color(0x1AFFFFFF)
-                    : const Color(0x33FFFFFF),
+                color:
+                    _isDark ? const Color(0x1AFFFFFF) : const Color(0x33FFFFFF),
                 width: 1,
               ),
             ),
@@ -1480,7 +1614,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   Padding(
-                    padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 16, 20, 22),
+                    padding: EdgeInsets.fromLTRB(
+                        20, MediaQuery.of(context).padding.top + 16, 20, 22),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1491,7 +1626,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               padding: const EdgeInsets.all(3),
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 2.2),
+                                border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.9),
+                                    width: 2.2),
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withValues(alpha: 0.35),
@@ -1501,78 +1638,89 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ],
                               ),
                               child: GestureDetector(
-                                  onTap: () => _pickDrawerPhoto(context, authService),
-                                  child: Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      CircleAvatar(
-                                        radius: 28,
-                                        backgroundColor: Colors.white,
-                                        child: ClipOval(
-                                          child: (authService.currentPhotoUrl != null && authService.currentPhotoUrl!.isNotEmpty)
-                                              // NetImage, bukan Image.network —
-                                              // alasannya sama dengan sampul buku
-                                              // di atas: di PWA foto profil ini
-                                              // bisa kosong tiap beranda dibuka
-                                              // ulang.
-                                              ? NetImage(
-                                                  imageUrl: authService.currentPhotoUrl!,
-                                                  height: 56,
-                                                  width: 56,
-                                                  fit: BoxFit.cover,
-                                                  memCacheWidth: 168,
-                                                  memCacheHeight: 168,
-                                                  errorWidget: (_, __, ___) => Image.asset(
-                                                    'assets/images/depan.png',
-                                                    height: 40,
-                                                    width: 40,
-                                                    fit: BoxFit.contain,
-                                                    cacheWidth: 120,
-                                                    cacheHeight: 120,
-                                                  ),
-                                                )
-                                              : Image.asset(
+                                onTap: () =>
+                                    _pickDrawerPhoto(context, authService),
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 28,
+                                      backgroundColor: Colors.white,
+                                      child: ClipOval(
+                                        child: (authService.currentPhotoUrl !=
+                                                    null &&
+                                                authService.currentPhotoUrl!
+                                                    .isNotEmpty)
+                                            // NetImage, bukan Image.network —
+                                            // alasannya sama dengan sampul buku
+                                            // di atas: di PWA foto profil ini
+                                            // bisa kosong tiap beranda dibuka
+                                            // ulang.
+                                            ? NetImage(
+                                                imageUrl: authService
+                                                    .currentPhotoUrl!,
+                                                height: 56,
+                                                width: 56,
+                                                fit: BoxFit.cover,
+                                                memCacheWidth: 168,
+                                                memCacheHeight: 168,
+                                                errorWidget: (_, __, ___) =>
+                                                    Image.asset(
                                                   'assets/images/depan.png',
                                                   height: 40,
                                                   width: 40,
                                                   fit: BoxFit.contain,
                                                   cacheWidth: 120,
                                                   cacheHeight: 120,
-                                                  errorBuilder: (_, __, ___) => const Icon(
-                                                    Icons.school_rounded,
-                                                    size: 32,
-                                                    color: Color(0xFF0D5322),
-                                                  ),
                                                 ),
+                                              )
+                                            : Image.asset(
+                                                'assets/images/depan.png',
+                                                height: 40,
+                                                width: 40,
+                                                fit: BoxFit.contain,
+                                                cacheWidth: 120,
+                                                cacheHeight: 120,
+                                                errorBuilder: (_, __, ___) =>
+                                                    const Icon(
+                                                  Icons.school_rounded,
+                                                  size: 32,
+                                                  color: Color(0xFF0D5322),
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      bottom: -2,
+                                      right: -2,
+                                      child: Container(
+                                        padding: const EdgeInsets.all(4),
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFF0D47A1),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.camera_alt_rounded,
+                                          size: 13,
+                                          color: Colors.white,
                                         ),
                                       ),
-                                      Positioned(
-                                        bottom: -2,
-                                        right: -2,
-                                        child: Container(
-                                          padding: const EdgeInsets.all(4),
-                                          decoration: const BoxDecoration(
-                                            color: Color(0xFF0D47A1),
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Icon(
-                                            Icons.camera_alt_rounded,
-                                            size: 13,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
+                              ),
                             ),
                             const Spacer(),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 11, vertical: 5),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF0F172A).withValues(alpha: 0.4),
+                                color: const Color(0xFF0F172A)
+                                    .withValues(alpha: 0.4),
                                 borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 1),
+                                border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.35),
+                                    width: 1),
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withValues(alpha: 0.15),
@@ -1584,7 +1732,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.verified_rounded, color: Color(0xFF29B6F6), size: 14),
+                                  Icon(Icons.verified_rounded,
+                                      color: Color(0xFF29B6F6), size: 14),
                                   SizedBox(width: 5),
                                   Text(
                                     'SIVITAS AKADEMIKA',
@@ -1611,13 +1760,17 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontWeight: FontWeight.w900,
                             letterSpacing: 0.2,
                             shadows: [
-                              Shadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 2)),
+                              Shadow(
+                                  color: Colors.black54,
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2)),
                             ],
                           ),
                         ),
                         const SizedBox(height: 5),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 3.5),
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: 0.32),
                             borderRadius: BorderRadius.circular(8),
@@ -1645,7 +1798,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     _buildSectionHeader('Utama & Komunitas'),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/beranda_linimasa.png',
+                      imagePath:
+                          'assets/images/widget_ikon/beranda_linimasa.png',
                       label: 'Beranda Linimasa',
                       isCurrent: _selectedMenuIndex == 0,
                       isHighlight: _selectedMenuIndex == 0,
@@ -1659,17 +1813,25 @@ class _HomeScreenState extends State<HomeScreen> {
                       label: 'Dosen STIELM',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const DosenScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) => const DosenScreen()));
                       },
                     ),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/absensi_mandiri_perpus.png',
+                      imagePath:
+                          'assets/images/widget_ikon/absensi_mandiri_perpus.png',
                       label: 'Absen Mandiri Perpus',
                       isHighlight: true,
                       iconColor: const Color(0xFF047857),
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const ScanAttendanceScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) =>
+                                    const ScanAttendanceScreen()));
                       },
                     ),
                     _buildModernDrawerItem(
@@ -1677,7 +1839,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       label: 'Kemahasiswaan',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const KemahasiswaanScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) =>
+                                    const KemahasiswaanScreen()));
                       },
                     ),
                     _buildModernDrawerItem(
@@ -1685,10 +1851,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       label: 'PPKPT Hotline',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const PpkptHotlineScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) =>
+                                    const PpkptHotlineScreen()));
                       },
                     ),
-
                     _buildMetaDivider(),
 
                     _buildSectionHeader('Layanan Perpustakaan'),
@@ -1717,47 +1886,92 @@ class _HomeScreenState extends State<HomeScreen> {
                     // tersentuh (ia membaca tabel `physical_books` di Supabase,
                     // bukan katalog GAS).
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/data_buku_&_lokasi_rak.png',
+                      imagePath:
+                          'assets/images/widget_ikon/data_buku_&_lokasi_rak.png',
                       label: 'Data Buku & Lokasi Rak',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const BookLocationScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) =>
+                                    const BookLocationScreen()));
                       },
                     ),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/layanan_jurnal_stielm.png',
+                      imagePath:
+                          'assets/images/widget_ikon/layanan_jurnal_stielm.png',
                       label: 'Layanan Jurnal STIELM',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const JournalScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) => const JournalScreen()));
                       },
                     ),
 
                     _buildMetaDivider(),
 
                     _buildSectionHeader('Aktivitas Anda'),
+                    // Poin softskill adalah kewajiban mahasiswa. Dosen,
+                    // admin, dan karyawan tidak melihat menu ini — mereka
+                    // memverifikasi lewat Kemahasiswaan.
+                    if (bolehMengisiSoftskill(
+                      role: authService.currentRole,
+                      prodi: authService.currentProdi,
+                      alumni: authService.currentIsAlumni,
+                    ))
+                      _buildModernDrawerItem(
+                        icon: Icons.workspace_premium_rounded,
+                        label: 'Poin Softskill',
+                        iconColor: const Color(0xFFB45309),
+                        isHighlight: true,
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const SoftskillScreen(),
+                            ),
+                          );
+                        },
+                      ),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/peminjaman_saya.png',
+                      imagePath:
+                          'assets/images/widget_ikon/peminjaman_saya.png',
                       label: 'Peminjaman Saya',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const BorrowingScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) => const BorrowingScreen()));
                       },
                     ),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/riwayat_peminjaman.png',
+                      imagePath:
+                          'assets/images/widget_ikon/riwayat_peminjaman.png',
                       label: 'Riwayat Peminjaman',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const HistoryScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) => const HistoryScreen()));
                       },
                     ),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/statistik_literasi.png',
+                      imagePath:
+                          'assets/images/widget_ikon/statistik_literasi.png',
                       label: 'Statistik Literasi',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const ReadingStatsScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) =>
+                                    const ReadingStatsScreen()));
                       },
                     ),
                     _buildModernDrawerItem(
@@ -1765,7 +1979,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       label: 'Catatan Saya',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const MyNotesScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) => const MyNotesScreen()));
                       },
                     ),
 
@@ -1773,7 +1990,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
                     _buildSectionHeader('Bantuan & Informasi'),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/hubungi_pak_perpus.png',
+                      imagePath:
+                          'assets/images/widget_ikon/hubungi_pak_perpus.png',
                       label: 'Hubungi Pak Perpus',
                       iconColor: const Color(0xFF0D47A1),
                       onTap: () {
@@ -1785,23 +2003,33 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/warta_&_notifikasi.png',
+                      imagePath:
+                          'assets/images/widget_ikon/warta_&_notifikasi.png',
                       label: 'Warta & Notifikasi',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const NotificationsScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) =>
+                                    const NotificationsScreen()));
                       },
                     ),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/pengaturan_tampilan.png',
+                      imagePath:
+                          'assets/images/widget_ikon/pengaturan_tampilan.png',
                       label: 'Pengaturan Tampilan',
                       onTap: () {
                         Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const SettingsScreen()));
+                        Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (context) => const SettingsScreen()));
                       },
                     ),
                     _buildModernDrawerItem(
-                      imagePath: 'assets/images/widget_ikon/tentang_&_hak_cipta.png',
+                      imagePath:
+                          'assets/images/widget_ikon/tentang_&_hak_cipta.png',
                       label: 'Tentang & Hak Cipta',
                       onTap: () {
                         Navigator.pop(context);
@@ -1994,7 +2222,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     label,
                     style: TextStyle(
                       fontSize: 15.5,
-                      fontWeight: emphasized ? FontWeight.w700 : FontWeight.w600,
+                      fontWeight:
+                          emphasized ? FontWeight.w700 : FontWeight.w600,
                       color: effectiveColor,
                       letterSpacing: -0.3,
                     ),
@@ -2160,7 +2389,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         content: const Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.pin_drop_rounded, size: 16, color: Color(0xFF0284C7)),
+                            Icon(Icons.pin_drop_rounded,
+                                size: 16, color: Color(0xFF0284C7)),
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -2220,11 +2450,14 @@ class _HomeScreenState extends State<HomeScreen> {
                         content: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _buildLeaderRow('Dr. R. Hozin Abdul Fatah, S.E., M.P.'),
+                            _buildLeaderRow(
+                                'Dr. R. Hozin Abdul Fatah, S.E., M.P.'),
                             const SizedBox(height: 8),
-                            _buildLeaderRow('Dr. Adi Robith Setiana, S.E., M.M.'),
+                            _buildLeaderRow(
+                                'Dr. Adi Robith Setiana, S.E., M.M.'),
                             const SizedBox(height: 8),
-                            _buildLeaderRow('Ahmad Hidayat Nurul Akbar, SP., M.Agr'),
+                            _buildLeaderRow(
+                                'Ahmad Hidayat Nurul Akbar, SP., M.Agr'),
                           ],
                         ),
                       ),
@@ -2232,11 +2465,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
                       // Kartu 6: Created by & Perpustakaan STIE LM
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
                         decoration: BoxDecoration(
                           color: const Color(0xFFE2E8F0).withValues(alpha: 0.6),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFCBD5E1), width: 0.8),
+                          border: Border.all(
+                              color: const Color(0xFFCBD5E1), width: 0.8),
                         ),
                         child: Row(
                           children: [
@@ -2247,7 +2482,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 color: Color(0xFF0284C7),
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(Icons.person, color: Colors.white, size: 18),
+                              child: const Icon(Icons.person,
+                                  color: Colors.white, size: 18),
                             ),
                             const SizedBox(width: 8),
                             const Expanded(
@@ -2256,7 +2492,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                 children: [
                                   Text(
                                     'Created by',
-                                    style: TextStyle(fontSize: 9.5, color: Color(0xFF64748B)),
+                                    style: TextStyle(
+                                        fontSize: 9.5,
+                                        color: Color(0xFF64748B)),
                                   ),
                                   Text(
                                     'Renaldi Mahmud',
@@ -2275,7 +2513,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: const Color(0xFF94A3B8),
                               margin: const EdgeInsets.symmetric(horizontal: 8),
                             ),
-                            const Icon(Icons.menu_book_rounded, color: Color(0xFF0284C7), size: 22),
+                            const Icon(Icons.menu_book_rounded,
+                                color: Color(0xFF0284C7), size: 22),
                             const SizedBox(width: 8),
                             const Expanded(
                               child: Column(
@@ -2291,7 +2530,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                   Text(
                                     'Membaca • Belajar • Berkembang',
-                                    style: TextStyle(fontSize: 9, color: Color(0xFF64748B)),
+                                    style: TextStyle(
+                                        fontSize: 9, color: Color(0xFF64748B)),
                                   ),
                                 ],
                               ),
@@ -2314,7 +2554,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             borderRadius: BorderRadius.circular(24),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFF005AC2).withValues(alpha: 0.35),
+                                color: const Color(0xFF005AC2)
+                                    .withValues(alpha: 0.35),
                                 blurRadius: 10,
                                 offset: const Offset(0, 3),
                               ),
@@ -2326,16 +2567,19 @@ class _HomeScreenState extends State<HomeScreen> {
                               borderRadius: BorderRadius.circular(24),
                               onTap: () => Navigator.pop(context),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 24),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 24),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                                    const Icon(Icons.close_rounded,
+                                        color: Colors.white, size: 18),
                                     const SizedBox(width: 8),
                                     Container(
                                       height: 14,
                                       width: 1,
-                                      color: Colors.white.withValues(alpha: 0.4),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.4),
                                     ),
                                     const SizedBox(width: 8),
                                     const Text(
@@ -2470,7 +2714,8 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Konfirmasi Keluar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        title: const Text('Konfirmasi Keluar',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         content: const Text('Apakah Anda yakin ingin keluar dari akun ini?'),
         actions: [
           TextButton(
@@ -2481,7 +2726,8 @@ class _HomeScreenState extends State<HomeScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red.shade600,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () async {
               Navigator.pop(ctx);
@@ -2501,9 +2747,3 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
-
-
-
-
-
-

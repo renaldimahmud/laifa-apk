@@ -1,3 +1,4 @@
+import 'chat_live_service.dart';
 import 'chat_service.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -270,6 +271,9 @@ class AuthService extends ChangeNotifier {
 
   // ========== LOGOUT ==========
   Future<void> logout() async {
+    // Cache obrolan di memori tidak boleh tertinggal untuk pengguna berikutnya
+    // di perangkat yang sama.
+    ChatLiveService.lupakanSemua();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('is_logged_in');
     await prefs.remove('user_npm');
