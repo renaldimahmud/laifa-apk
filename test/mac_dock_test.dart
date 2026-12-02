@@ -9,8 +9,8 @@
 // supaya jangan sampai terpasang lagi.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/widgets/dock_metrics.dart';
-import 'package:perpus_stielm/widgets/mac_dock.dart';
+import 'package:laifa/widgets/dock_metrics.dart';
+import 'package:laifa/widgets/mac_dock.dart';
 
 void main() {
   testWidgets('pil dock menempel di dasar, tingginya hanya setinggi pil', (tester) async {

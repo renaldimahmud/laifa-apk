@@ -9,7 +9,7 @@
 // hubungan itu.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/widgets/dock_metrics.dart';
+import 'package:laifa/widgets/dock_metrics.dart';
 
 /// Mengukur dockClearance() dengan inset sistem bawah buatan.
 Future<double> clearanceFor(WidgetTester tester, double systemInset) async {

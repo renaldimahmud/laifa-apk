@@ -28,7 +28,7 @@ class _WebIframeState extends State<WebIframe> {
   @override
   void initState() {
     super.initState();
-    _viewType = 'perpus-stielm-iframe-${_viewTypeCounter++}';
+    _viewType = 'laifa-iframe-${_viewTypeCounter++}';
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (int viewId) {
       final iframe = web.HTMLIFrameElement()
         ..src = widget.src

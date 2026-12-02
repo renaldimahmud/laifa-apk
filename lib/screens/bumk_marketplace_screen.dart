@@ -1,4 +1,3 @@
-﻿import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/bumk_produk_service.dart';
@@ -8,8 +7,8 @@ import '../widgets/net_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
 import '../services/chat_service.dart';
+import '../services/storage_permission_service.dart';
 import '../widgets/user_avatar.dart';
 import 'chat_room_screen.dart';
 
@@ -63,7 +62,7 @@ const List<String> kBumkKondisi = [
 ];
 
 const List<String> kBumkLokasi = [
-  'Perpustakaan STIELM',
+  'Perpustakaan LAIFA',
   'Kantin Kampus',
   'Lobi Rektorat',
   'Gedung A Lantai 1',
@@ -125,9 +124,11 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
   // Fungsi validasi kata terlarang berbasis token spasi (bebas false positive)
   static String? checkProhibitedContent(String text) {
     if (text.trim().isEmpty) return null;
-    final lower = ' ${text.toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9]'), ' ').replaceAll(RegExp(r'\s+'), ' ')} ';
+    final lower =
+        ' ${text.toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9]'), ' ').replaceAll(RegExp(r'\s+'), ' ')} ';
     for (final word in _prohibitedKeywords) {
-      final cleanWord = word.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+      final cleanWord =
+          word.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
       if (cleanWord.isEmpty) continue;
       if (lower.contains(' $cleanWord ')) {
         return word;
@@ -150,14 +151,17 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
       'seller_prodi': 'S1 Manajemen',
       'wa_number': '6281234567890',
       'condition': 'Bekas Terawat',
-      'description': 'Kondisi 90% bersih tanpa coretan stabilo tebal. Pas untuk mata kuliah Manajemen Keuangan lanjutan semester 3 & 4. Bisa langsung janjian di Perpus.',
-      'image_url': 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=800&auto=format&fit=crop',
+      'description':
+          'Kondisi 90% bersih tanpa coretan stabilo tebal. Pas untuk mata kuliah Manajemen Keuangan lanjutan semester 3 & 4. Bisa langsung janjian di Perpus.',
+      'image_url':
+          'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=800&auto=format&fit=crop',
       'image_urls': [
         'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=800&auto=format&fit=crop',
         'https://images.unsplash.com/photo-1512820790803-83ca734da794?w=800&auto=format&fit=crop',
       ],
-      'location': 'Perpustakaan STIELM',
-      'created_at': DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
+      'location': 'Perpustakaan LAIFA',
+      'created_at':
+          DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
     },
     {
       'id': '2',
@@ -169,13 +173,16 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
       'seller_prodi': 'KP (D3)',
       'wa_number': '6282233445566',
       'condition': 'Seperti Baru',
-      'description': 'Lengkap dengan dus dan buku petunjuk. Dipakai hanya 1 semester saat praktikum statistik perbankan.',
-      'image_url': 'https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?w=800&auto=format&fit=crop',
+      'description':
+          'Lengkap dengan dus dan buku petunjuk. Dipakai hanya 1 semester saat praktikum statistik perbankan.',
+      'image_url':
+          'https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?w=800&auto=format&fit=crop',
       'image_urls': [
         'https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?w=800&auto=format&fit=crop',
       ],
       'location': 'Gedung A Lantai 2',
-      'created_at': DateTime.now().subtract(const Duration(hours: 5)).toIso8601String(),
+      'created_at':
+          DateTime.now().subtract(const Duration(hours: 5)).toIso8601String(),
     },
     {
       'id': '3',
@@ -187,13 +194,16 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
       'seller_prodi': 'S1 Manajemen',
       'wa_number': '6285712345678',
       'condition': 'Baru',
-      'description': 'Camilan renyah teman nugas di perpustakaan atau kosan. Rasa gurih pedas daun jeruk nampol! Bisa COD langsung di area kantin.',
-      'image_url': 'https://images.unsplash.com/photo-1599490659213-e2b9527bd087?w=800&auto=format&fit=crop',
+      'description':
+          'Camilan renyah teman nugas di perpustakaan atau kosan. Rasa gurih pedas daun jeruk nampol! Bisa COD langsung di area kantin.',
+      'image_url':
+          'https://images.unsplash.com/photo-1599490659213-e2b9527bd087?w=800&auto=format&fit=crop',
       'image_urls': [
         'https://images.unsplash.com/photo-1599490659213-e2b9527bd087?w=800&auto=format&fit=crop',
       ],
       'location': 'Kantin Kampus',
-      'created_at': DateTime.now().subtract(const Duration(days: 1)).toIso8601String(),
+      'created_at':
+          DateTime.now().subtract(const Duration(days: 1)).toIso8601String(),
     },
   ];
 
@@ -217,7 +227,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
           .select()
           .order('created_at', ascending: false);
 
-      final List<Map<String, dynamic>> serverItems = List<Map<String, dynamic>>.from(res);
+      final List<Map<String, dynamic>> serverItems =
+          List<Map<String, dynamic>>.from(res);
       if (serverItems.isNotEmpty) {
         setState(() {
           _products = serverItems;
@@ -240,9 +251,12 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
   List<Map<String, dynamic>> get _filteredProducts {
     final query = _searchCtrl.text.toLowerCase().trim();
     return _products.where((p) {
-      final matchCat = _selectedCategory == 'Semua' || p['category'] == _selectedCategory;
-      final matchLoc = _selectedLocation == 'Semua Lokasi' || (p['location'] ?? '').toString() == _selectedLocation;
-      final matchOwner = !_showOnlyMyListings || p['seller_npm'].toString().trim() == widget.currentUserId.trim();
+      final matchCat =
+          _selectedCategory == 'Semua' || p['category'] == _selectedCategory;
+      final matchLoc = _selectedLocation == 'Semua Lokasi' ||
+          (p['location'] ?? '').toString() == _selectedLocation;
+      final matchOwner = !_showOnlyMyListings ||
+          p['seller_npm'].toString().trim() == widget.currentUserId.trim();
       final matchQuery = query.isEmpty ||
           p['title'].toString().toLowerCase().contains(query) ||
           (p['description'] ?? '').toString().toLowerCase().contains(query) ||
@@ -253,9 +267,9 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
 
   String _formatRupiah(num value) {
     final formatted = value.toString().replaceAllMapped(
-      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-      (Match m) => '${m[1]}.',
-    );
+          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+          (Match m) => '${m[1]}.',
+        );
     return 'Rp $formatted';
   }
 
@@ -321,7 +335,10 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                 padding: EdgeInsets.symmetric(horizontal: 20),
                 child: Text(
                   'Pilih Kategori',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A)),
                 ),
               ),
               const SizedBox(height: 12),
@@ -329,7 +346,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
               Expanded(
                 child: ListView.separated(
                   itemCount: _categories.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1, indent: 20),
+                  separatorBuilder: (_, __) =>
+                      const Divider(height: 1, indent: 20),
                   itemBuilder: (context, idx) {
                     final cat = _categories[idx];
                     final isSel = _selectedCategory == cat;
@@ -338,10 +356,15 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                         cat,
                         style: TextStyle(
                           fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                          color: isSel ? const Color(0xFF1769FF) : const Color(0xFF0F172A),
+                          color: isSel
+                              ? const Color(0xFF1769FF)
+                              : const Color(0xFF0F172A),
                         ),
                       ),
-                      trailing: isSel ? const Icon(Icons.check_rounded, color: Color(0xFF1769FF)) : null,
+                      trailing: isSel
+                          ? const Icon(Icons.check_rounded,
+                              color: Color(0xFF1769FF))
+                          : null,
                       onTap: () {
                         setState(() => _selectedCategory = cat);
                         Navigator.pop(ctx);
@@ -376,7 +399,10 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                 padding: EdgeInsets.symmetric(horizontal: 20),
                 child: Text(
                   'Pilih Lokasi Kampus',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A)),
                 ),
               ),
               const SizedBox(height: 12),
@@ -384,20 +410,27 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
               Expanded(
                 child: ListView.separated(
                   itemCount: allLocs.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1, indent: 20),
+                  separatorBuilder: (_, __) =>
+                      const Divider(height: 1, indent: 20),
                   itemBuilder: (context, idx) {
                     final loc = allLocs[idx];
                     final isSel = _selectedLocation == loc;
                     return ListTile(
-                      leading: const Icon(Icons.location_on_outlined, size: 20, color: Color(0xFF64748B)),
+                      leading: const Icon(Icons.location_on_outlined,
+                          size: 20, color: Color(0xFF64748B)),
                       title: Text(
                         loc,
                         style: TextStyle(
                           fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                          color: isSel ? const Color(0xFF1769FF) : const Color(0xFF0F172A),
+                          color: isSel
+                              ? const Color(0xFF1769FF)
+                              : const Color(0xFF0F172A),
                         ),
                       ),
-                      trailing: isSel ? const Icon(Icons.check_rounded, color: Color(0xFF1769FF)) : null,
+                      trailing: isSel
+                          ? const Icon(Icons.check_rounded,
+                              color: Color(0xFF1769FF))
+                          : null,
                       onTap: () {
                         setState(() => _selectedLocation = loc);
                         Navigator.pop(ctx);
@@ -490,19 +523,37 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
           }) {
             return InputDecoration(
               labelText: labelText,
-              labelStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
-              floatingLabelStyle: const TextStyle(fontSize: 13, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+              labelStyle: const TextStyle(
+                  fontSize: 13.5,
+                  color: Color(0xFF64748B),
+                  fontWeight: FontWeight.w500),
+              floatingLabelStyle: const TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF1E40AF),
+                  fontWeight: FontWeight.w600),
               hintText: hintText,
-              hintStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF94A3B8)),
+              hintStyle:
+                  const TextStyle(fontSize: 13.5, color: Color(0xFF94A3B8)),
               prefixIcon: prefixIcon,
               prefixText: prefixText,
-              prefixStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+              prefixStyle: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF0F172A)),
               filled: true,
               fillColor: const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+              enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+              focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide:
+                      const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
             );
           }
 
@@ -545,13 +596,15 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Jual barang/jasa khusus sivitas akademika STIELM',
-                            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                            'Jual barang/jasa khusus sivitas akademika LAIFA',
+                            style: TextStyle(
+                                fontSize: 11.5, color: Colors.grey.shade600),
                           ),
                         ],
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close_rounded, color: Colors.grey),
+                        icon:
+                            const Icon(Icons.close_rounded, color: Colors.grey),
                         onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
@@ -571,9 +624,12 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                       ),
                       if (selectedImages.isNotEmpty)
                         TextButton(
-                          onPressed: () => setSheetState(() => selectedImages.clear()),
+                          onPressed: () =>
+                              setSheetState(() => selectedImages.clear()),
                           style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                          child: const Text('Hapus Semua', style: TextStyle(color: Colors.redAccent, fontSize: 11.5)),
+                          child: const Text('Hapus Semua',
+                              style: TextStyle(
+                                  color: Colors.redAccent, fontSize: 11.5)),
                         ),
                     ],
                   ),
@@ -583,32 +639,44 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     height: 94,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
-                      itemCount: selectedImages.length < 5 ? selectedImages.length + 1 : selectedImages.length,
+                      itemCount: selectedImages.length < 5
+                          ? selectedImages.length + 1
+                          : selectedImages.length,
                       separatorBuilder: (_, __) => const SizedBox(width: 10),
                       itemBuilder: (context, idx) {
-                        if (idx == selectedImages.length && selectedImages.length < 5) {
+                        if (idx == selectedImages.length &&
+                            selectedImages.length < 5) {
                           return InkWell(
                             onTap: () {
                               showModalBottomSheet(
                                 context: context,
                                 backgroundColor: Colors.white,
                                 shape: const RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                                  borderRadius: BorderRadius.vertical(
+                                      top: Radius.circular(20)),
                                 ),
                                 builder: (mCtx) => SafeArea(
                                   child: Wrap(
                                     children: [
                                       ListTile(
-                                        leading: const Icon(Icons.photo_library_rounded, color: Color(0xFF1E40AF)),
-                                        title: const Text('Pilih dari Galeri', style: TextStyle(fontWeight: FontWeight.w600)),
+                                        leading: const Icon(
+                                            Icons.photo_library_rounded,
+                                            color: Color(0xFF1E40AF)),
+                                        title: const Text('Pilih dari Galeri',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w600)),
                                         onTap: () {
                                           Navigator.pop(mCtx);
                                           pickPhotos(ImageSource.gallery);
                                         },
                                       ),
                                       ListTile(
-                                        leading: const Icon(Icons.camera_alt_rounded, color: Color(0xFFF59E0B)),
-                                        title: const Text('Ambil Foto Kamera', style: TextStyle(fontWeight: FontWeight.w600)),
+                                        leading: const Icon(
+                                            Icons.camera_alt_rounded,
+                                            color: Color(0xFFF59E0B)),
+                                        title: const Text('Ambil Foto Kamera',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w600)),
                                         onTap: () {
                                           Navigator.pop(mCtx);
                                           pickPhotos(ImageSource.camera);
@@ -625,7 +693,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                               decoration: BoxDecoration(
                                 color: const Color(0xFFF1F5F9),
                                 borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: const Color(0xFFCBD5E1)),
+                                border:
+                                    Border.all(color: const Color(0xFFCBD5E1)),
                               ),
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -633,13 +702,19 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                   Container(
                                     padding: const EdgeInsets.all(6),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF1E40AF).withValues(alpha: 0.1),
+                                      color: const Color(0xFF1E40AF)
+                                          .withValues(alpha: 0.1),
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(Icons.add_a_photo_rounded, size: 20, color: Color(0xFF1E40AF)),
+                                    child: const Icon(Icons.add_a_photo_rounded,
+                                        size: 20, color: Color(0xFF1E40AF)),
                                   ),
                                   const SizedBox(height: 4),
-                                  const Text('Tambah', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
+                                  const Text('Tambah',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF1E40AF))),
                                 ],
                               ),
                             ),
@@ -662,14 +737,18 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                               top: 4,
                               left: 4,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 5, vertical: 2),
                                 decoration: BoxDecoration(
                                   color: Colors.black.withValues(alpha: 0.65),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
                                   idx == 0 ? 'Sampul' : '${idx + 1}',
-                                  style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.bold),
                                 ),
                               ),
                             ),
@@ -677,14 +756,16 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                               top: 4,
                               right: 4,
                               child: InkWell(
-                                onTap: () => setSheetState(() => selectedImages.removeAt(idx)),
+                                onTap: () => setSheetState(
+                                    () => selectedImages.removeAt(idx)),
                                 child: Container(
                                   padding: const EdgeInsets.all(3),
                                   decoration: const BoxDecoration(
                                     color: Colors.black87,
                                     shape: BoxShape.circle,
                                   ),
-                                  child: const Icon(Icons.close, color: Colors.white, size: 12),
+                                  child: const Icon(Icons.close,
+                                      color: Colors.white, size: 12),
                                 ),
                               ),
                             ),
@@ -705,7 +786,9 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     items: _categories.where((c) => c != 'Semua').map((c) {
                       return DropdownMenuItem(
                         value: c,
-                        child: Text(c, overflow: TextOverflow.ellipsis, style: inputTextStyle),
+                        child: Text(c,
+                            overflow: TextOverflow.ellipsis,
+                            style: inputTextStyle),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -720,7 +803,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     style: inputTextStyle,
                     decoration: uniformDecoration(
                       labelText: 'Judul Barang / Jasa',
-                      hintText: 'Misal: Buku Akuntansi Keuangan, Laptop ASUS...',
+                      hintText:
+                          'Misal: Buku Akuntansi Keuangan, Laptop ASUS...',
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -732,7 +816,10 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     inputFormatters: [
                       ThousandSeparatorInputFormatter(),
                     ],
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                    style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF0F172A)),
                     decoration: uniformDecoration(
                       labelText: 'Harga (Rp)',
                       hintText: 'Misal: 50.000',
@@ -748,7 +835,9 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     style: inputTextStyle,
                     decoration: uniformDecoration(labelText: 'Kondisi'),
                     items: _conditions.map((cond) {
-                      return DropdownMenuItem(value: cond, child: Text(cond, style: inputTextStyle));
+                      return DropdownMenuItem(
+                          value: cond,
+                          child: Text(cond, style: inputTextStyle));
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) setSheetState(() => condition = val);
@@ -763,12 +852,15 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     style: inputTextStyle,
                     decoration: uniformDecoration(
                       labelText: 'Lokasi COD / Serah Terima',
-                      prefixIcon: const Icon(Icons.location_on_outlined, color: Color(0xFF64748B), size: 20),
+                      prefixIcon: const Icon(Icons.location_on_outlined,
+                          color: Color(0xFF64748B), size: 20),
                     ),
                     items: _campusLocations.map((loc) {
                       return DropdownMenuItem(
                         value: loc,
-                        child: Text(loc, overflow: TextOverflow.ellipsis, style: inputTextStyle),
+                        child: Text(loc,
+                            overflow: TextOverflow.ellipsis,
+                            style: inputTextStyle),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -785,7 +877,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     decoration: uniformDecoration(
                       labelText: 'Nomor WhatsApp (Opsional)',
                       hintText: 'Contoh: 081234567890',
-                      prefixIcon: const Icon(Icons.phone_android_rounded, color: Color(0xFF10B981), size: 20),
+                      prefixIcon: const Icon(Icons.phone_android_rounded,
+                          color: Color(0xFF10B981), size: 20),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -797,7 +890,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     style: inputTextStyle,
                     decoration: uniformDecoration(
                       labelText: 'Deskripsi & Detail Barang',
-                      hintText: 'Jelaskan kondisi fisik, minus, kelengkapan, dll...',
+                      hintText:
+                          'Jelaskan kondisi fisik, minus, kelengkapan, dll...',
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -826,58 +920,81 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                         backgroundColor: Colors.transparent,
                         shadowColor: Colors.transparent,
                         elevation: 0,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
                       ),
                       icon: isSubmitting
                           ? const SizedBox(
                               width: 18,
                               height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
                             )
-                          : const Icon(Icons.check_circle_rounded, color: Colors.white),
+                          : const Icon(Icons.check_circle_rounded,
+                              color: Colors.white),
                       label: Text(
-                        isSubmitting ? 'Mengunggah Foto & Iklan...' : 'Tayangkan Iklan Sekarang',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: Colors.white),
+                        isSubmitting
+                            ? 'Mengunggah Foto & Iklan...'
+                            : 'Tayangkan Iklan Sekarang',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14.5,
+                            color: Colors.white),
                       ),
                       onPressed: isSubmitting
                           ? null
                           : () async {
                               final title = titleCtrl.text.trim();
-                              final priceRaw = priceCtrl.text.replaceAll('.', '').trim();
+                              final priceRaw =
+                                  priceCtrl.text.replaceAll('.', '').trim();
                               final description = descCtrl.text.trim();
 
                               if (title.isEmpty || priceRaw.isEmpty) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Judul dan harga wajib diisi!')),
+                                  const SnackBar(
+                                      content:
+                                          Text('Judul dan harga wajib diisi!')),
                                 );
                                 return;
                               }
 
                               // Filter Validasi Konten Terlarang (Obat Terlarang, Seksualitas, Rokok/Vape/Miras)
-                              final badWordInTitle = checkProhibitedContent(title);
-                              final badWordInDesc = checkProhibitedContent(description);
+                              final badWordInTitle =
+                                  checkProhibitedContent(title);
+                              final badWordInDesc =
+                                  checkProhibitedContent(description);
                               final badWord = badWordInTitle ?? badWordInDesc;
 
                               if (badWord != null) {
                                 showDialog(
                                   context: context,
                                   builder: (dCtx) => AlertDialog(
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(16)),
                                     title: const Row(
                                       children: [
-                                        Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 24),
+                                        Icon(Icons.warning_amber_rounded,
+                                            color: Colors.redAccent, size: 24),
                                         SizedBox(width: 8),
-                                        Text('Barang Dilarang', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                        Text('Barang Dilarang',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 16)),
                                       ],
                                     ),
                                     content: Text(
-                                      'Iklan tidak dapat ditayangkan karena mengandung kata/kategori terlarang: "$badWord".\n\nBUMK STIELM melarang keras penjualan obat-obatan terlarang/keras, rokok/vape/miras, dan alat seksualitas/konten dewasa.',
-                                      style: const TextStyle(fontSize: 13.5, height: 1.45),
+                                      'Iklan tidak dapat ditayangkan karena mengandung kata/kategori terlarang: "$badWord".\n\nBUMK LAIFA melarang keras penjualan obat-obatan terlarang/keras, rokok/vape/miras, dan alat seksualitas/konten dewasa.',
+                                      style: const TextStyle(
+                                          fontSize: 13.5, height: 1.45),
                                     ),
                                     actions: [
                                       TextButton(
                                         onPressed: () => Navigator.pop(dCtx),
-                                        child: const Text('Mengerti', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
+                                        child: const Text('Mengerti',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF1E40AF))),
                                       ),
                                     ],
                                   ),
@@ -888,34 +1005,46 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                               final messenger = ScaffoldMessenger.of(context);
                               setSheetState(() => isSubmitting = true);
 
-                              String cleanWa = waCtrl.text.trim().replaceAll(RegExp(r'[^0-9]'), '');
+                              String cleanWa = waCtrl.text
+                                  .trim()
+                                  .replaceAll(RegExp(r'[^0-9]'), '');
                               if (cleanWa.startsWith('0')) {
                                 cleanWa = '62${cleanWa.substring(1)}';
                               }
 
                               List<String> uploadedUrls = [];
                               for (final imgFile in selectedImages) {
-                                final url = await BumkProdukService.uploadFotoProduk(imgFile, widget.currentUserId);
+                                final url =
+                                    await BumkProdukService.uploadFotoProduk(
+                                        imgFile, widget.currentUserId);
                                 if (url != null && url.isNotEmpty) {
                                   uploadedUrls.add(url);
                                 }
                               }
 
                               if (uploadedUrls.isEmpty) {
-                                uploadedUrls.add('https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop');
+                                uploadedUrls.add(
+                                    'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop');
                               }
 
                               final newProduct = {
-                                'id': DateTime.now().millisecondsSinceEpoch.toString(),
+                                'id': DateTime.now()
+                                    .millisecondsSinceEpoch
+                                    .toString(),
                                 'title': title,
                                 'price': num.tryParse(priceRaw) ?? 0,
                                 'category': cat,
                                 'seller_name': widget.currentUserName,
                                 'seller_npm': widget.currentUserId,
-                                'seller_prodi': widget.currentUserRole == 'Dosen' ? 'Dosen STIELM' : 'Sivitas STIELM',
+                                'seller_prodi':
+                                    widget.currentUserRole == 'Dosen'
+                                        ? 'Dosen LAIFA'
+                                        : 'Sivitas LAIFA',
                                 'wa_number': cleanWa,
                                 'condition': condition,
-                                'description': description.isEmpty ? 'Tidak ada catatan tambahan.' : description,
+                                'description': description.isEmpty
+                                    ? 'Tidak ada catatan tambahan.'
+                                    : description,
                                 'image_url': uploadedUrls.first,
                                 'image_urls': uploadedUrls,
                                 'location': location,
@@ -923,7 +1052,9 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                               };
 
                               try {
-                                await Supabase.instance.client.from('bumk_products').insert({
+                                await Supabase.instance.client
+                                    .from('bumk_products')
+                                    .insert({
                                   'title': newProduct['title'],
                                   'price': newProduct['price'],
                                   'category': newProduct['category'],
@@ -938,7 +1069,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                   'location': newProduct['location'],
                                 });
                               } catch (e) {
-                                debugPrint('Info: tersimpan di memori lokal: $e');
+                                debugPrint(
+                                    'Info: tersimpan di memori lokal: $e');
                               }
 
                               if (!mounted) return;
@@ -950,7 +1082,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                               }
                               messenger.showSnackBar(
                                 const SnackBar(
-                                  content: Text('🎉 Barang Anda berhasil ditayangkan di BUMK Marketplace!'),
+                                  content: Text(
+                                      '🎉 Barang Anda berhasil ditayangkan di BUMK Marketplace!'),
                                   backgroundColor: Color(0xFF10B981),
                                 ),
                               );
@@ -981,7 +1114,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
           uploadProductImage: BumkProdukService.uploadFotoProduk,
           onProductUpdated: (updated) {
             setState(() {
-              final idx = _products.indexWhere((p) => p['id'].toString() == updated['id'].toString());
+              final idx = _products.indexWhere(
+                  (p) => p['id'].toString() == updated['id'].toString());
               if (idx != -1) {
                 _products[idx] = updated;
               }
@@ -989,7 +1123,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
           },
           onProductDeleted: (deletedId) {
             setState(() {
-              _products.removeWhere((p) => p['id'].toString() == deletedId.toString());
+              _products.removeWhere(
+                  (p) => p['id'].toString() == deletedId.toString());
             });
           },
         ),
@@ -1014,7 +1149,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                 children: [
                   if (Navigator.canPop(context))
                     IconButton(
-                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: Color(0xFF0F172A)),
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                          size: 20, color: Color(0xFF0F172A)),
                       onPressed: () => Navigator.maybePop(context),
                       splashRadius: 22,
                     )
@@ -1048,7 +1184,9 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
-                        _isSearching ? Icons.close_rounded : Icons.search_rounded,
+                        _isSearching
+                            ? Icons.close_rounded
+                            : Icons.search_rounded,
                         size: 21,
                         color: const Color(0xFF0F172A),
                       ),
@@ -1075,7 +1213,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     decoration: const InputDecoration(
                       hintText: 'Cari barang di Marketplace...',
                       hintStyle: TextStyle(fontSize: 13, color: Colors.grey),
-                      prefixIcon: Icon(Icons.search, size: 19, color: Colors.grey),
+                      prefixIcon:
+                          Icon(Icons.search, size: 19, color: Colors.grey),
                       border: InputBorder.none,
                       contentPadding: EdgeInsets.symmetric(vertical: 10),
                     ),
@@ -1098,7 +1237,9 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                       });
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text(_showOnlyMyListings ? 'Menampilkan iklan Anda' : 'Menampilkan semua barang'),
+                          content: Text(_showOnlyMyListings
+                              ? 'Menampilkan iklan Anda'
+                              : 'Menampilkan semua barang'),
                           duration: const Duration(seconds: 1),
                         ),
                       );
@@ -1107,51 +1248,56 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(9),
                       decoration: BoxDecoration(
-                        color: _showOnlyMyListings ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
+                        color: _showOnlyMyListings
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFFF1F5F9),
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: _showOnlyMyListings ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
+                          color: _showOnlyMyListings
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFFE2E8F0),
                           width: 1,
                         ),
                       ),
                       child: Icon(
                         Icons.person_rounded,
                         size: 19,
-                        color: _showOnlyMyListings ? Colors.white : const Color(0xFF0F172A),
+                        color: _showOnlyMyListings
+                            ? Colors.white
+                            : const Color(0xFF0F172A),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-
                   _buildFbHeaderPill(
                     label: 'Kotak Masuk',
                     icon: Icons.chat_bubble_outline_rounded,
                     onTap: () {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Buka tab Chat untuk melihat semua pesan masuk.'),
+                          content: Text(
+                              'Buka tab Chat untuk melihat semua pesan masuk.'),
                           duration: Duration(seconds: 1),
                         ),
                       );
                     },
                   ),
                   const SizedBox(width: 8),
-
                   _buildFbHeaderPill(
                     label: 'Jual',
                     icon: Icons.sell_outlined,
                     onTap: showSellProductSheet,
                   ),
                   const SizedBox(width: 8),
-
                   _buildFbHeaderPill(
-                    label: _selectedCategory == 'Semua' ? 'Kategori' : _selectedCategory,
+                    label: _selectedCategory == 'Semua'
+                        ? 'Kategori'
+                        : _selectedCategory,
                     icon: Icons.category_outlined,
                     isActive: _selectedCategory != 'Semua',
                     onTap: _showCategoryPickerModal,
                   ),
                   const SizedBox(width: 8),
-
                   for (final cat in _categories.where((c) => c != 'Semua'))
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
@@ -1176,7 +1322,7 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
             const SizedBox(height: 6),
             const Divider(height: 1, color: Color(0xFFE2E8F0)),
 
-            // 3. Sub-header: "Pilihan hari ini" & "Tasikmalaya • Kampus STIELM"
+            // 3. Sub-header: "Pilihan hari ini" & "Tasikmalaya • Kampus LAIFA"
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
               child: Row(
@@ -1194,14 +1340,18 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                     onTap: _showLocationFilterModal,
                     borderRadius: BorderRadius.circular(12),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 2),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.location_on_rounded, size: 15, color: Color(0xFF2563EB)),
+                          const Icon(Icons.location_on_rounded,
+                              size: 15, color: Color(0xFF2563EB)),
                           const SizedBox(width: 4),
                           Text(
-                            _selectedLocation == 'Semua Lokasi' ? 'Tasikmalaya • Kampus STIELM' : _selectedLocation,
+                            _selectedLocation == 'Semua Lokasi'
+                                ? 'Tasikmalaya • Kampus LAIFA'
+                                : _selectedLocation,
                             style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
@@ -1231,7 +1381,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
         onRefresh: _fetchProducts,
         color: const Color(0xFF1769FF),
         child: CustomScrollView(
-          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics()),
           slivers: [
             SliverToBoxAdapter(
               child: _buildFacebookHeader(),
@@ -1248,11 +1399,17 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.storefront_outlined, size: 54, color: Colors.grey.shade400),
+                      Icon(Icons.storefront_outlined,
+                          size: 54, color: Colors.grey.shade400),
                       const SizedBox(height: 10),
                       Text(
-                        _showOnlyMyListings ? 'Anda belum memiliki iklan barang.' : 'Belum ada produk di kategori ini.',
-                        style: const TextStyle(color: Colors.grey, fontWeight: FontWeight.bold, fontSize: 14),
+                        _showOnlyMyListings
+                            ? 'Anda belum memiliki iklan barang.'
+                            : 'Belum ada produk di kategori ini.',
+                        style: const TextStyle(
+                            color: Colors.grey,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14),
                       ),
                       const SizedBox(height: 4),
                       const Text(
@@ -1282,8 +1439,12 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                       final rawUrls = item['image_urls'];
                       List<String> photos = [];
                       if (rawUrls is List && rawUrls.isNotEmpty) {
-                        photos = rawUrls.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
-                      } else if (item['image_url'] != null && item['image_url'].toString().trim().isNotEmpty) {
+                        photos = rawUrls
+                            .map((e) => e.toString().trim())
+                            .where((e) => e.isNotEmpty)
+                            .toList();
+                      } else if (item['image_url'] != null &&
+                          item['image_url'].toString().trim().isNotEmpty) {
                         photos = [item['image_url'].toString().trim()];
                       }
 
@@ -1311,16 +1472,22 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                 child: Stack(
                                   children: [
                                     ClipRRect(
-                                      borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                                      borderRadius: const BorderRadius.vertical(
+                                          top: Radius.circular(12)),
                                       child: NetImage(
-                                        imageUrl: photos.isNotEmpty ? photos.first : (item['image_url'] ?? ''),
+                                        imageUrl: photos.isNotEmpty
+                                            ? photos.first
+                                            : (item['image_url'] ?? ''),
                                         width: double.infinity,
                                         height: double.infinity,
                                         fit: BoxFit.cover,
-                                        placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
+                                        placeholder: (_, __) => Container(
+                                            color: const Color(0xFFF1F5F9)),
                                         errorWidget: (_, __, ___) => Container(
                                           color: const Color(0xFFF1F5F9),
-                                          child: const Icon(Icons.broken_image_rounded, color: Colors.grey),
+                                          child: const Icon(
+                                              Icons.broken_image_rounded,
+                                              color: Colors.grey),
                                         ),
                                       ),
                                     ),
@@ -1329,15 +1496,21 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                         top: 8,
                                         right: 8,
                                         child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 3),
                                           decoration: BoxDecoration(
-                                            color: Colors.black.withValues(alpha: 0.65),
-                                            borderRadius: BorderRadius.circular(8),
+                                            color: Colors.black
+                                                .withValues(alpha: 0.65),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
                                           ),
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              const Icon(Icons.photo_library_rounded, size: 11, color: Colors.white),
+                                              const Icon(
+                                                  Icons.photo_library_rounded,
+                                                  size: 11,
+                                                  color: Colors.white),
                                               const SizedBox(width: 3),
                                               Text(
                                                 '${photos.length}',
@@ -1355,10 +1528,13 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                       bottom: 8,
                                       left: 8,
                                       child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: Colors.white.withValues(alpha: 0.90),
-                                          borderRadius: BorderRadius.circular(6),
+                                          color: Colors.white
+                                              .withValues(alpha: 0.90),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
                                         ),
                                         child: Text(
                                           item['condition'] ?? 'Bagus',
@@ -1378,11 +1554,14 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                 child: Padding(
                                   padding: const EdgeInsets.all(9.0),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
                                       Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           Text(
                                             _formatRupiah(item['price']),
@@ -1408,7 +1587,8 @@ class BumkMarketplaceScreenState extends State<BumkMarketplaceScreen> {
                                       ),
                                       Row(
                                         children: [
-                                          const Icon(Icons.location_on_outlined, size: 11, color: Colors.grey),
+                                          const Icon(Icons.location_on_outlined,
+                                              size: 11, color: Colors.grey),
                                           const SizedBox(width: 3),
                                           Expanded(
                                             child: Text(
@@ -1452,8 +1632,10 @@ class BumkProductDetailScreen extends StatefulWidget {
   final List<String> categories;
   final List<String> conditions;
   final List<String> campusLocations;
+
   /// Menerima ISI BERKAS, bukan `File` — `dart:io` tidak berfungsi di web.
-  final Future<String?> Function(Uint8List bytes, String userId) uploadProductImage;
+  final Future<String?> Function(Uint8List bytes, String userId)
+      uploadProductImage;
   final void Function(Map<String, dynamic> updatedProduct) onProductUpdated;
   final void Function(String deletedId) onProductDeleted;
 
@@ -1472,7 +1654,8 @@ class BumkProductDetailScreen extends StatefulWidget {
   });
 
   @override
-  State<BumkProductDetailScreen> createState() => _BumkProductDetailScreenState();
+  State<BumkProductDetailScreen> createState() =>
+      _BumkProductDetailScreenState();
 }
 
 class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
@@ -1491,9 +1674,9 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
 
   String _formatRupiah(num value) {
     final formatted = value.toString().replaceAllMapped(
-      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-      (Match m) => '${m[1]}.',
-    );
+          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+          (Match m) => '${m[1]}.',
+        );
     return 'Rp $formatted';
   }
 
@@ -1518,24 +1701,36 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
   void _showEditSheet() {
     final rawPrice = (_currentItem['price'] ?? 0);
     final formattedPrice = rawPrice.toString().replaceAllMapped(
-      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-      (Match m) => '${m[1]}.',
-    );
+          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+          (Match m) => '${m[1]}.',
+        );
 
     final titleCtrl = TextEditingController(text: _currentItem['title'] ?? '');
     final priceCtrl = TextEditingController(text: formattedPrice);
-    final descCtrl = TextEditingController(text: _currentItem['description'] ?? '');
-    final waCtrl = TextEditingController(text: (_currentItem['wa_number'] ?? '').toString());
+    final descCtrl =
+        TextEditingController(text: _currentItem['description'] ?? '');
+    final waCtrl = TextEditingController(
+        text: (_currentItem['wa_number'] ?? '').toString());
 
-    String cat = widget.categories.contains(_currentItem['category']) ? _currentItem['category'] : widget.categories[1];
-    String condition = widget.conditions.contains(_currentItem['condition']) ? _currentItem['condition'] : widget.conditions[0];
-    String location = widget.campusLocations.contains(_currentItem['location']) ? _currentItem['location'] : widget.campusLocations[0];
+    String cat = widget.categories.contains(_currentItem['category'])
+        ? _currentItem['category']
+        : widget.categories[1];
+    String condition = widget.conditions.contains(_currentItem['condition'])
+        ? _currentItem['condition']
+        : widget.conditions[0];
+    String location = widget.campusLocations.contains(_currentItem['location'])
+        ? _currentItem['location']
+        : widget.campusLocations[0];
 
     final rawUrls = _currentItem['image_urls'];
     List<String> existingUrls = [];
     if (rawUrls is List && rawUrls.isNotEmpty) {
-      existingUrls = rawUrls.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
-    } else if (_currentItem['image_url'] != null && _currentItem['image_url'].toString().trim().isNotEmpty) {
+      existingUrls = rawUrls
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    } else if (_currentItem['image_url'] != null &&
+        _currentItem['image_url'].toString().trim().isNotEmpty) {
       existingUrls = [_currentItem['image_url'].toString().trim()];
     }
 
@@ -1607,19 +1802,37 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
           }) {
             return InputDecoration(
               labelText: labelText,
-              labelStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
-              floatingLabelStyle: const TextStyle(fontSize: 13, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+              labelStyle: const TextStyle(
+                  fontSize: 13.5,
+                  color: Color(0xFF64748B),
+                  fontWeight: FontWeight.w500),
+              floatingLabelStyle: const TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF1E40AF),
+                  fontWeight: FontWeight.w600),
               hintText: hintText,
-              hintStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF94A3B8)),
+              hintStyle:
+                  const TextStyle(fontSize: 13.5, color: Color(0xFF94A3B8)),
               prefixIcon: prefixIcon,
               prefixText: prefixText,
-              prefixStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+              prefixStyle: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF0F172A)),
               filled: true,
               fillColor: const Color(0xFFF8FAFC),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
-              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+              enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+              focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide:
+                      const BorderSide(color: Color(0xFF1E40AF), width: 1.5)),
             );
           }
 
@@ -1663,12 +1876,14 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                           const SizedBox(height: 2),
                           Text(
                             'Perbarui rincian atau foto barang Anda',
-                            style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                            style: TextStyle(
+                                fontSize: 11.5, color: Colors.grey.shade600),
                           ),
                         ],
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close_rounded, color: Colors.grey),
+                        icon:
+                            const Icon(Icons.close_rounded, color: Colors.grey),
                         onPressed: () => Navigator.pop(ctx),
                       ),
                     ],
@@ -1693,7 +1908,9 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                             newImages.clear();
                           }),
                           style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                          child: const Text('Hapus Semua', style: TextStyle(color: Colors.redAccent, fontSize: 11.5)),
+                          child: const Text('Hapus Semua',
+                              style: TextStyle(
+                                  color: Colors.redAccent, fontSize: 11.5)),
                         ),
                     ],
                   ),
@@ -1716,10 +1933,13 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                     width: 90,
                                     height: 94,
                                     fit: BoxFit.cover,
-                                    placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
+                                    placeholder: (_, __) => Container(
+                                        color: const Color(0xFFF1F5F9)),
                                     errorWidget: (_, __, ___) => Container(
                                       color: const Color(0xFFF1F5F9),
-                                      child: const Icon(Icons.broken_image_rounded, color: Colors.grey),
+                                      child: const Icon(
+                                          Icons.broken_image_rounded,
+                                          color: Colors.grey),
                                     ),
                                   ),
                                 ),
@@ -1727,14 +1947,19 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                   top: 4,
                                   left: 4,
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 5, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: Colors.black.withValues(alpha: 0.65),
+                                      color:
+                                          Colors.black.withValues(alpha: 0.65),
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Text(
                                       i == 0 ? 'Sampul' : '${i + 1}',
-                                      style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.bold),
                                     ),
                                   ),
                                 ),
@@ -1742,21 +1967,22 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                   top: 4,
                                   right: 4,
                                   child: InkWell(
-                                    onTap: () => setSheetState(() => existingUrls.removeAt(i)),
+                                    onTap: () => setSheetState(
+                                        () => existingUrls.removeAt(i)),
                                     child: Container(
                                       padding: const EdgeInsets.all(3),
                                       decoration: const BoxDecoration(
                                         color: Colors.black87,
                                         shape: BoxShape.circle,
                                       ),
-                                      child: const Icon(Icons.close, color: Colors.white, size: 12),
+                                      child: const Icon(Icons.close,
+                                          color: Colors.white, size: 12),
                                     ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
-
                         for (int j = 0; j < newImages.length; j++)
                           Padding(
                             padding: const EdgeInsets.only(right: 10),
@@ -1775,14 +2001,19 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                   top: 4,
                                   left: 4,
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 5, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF10B981).withValues(alpha: 0.85),
+                                      color: const Color(0xFF10B981)
+                                          .withValues(alpha: 0.85),
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: const Text(
                                       'Baru',
-                                      style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                                      style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.bold),
                                     ),
                                   ),
                                 ),
@@ -1790,21 +2021,22 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                   top: 4,
                                   right: 4,
                                   child: InkWell(
-                                    onTap: () => setSheetState(() => newImages.removeAt(j)),
+                                    onTap: () => setSheetState(
+                                        () => newImages.removeAt(j)),
                                     child: Container(
                                       padding: const EdgeInsets.all(3),
                                       decoration: const BoxDecoration(
                                         color: Colors.black87,
                                         shape: BoxShape.circle,
                                       ),
-                                      child: const Icon(Icons.close, color: Colors.white, size: 12),
+                                      child: const Icon(Icons.close,
+                                          color: Colors.white, size: 12),
                                     ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
-
                         if (totalPhotos < 5)
                           InkWell(
                             onTap: () {
@@ -1812,22 +2044,31 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                 context: context,
                                 backgroundColor: Colors.white,
                                 shape: const RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                                  borderRadius: BorderRadius.vertical(
+                                      top: Radius.circular(20)),
                                 ),
                                 builder: (mCtx) => SafeArea(
                                   child: Wrap(
                                     children: [
                                       ListTile(
-                                        leading: const Icon(Icons.photo_library_rounded, color: Color(0xFF1E40AF)),
-                                        title: const Text('Pilih dari Galeri', style: TextStyle(fontWeight: FontWeight.w600)),
+                                        leading: const Icon(
+                                            Icons.photo_library_rounded,
+                                            color: Color(0xFF1E40AF)),
+                                        title: const Text('Pilih dari Galeri',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w600)),
                                         onTap: () {
                                           Navigator.pop(mCtx);
                                           pickPhotos(ImageSource.gallery);
                                         },
                                       ),
                                       ListTile(
-                                        leading: const Icon(Icons.camera_alt_rounded, color: Color(0xFFF59E0B)),
-                                        title: const Text('Ambil Foto Kamera', style: TextStyle(fontWeight: FontWeight.w600)),
+                                        leading: const Icon(
+                                            Icons.camera_alt_rounded,
+                                            color: Color(0xFFF59E0B)),
+                                        title: const Text('Ambil Foto Kamera',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w600)),
                                         onTap: () {
                                           Navigator.pop(mCtx);
                                           pickPhotos(ImageSource.camera);
@@ -1844,7 +2085,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                               decoration: BoxDecoration(
                                 color: const Color(0xFFF1F5F9),
                                 borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: const Color(0xFFCBD5E1)),
+                                border:
+                                    Border.all(color: const Color(0xFFCBD5E1)),
                               ),
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -1852,13 +2094,19 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                   Container(
                                     padding: const EdgeInsets.all(6),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF1E40AF).withValues(alpha: 0.1),
+                                      color: const Color(0xFF1E40AF)
+                                          .withValues(alpha: 0.1),
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(Icons.add_a_photo_rounded, size: 20, color: Color(0xFF1E40AF)),
+                                    child: const Icon(Icons.add_a_photo_rounded,
+                                        size: 20, color: Color(0xFF1E40AF)),
                                   ),
                                   const SizedBox(height: 4),
-                                  const Text('Tambah', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
+                                  const Text('Tambah',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF1E40AF))),
                                 ],
                               ),
                             ),
@@ -1875,10 +2123,13 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                     isExpanded: true,
                     style: inputTextStyle,
                     decoration: uniformDecoration(labelText: 'Kategori'),
-                    items: widget.categories.where((c) => c != 'Semua').map((c) {
+                    items:
+                        widget.categories.where((c) => c != 'Semua').map((c) {
                       return DropdownMenuItem(
                         value: c,
-                        child: Text(c, overflow: TextOverflow.ellipsis, style: inputTextStyle),
+                        child: Text(c,
+                            overflow: TextOverflow.ellipsis,
+                            style: inputTextStyle),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -1893,7 +2144,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                     style: inputTextStyle,
                     decoration: uniformDecoration(
                       labelText: 'Judul Barang / Jasa',
-                      hintText: 'Misal: Buku Akuntansi Keuangan, Laptop ASUS...',
+                      hintText:
+                          'Misal: Buku Akuntansi Keuangan, Laptop ASUS...',
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1905,7 +2157,10 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                     inputFormatters: [
                       ThousandSeparatorInputFormatter(),
                     ],
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                    style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF0F172A)),
                     decoration: uniformDecoration(
                       labelText: 'Harga (Rp)',
                       hintText: 'Misal: 50.000',
@@ -1921,7 +2176,9 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                     style: inputTextStyle,
                     decoration: uniformDecoration(labelText: 'Kondisi'),
                     items: widget.conditions.map((cond) {
-                      return DropdownMenuItem(value: cond, child: Text(cond, style: inputTextStyle));
+                      return DropdownMenuItem(
+                          value: cond,
+                          child: Text(cond, style: inputTextStyle));
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) setSheetState(() => condition = val);
@@ -1936,12 +2193,15 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                     style: inputTextStyle,
                     decoration: uniformDecoration(
                       labelText: 'Lokasi COD / Serah Terima',
-                      prefixIcon: const Icon(Icons.location_on_outlined, color: Color(0xFF64748B), size: 20),
+                      prefixIcon: const Icon(Icons.location_on_outlined,
+                          color: Color(0xFF64748B), size: 20),
                     ),
                     items: widget.campusLocations.map((loc) {
                       return DropdownMenuItem(
                         value: loc,
-                        child: Text(loc, overflow: TextOverflow.ellipsis, style: inputTextStyle),
+                        child: Text(loc,
+                            overflow: TextOverflow.ellipsis,
+                            style: inputTextStyle),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -1958,7 +2218,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                     decoration: uniformDecoration(
                       labelText: 'Nomor WhatsApp (Opsional)',
                       hintText: 'Contoh: 081234567890',
-                      prefixIcon: const Icon(Icons.phone_android_rounded, color: Color(0xFF10B981), size: 20),
+                      prefixIcon: const Icon(Icons.phone_android_rounded,
+                          color: Color(0xFF10B981), size: 20),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1970,7 +2231,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                     style: inputTextStyle,
                     decoration: uniformDecoration(
                       labelText: 'Deskripsi & Detail Barang',
-                      hintText: 'Jelaskan kondisi fisik, minus, kelengkapan, dll...',
+                      hintText:
+                          'Jelaskan kondisi fisik, minus, kelengkapan, dll...',
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -1999,58 +2261,81 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                         backgroundColor: Colors.transparent,
                         shadowColor: Colors.transparent,
                         elevation: 0,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
                       ),
                       icon: isSubmitting
                           ? const SizedBox(
                               width: 18,
                               height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
                             )
-                          : const Icon(Icons.check_circle_rounded, color: Colors.white),
+                          : const Icon(Icons.check_circle_rounded,
+                              color: Colors.white),
                       label: Text(
-                        isSubmitting ? 'Menyimpan Perubahan...' : 'Simpan Perubahan Iklan',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: Colors.white),
+                        isSubmitting
+                            ? 'Menyimpan Perubahan...'
+                            : 'Simpan Perubahan Iklan',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14.5,
+                            color: Colors.white),
                       ),
                       onPressed: isSubmitting
                           ? null
                           : () async {
                               final title = titleCtrl.text.trim();
-                              final priceRaw = priceCtrl.text.replaceAll('.', '').trim();
+                              final priceRaw =
+                                  priceCtrl.text.replaceAll('.', '').trim();
                               final description = descCtrl.text.trim();
 
                               if (title.isEmpty || priceRaw.isEmpty) {
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Judul dan harga wajib diisi!')),
+                                  const SnackBar(
+                                      content:
+                                          Text('Judul dan harga wajib diisi!')),
                                 );
                                 return;
                               }
 
                               // Filter Validasi Konten Terlarang
-                              final badWordInTitle = BumkMarketplaceScreenState.checkProhibitedContent(title);
-                              final badWordInDesc = BumkMarketplaceScreenState.checkProhibitedContent(description);
+                              final badWordInTitle = BumkMarketplaceScreenState
+                                  .checkProhibitedContent(title);
+                              final badWordInDesc = BumkMarketplaceScreenState
+                                  .checkProhibitedContent(description);
                               final badWord = badWordInTitle ?? badWordInDesc;
 
                               if (badWord != null) {
                                 showDialog(
                                   context: context,
                                   builder: (dCtx) => AlertDialog(
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(16)),
                                     title: const Row(
                                       children: [
-                                        Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 24),
+                                        Icon(Icons.warning_amber_rounded,
+                                            color: Colors.redAccent, size: 24),
                                         SizedBox(width: 8),
-                                        Text('Barang Dilarang', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                        Text('Barang Dilarang',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 16)),
                                       ],
                                     ),
                                     content: Text(
-                                      'Iklan tidak dapat disimpan karena mengandung kata/kategori terlarang: "$badWord".\n\nBUMK STIELM melarang keras penjualan obat-obatan terlarang/keras, rokok/vape/miras, dan alat seksualitas/konten dewasa.',
-                                      style: const TextStyle(fontSize: 13.5, height: 1.45),
+                                      'Iklan tidak dapat disimpan karena mengandung kata/kategori terlarang: "$badWord".\n\nBUMK LAIFA melarang keras penjualan obat-obatan terlarang/keras, rokok/vape/miras, dan alat seksualitas/konten dewasa.',
+                                      style: const TextStyle(
+                                          fontSize: 13.5, height: 1.45),
                                     ),
                                     actions: [
                                       TextButton(
                                         onPressed: () => Navigator.pop(dCtx),
-                                        child: const Text('Mengerti', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
+                                        child: const Text('Mengerti',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF1E40AF))),
                                       ),
                                     ],
                                   ),
@@ -2061,30 +2346,41 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                               final messenger = ScaffoldMessenger.of(context);
                               setSheetState(() => isSubmitting = true);
 
-                              String cleanWa = waCtrl.text.trim().replaceAll(RegExp(r'[^0-9]'), '');
+                              String cleanWa = waCtrl.text
+                                  .trim()
+                                  .replaceAll(RegExp(r'[^0-9]'), '');
                               if (cleanWa.startsWith('0')) {
                                 cleanWa = '62${cleanWa.substring(1)}';
                               }
 
-                              List<String> finalUrls = List<String>.from(existingUrls);
+                              List<String> finalUrls =
+                                  List<String>.from(existingUrls);
                               if (newImages.isNotEmpty) {
-                                final uploadTasks = newImages.map((img) => widget.uploadProductImage(img, widget.currentUserId));
+                                final uploadTasks = newImages.map((img) =>
+                                    widget.uploadProductImage(
+                                        img, widget.currentUserId));
                                 final results = await Future.wait(uploadTasks);
                                 finalUrls.addAll(results.whereType<String>());
                               }
 
                               if (finalUrls.isEmpty) {
-                                finalUrls.add('https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop');
+                                finalUrls.add(
+                                    'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop');
                               }
 
-                              final updatedProduct = Map<String, dynamic>.from(_currentItem);
+                              final updatedProduct =
+                                  Map<String, dynamic>.from(_currentItem);
                               updatedProduct['title'] = title;
-                              updatedProduct['price'] = num.tryParse(priceRaw) ?? 0;
+                              updatedProduct['price'] =
+                                  num.tryParse(priceRaw) ?? 0;
                               updatedProduct['category'] = cat;
                               updatedProduct['condition'] = condition;
                               updatedProduct['location'] = location;
                               updatedProduct['wa_number'] = cleanWa;
-                              updatedProduct['description'] = description.isEmpty ? 'Tidak ada catatan tambahan.' : description;
+                              updatedProduct['description'] =
+                                  description.isEmpty
+                                      ? 'Tidak ada catatan tambahan.'
+                                      : description;
                               updatedProduct['image_url'] = finalUrls.first;
                               updatedProduct['image_urls'] = finalUrls;
 
@@ -2092,19 +2388,19 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                 await Supabase.instance.client
                                     .from('bumk_products')
                                     .update({
-                                      'title': updatedProduct['title'],
-                                      'price': updatedProduct['price'],
-                                      'category': updatedProduct['category'],
-                                      'condition': updatedProduct['condition'],
-                                      'location': updatedProduct['location'],
-                                      'wa_number': updatedProduct['wa_number'],
-                                      'description': updatedProduct['description'],
-                                      'image_url': updatedProduct['image_url'],
-                                      'image_urls': updatedProduct['image_urls'],
-                                    })
-                                    .eq('id', _currentItem['id']);
+                                  'title': updatedProduct['title'],
+                                  'price': updatedProduct['price'],
+                                  'category': updatedProduct['category'],
+                                  'condition': updatedProduct['condition'],
+                                  'location': updatedProduct['location'],
+                                  'wa_number': updatedProduct['wa_number'],
+                                  'description': updatedProduct['description'],
+                                  'image_url': updatedProduct['image_url'],
+                                  'image_urls': updatedProduct['image_urls'],
+                                }).eq('id', _currentItem['id']);
                               } catch (e) {
-                                debugPrint('Info: diperbarui di memori lokal: $e');
+                                debugPrint(
+                                    'Info: diperbarui di memori lokal: $e');
                               }
 
                               if (!mounted) return;
@@ -2118,7 +2414,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                               }
                               messenger.showSnackBar(
                                 const SnackBar(
-                                  content: Text('✅ Iklan barang berhasil diperbarui!'),
+                                  content: Text(
+                                      '✅ Iklan barang berhasil diperbarui!'),
                                   backgroundColor: Color(0xFF10B981),
                                 ),
                               );
@@ -2141,7 +2438,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
         child: Container(
           color: const Color(0xFFF1F5F9),
           child: const Center(
-            child: Icon(Icons.broken_image_rounded, size: 48, color: Colors.grey),
+            child:
+                Icon(Icons.broken_image_rounded, size: 48, color: Colors.grey),
           ),
         ),
       );
@@ -2160,7 +2458,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
       );
     }
 
-    Widget photoItem(String url, int index, {bool isLastWithExtra = false, int extraCount = 0}) {
+    Widget photoItem(String url, int index,
+        {bool isLastWithExtra = false, int extraCount = 0}) {
       return Expanded(
         child: GestureDetector(
           onTap: () => openViewer(index),
@@ -2170,10 +2469,12 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
               NetImage(
                 imageUrl: url,
                 fit: BoxFit.cover,
-                placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
+                placeholder: (_, __) =>
+                    Container(color: const Color(0xFFF1F5F9)),
                 errorWidget: (_, __, ___) => Container(
                   color: const Color(0xFFF1F5F9),
-                  child: const Icon(Icons.broken_image_rounded, size: 32, color: Colors.grey),
+                  child: const Icon(Icons.broken_image_rounded,
+                      size: 32, color: Colors.grey),
                 ),
               ),
               if (isLastWithExtra && extraCount > 0)
@@ -2209,7 +2510,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
             placeholder: (_, __) => Container(color: const Color(0xFFF1F5F9)),
             errorWidget: (_, __, ___) => Container(
               color: const Color(0xFFF1F5F9),
-              child: const Icon(Icons.broken_image_rounded, size: 48, color: Colors.grey),
+              child: const Icon(Icons.broken_image_rounded,
+                  size: 48, color: Colors.grey),
             ),
           ),
         ),
@@ -2327,21 +2629,34 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
     final rawUrls = _currentItem['image_urls'];
     List<String> imageUrls = [];
     if (rawUrls is List && rawUrls.isNotEmpty) {
-      imageUrls = rawUrls.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
-    } else if (_currentItem['image_url'] != null && _currentItem['image_url'].toString().trim().isNotEmpty) {
+      imageUrls = rawUrls
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    } else if (_currentItem['image_url'] != null &&
+        _currentItem['image_url'].toString().trim().isNotEmpty) {
       imageUrls = [_currentItem['image_url'].toString().trim()];
     }
 
-    final bool isMyProduct = _currentItem['seller_npm'].toString().trim() == widget.currentUserId.trim() ||
+    final bool isMyProduct = _currentItem['seller_npm'].toString().trim() ==
+            widget.currentUserId.trim() ||
         widget.currentUserRole.toLowerCase().contains('admin');
-    final String title = (_currentItem['title'] ?? 'Barang Tanpa Judul').toString();
-    final num price = _currentItem['price'] is num ? _currentItem['price'] : (num.tryParse(_currentItem['price']?.toString() ?? '0') ?? 0);
+    final String title =
+        (_currentItem['title'] ?? 'Barang Tanpa Judul').toString();
+    final num price = _currentItem['price'] is num
+        ? _currentItem['price']
+        : (num.tryParse(_currentItem['price']?.toString() ?? '0') ?? 0);
     final String category = (_currentItem['category'] ?? 'Umum').toString();
     final String condition = (_currentItem['condition'] ?? 'Bagus').toString();
-    final String location = (_currentItem['location'] ?? 'Kampus STIELM').toString();
-    final String description = (_currentItem['description'] ?? 'Tidak ada catatan tambahan.').toString();
-    final String sellerName = (_currentItem['seller_name'] ?? 'Penjual').toString();
-    final String sellerProdi = (_currentItem['seller_prodi'] ?? 'Sivitas STIELM').toString();
+    final String location =
+        (_currentItem['location'] ?? 'Kampus LAIFA').toString();
+    final String description =
+        (_currentItem['description'] ?? 'Tidak ada catatan tambahan.')
+            .toString();
+    final String sellerName =
+        (_currentItem['seller_name'] ?? 'Penjual').toString();
+    final String sellerProdi =
+        (_currentItem['seller_prodi'] ?? 'Sivitas LAIFA').toString();
     final String sellerNpm = (_currentItem['seller_npm'] ?? '').toString();
     final String waNumber = (_currentItem['wa_number'] ?? '').toString().trim();
     final String timeAgoStr = _formatTimeAgo(_currentItem['created_at']);
@@ -2368,7 +2683,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
         foregroundColor: const Color(0xFF0F172A),
         toolbarHeight: 56,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: Color(0xFF0F172A)),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+              size: 20, color: Color(0xFF0F172A)),
           onPressed: () => Navigator.pop(context),
           splashRadius: 22,
         ),
@@ -2385,14 +2701,18 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.search_rounded, size: 23, color: Color(0xFF0F172A)),
+            icon: const Icon(Icons.search_rounded,
+                size: 23, color: Color(0xFF0F172A)),
             onPressed: () => Navigator.pop(context),
             splashRadius: 22,
           ),
           IconButton(
-            icon: const Icon(Icons.share_outlined, size: 21, color: Color(0xFF0F172A)),
+            icon: const Icon(Icons.share_outlined,
+                size: 21, color: Color(0xFF0F172A)),
             onPressed: () {
-              Clipboard.setData(ClipboardData(text: '$title - ${_formatRupiah(price)} di BUMK Marketplace'));
+              Clipboard.setData(ClipboardData(
+                  text:
+                      '$title - ${_formatRupiah(price)} di BUMK Marketplace'));
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('Tautan produk berhasil disalin')),
               );
@@ -2462,142 +2782,149 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
             // diri sendiri, dan pertanyaan "apakah ini masih ada?" yang
             // ditujukan ke penjualnya jelas janggal.
             if (!isMyProduct)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: const Color(0xFFE2E8F0),
-                    width: 1.0,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: const Color(0xFFE2E8F0),
+                      width: 1.0,
+                    ),
                   ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Color(0xFF1E40AF), Color(0xFFF59E0B)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFF1E40AF), Color(0xFFF59E0B)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              shape: BoxShape.circle,
                             ),
-                            shape: BoxShape.circle,
+                            child: const Icon(Icons.chat_bubble_rounded,
+                                size: 14, color: Colors.white),
                           ),
-                          child: const Icon(Icons.chat_bubble_rounded, size: 14, color: Colors.white),
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Kirim pesan ke penjual',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14.5,
-                            color: Color(0xFF0F172A),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    // Pratinjau pesan yang akan terisi di kotak obrolan.
-                    //
-                    // Dulu kotak ini berisi imbauan tetap "Apa ini masih ada?"
-                    // yang tidak pernah sampai ke penjual — pembeli yang
-                    // menekan Kirim tetap membuka obrolan kosong. Sekarang
-                    // isinya pesan yang benar-benar sudah menunggu di kotak
-                    // ketik, lengkap dengan identitas barangnya.
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Text(
-                        drafChat,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          height: 1.5,
-                          color: Color(0xFF1E293B),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Kartu barang kiriman ini dibuka di obrolan: kartunya terkirim lebih dulu sebagai penanda barang, '
-                      'lalu pesan di atas sudah tertulis di kotak ketik — bisa Anda ubah sebelum dikirim.',
-                      style: TextStyle(fontSize: 11, color: Color(0xFF64748B), height: 1.35),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Tombol Kirim Chat Internal (Gradien Blue - Yellow)
-                    Container(
-                      width: double.infinity,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF1E40AF), Color(0xFFF59E0B)],
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                        ),
-                        borderRadius: BorderRadius.circular(10),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFF59E0B).withValues(alpha: 0.25),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Kirim pesan ke penjual',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14.5,
+                              color: Color(0xFF0F172A),
+                            ),
                           ),
                         ],
                       ),
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                      const SizedBox(height: 10),
+                      // Pratinjau pesan yang akan terisi di kotak obrolan.
+                      //
+                      // Dulu kotak ini berisi imbauan tetap "Apa ini masih ada?"
+                      // yang tidak pernah sampai ke penjual — pembeli yang
+                      // menekan Kirim tetap membuka obrolan kosong. Sekarang
+                      // isinya pesan yang benar-benar sudah menunggu di kotak
+                      // ketik, lengkap dengan identitas barangnya.
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 11),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
                         ),
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ChatRoomScreen(
-                                myNpm: widget.currentUserId,
-                                myName: widget.currentUserName,
-                                targetNpm: sellerNpm,
-                                targetName: sellerName,
-                                // Dibawa serta supaya penjual langsung tahu
-                                // barang mana yang ditanyakan; pengirimnya
-                                // masih bisa menyunting sebelum mengirim.
-                                draftPesan: drafChat,
-                                // Kartu barangnya terkirim sendiri begitu
-                                // ruang obrolannya terbuka.
-                                bagikanProdukId: (_currentItem['id'] ?? '').toString(),
-                              ),
-                            ),
-                          );
-                        },
-                        child: const Text(
-                          'Kirim',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14.5,
-                            letterSpacing: 0.3,
+                        child: Text(
+                          drafChat,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 1.5,
+                            color: Color(0xFF1E293B),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Kartu barang kiriman ini dibuka di obrolan: kartunya terkirim lebih dulu sebagai penanda barang, '
+                        'lalu pesan di atas sudah tertulis di kotak ketik — bisa Anda ubah sebelum dikirim.',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF64748B),
+                            height: 1.35),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Tombol Kirim Chat Internal (Gradien Blue - Yellow)
+                      Container(
+                        width: double.infinity,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF1E40AF), Color(0xFFF59E0B)],
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFFF59E0B)
+                                  .withValues(alpha: 0.25),
+                              blurRadius: 8,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.transparent,
+                            shadowColor: Colors.transparent,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => ChatRoomScreen(
+                                  myNpm: widget.currentUserId,
+                                  myName: widget.currentUserName,
+                                  targetNpm: sellerNpm,
+                                  targetName: sellerName,
+                                  // Dibawa serta supaya penjual langsung tahu
+                                  // barang mana yang ditanyakan; pengirimnya
+                                  // masih bisa menyunting sebelum mengirim.
+                                  draftPesan: drafChat,
+                                  // Kartu barangnya terkirim sendiri begitu
+                                  // ruang obrolannya terbuka.
+                                  bagikanProdukId:
+                                      (_currentItem['id'] ?? '').toString(),
+                                ),
+                              ),
+                            );
+                          },
+                          child: const Text(
+                            'Kirim',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14.5,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
 
             const SizedBox(height: 16),
             const Divider(height: 1, thickness: 1, color: Color(0xFFCBD5E1)),
@@ -2618,7 +2945,9 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    description.trim().isNotEmpty ? description : 'Tidak ada keterangan tambahan.',
+                    description.trim().isNotEmpty
+                        ? description
+                        : 'Tidak ada keterangan tambahan.',
                     style: const TextStyle(
                       fontSize: 14,
                       height: 1.55,
@@ -2649,24 +2978,39 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Kondisi', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
-                      Text(condition, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A))),
+                      const Text('Kondisi',
+                          style: TextStyle(color: Colors.grey, fontSize: 13.5)),
+                      Text(condition,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: Color(0xFF0F172A))),
                     ],
                   ),
                   const SizedBox(height: 8),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Kategori', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
-                      Text(category, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF1769FF))),
+                      const Text('Kategori',
+                          style: TextStyle(color: Colors.grey, fontSize: 13.5)),
+                      Text(category,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: Color(0xFF1769FF))),
                     ],
                   ),
                   const SizedBox(height: 8),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Lokasi COD', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
-                      Text(location, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Color(0xFF0F172A))),
+                      const Text('Lokasi COD',
+                          style: TextStyle(color: Colors.grey, fontSize: 13.5)),
+                      Text(location,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: Color(0xFF0F172A))),
                     ],
                   ),
                   if (waNumber.isNotEmpty) ...[
@@ -2674,13 +3018,16 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Nomor WhatsApp', style: TextStyle(color: Colors.grey, fontSize: 13.5)),
+                        const Text('Nomor WhatsApp',
+                            style:
+                                TextStyle(color: Colors.grey, fontSize: 13.5)),
                         InkWell(
                           onTap: () {
                             Clipboard.setData(ClipboardData(text: waNumber));
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('Nomor WhatsApp $waNumber disalin!'),
+                                content:
+                                    Text('Nomor WhatsApp $waNumber disalin!'),
                                 duration: const Duration(seconds: 1),
                               ),
                             );
@@ -2725,19 +3072,24 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                             Flexible(
                               child: Text(
                                 sellerName,
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0F172A)),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color: Color(0xFF0F172A)),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             const SizedBox(width: 4),
-                            const Icon(Icons.verified_rounded, size: 15, color: Color(0xFF1769FF)),
+                            const Icon(Icons.verified_rounded,
+                                size: 15, color: Color(0xFF1769FF)),
                           ],
                         ),
                         const SizedBox(height: 3),
                         Text(
                           '$sellerProdi • $location',
-                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                          style: TextStyle(
+                              fontSize: 12, color: Colors.grey.shade600),
                         ),
                       ],
                     ),
@@ -2759,10 +3111,12 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                           foregroundColor: Colors.white,
                           elevation: 0,
                           padding: const EdgeInsets.symmetric(vertical: 11),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10)),
                         ),
                         icon: const Icon(Icons.edit_note_rounded, size: 18),
-                        label: const Text('Edit Iklan', style: TextStyle(fontWeight: FontWeight.bold)),
+                        label: const Text('Edit Iklan',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
                         onPressed: _showEditSheet,
                       ),
                     ),
@@ -2774,23 +3128,37 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                           side: const BorderSide(color: Color(0xFFFECACA)),
                           backgroundColor: const Color(0xFFFEF2F2),
                           padding: const EdgeInsets.symmetric(vertical: 11),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10)),
                         ),
-                        icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
-                        label: const Text('Hapus Iklan', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.redAccent)),
+                        icon: const Icon(Icons.delete_outline_rounded,
+                            size: 18, color: Colors.redAccent),
+                        label: const Text('Hapus Iklan',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: Colors.redAccent)),
                         onPressed: () async {
                           final confirm = await showDialog<bool>(
                             context: context,
                             builder: (dCtx) => AlertDialog(
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                              title: const Text('Hapus Barang?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                              content: const Text('Iklan barang ini akan ditarik dari BUMK Marketplace.'),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16)),
+                              title: const Text('Hapus Barang?',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16)),
+                              content: const Text(
+                                  'Iklan barang ini akan ditarik dari BUMK Marketplace.'),
                               actions: [
-                                TextButton(onPressed: () => Navigator.pop(dCtx, false), child: const Text('Batal')),
+                                TextButton(
+                                    onPressed: () => Navigator.pop(dCtx, false),
+                                    child: const Text('Batal')),
                                 ElevatedButton(
-                                  style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+                                  style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.redAccent),
                                   onPressed: () => Navigator.pop(dCtx, true),
-                                  child: const Text('Hapus', style: TextStyle(color: Colors.white)),
+                                  child: const Text('Hapus',
+                                      style: TextStyle(color: Colors.white)),
                                 ),
                               ],
                             ),
@@ -2804,7 +3172,8 @@ class _BumkProductDetailScreenState extends State<BumkProductDetailScreen> {
                                   .eq('id', _currentItem['id']);
                             } catch (_) {}
 
-                            widget.onProductDeleted(_currentItem['id'].toString());
+                            widget.onProductDeleted(
+                                _currentItem['id'].toString());
                             if (context.mounted) {
                               Navigator.pop(context);
                             }
@@ -2863,26 +3232,21 @@ class _MarketplacePhotoViewerState extends State<MarketplacePhotoViewer> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isDownloading = true);
     try {
+      // Minta izin penyimpanan lengkap sebelum menulis ke folder publik.
+      await StoragePermissionService.mintaIzin();
       final currentUrl = widget.imageUrls[_currentIndex];
       final res = await http.get(Uri.parse(currentUrl));
       if (res.statusCode == 200) {
-        Directory? dir;
-        if (Platform.isAndroid) {
-          final publicDownload = Directory('/storage/emulated/0/Download');
-          if (publicDownload.existsSync()) {
-            dir = publicDownload;
-          }
-        }
-        dir ??= await getApplicationDocumentsDirectory();
-
         final fileName = 'BUMK_${DateTime.now().millisecondsSinceEpoch}.jpg';
-        final file = File('${dir.path}/$fileName');
-        await file.writeAsBytes(res.bodyBytes);
+        final file = await StoragePermissionService.simpanBerkas(
+          res.bodyBytes,
+          fileName,
+        );
 
         if (mounted) {
           messenger.showSnackBar(
             SnackBar(
-              content: Text('Foto berhasil disimpan ke folder Download:\n$fileName'),
+              content: Text('Foto tersimpan:\n${file.path}'),
               backgroundColor: const Color(0xFF10B981),
             ),
           );
@@ -2918,7 +3282,8 @@ class _MarketplacePhotoViewerState extends State<MarketplacePhotoViewer> {
                 ? const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(Icons.download_rounded),
             onPressed: _isDownloading ? null : _downloadImage,

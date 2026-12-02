@@ -1,7 +1,7 @@
 'use strict';
 
 // ---------------------------------------------------------------------------
-// Service worker untuk Perpus STIELM.
+// Service worker untuk LAIFA.
 //
 // Kenapa berkas ini ada: sejak Flutter 3.47, `flutter build web` tidak lagi
 // menghasilkan service worker offline. Opsi --pwa-strategy sudah deprecated dan
@@ -15,8 +15,8 @@
 // ---------------------------------------------------------------------------
 
 const BUILD = new URL(self.location.href).searchParams.get('v') || 'dev';
-const CACHE = 'perpus-stielm-' + BUILD;
-const CDN_CACHE = 'perpus-stielm-canvaskit';
+const CACHE = 'laifa-' + BUILD;
+const CDN_CACHE = 'laifa-canvaskit';
 
 // Kerangka aplikasi. main.dart.js dan flutter_bootstrap.js TIDAK memakai nama
 // ber-hash, jadi seluruh isi cache diikat ke nomor build dan cache lama dibuang

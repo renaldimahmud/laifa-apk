@@ -186,7 +186,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
           if (kIsWeb)
             IconButton(
               icon: const Icon(Icons.g_translate_rounded, size: 24),
-              tooltip: 'STIELM Translator',
+              tooltip: 'LAIFA Translator',
               onPressed: () => _openTranslator(context),
             ),
           _DeepSeekButton(
@@ -526,7 +526,7 @@ class _QuickTranslatorModalState extends State<_QuickTranslatorModal> {
               ),
               const SizedBox(width: 10),
               const Text(
-                'STIELM Translator',
+                'LAIFA Translator',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
               ),
               const Spacer(),

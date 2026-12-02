@@ -1,8 +1,95 @@
 # Catatan Rilis
 
-## [1.0.15] — belum dirilis
+## [LAIFA 1.0.1+1] — 2026-12-02
+
+Rilis pertama dengan nama **LAIFA**, dipisahkan dari Perpus STIELM.
+
+### Perubahan
+
+- **Rebrand penuh ke LAIFA.** Nama aplikasi Android/iOS/PWA, splash, layar
+  login, beranda, pengaturan, notifikasi, dan seluruh teks antarmuka tidak lagi
+  memuat nama Perpus STIELM/STIE Latifah Mubarokiyah. `applicationId` dan
+  `namespace` Android menjadi `id.laifa.app`; paket Dart menjadi `laifa`.
+- **Notifikasi pembaruan otomatis.** Aplikasi memeriksa GitHub Releases
+  (`renaldimahmud/laifa-apk`) saat dibuka, lalu menampilkan notifikasi Android
+  dan dialog unduh bila ada versi lebih baru. Tombol **Periksa Pembaruan**
+  tersedia di Pengaturan dan layar Warta & Notifikasi.
+- **Rilis bertag `laifa-v…`.** Pemeriksa hanya menghitung rilis LAIFA, sehingga
+  rilis lama Perpus STIELM (v1.0.0–v1.0.14) tidak pernah dianggap lebih baru.
+- Firebase/google-services dilepas dari build Android karena aplikasi memakai
+  Supabase dan notifikasi lokal.
+
+### Fitur yang ikut dirilis
+
+Seluruh pekerjaan 1.0.15 (poin softskill, verifikasi dosen, pemantauan PPKPT,
+dan perbaikan linimasa) ikut masuk ke rilis LAIFA 1.0.1 ini.
+
+## [1.0.15] — termasuk dalam LAIFA 1.0.1
 
 ### Fitur Baru
+
+- **Poin softskill mengikuti Parameter Soft Skills STIE Latifah Mubarokiyah.**
+  Dropdown kegiatan kini memuat **52 kegiatan resmi** lengkap dengan bobot MAK:
+  Tridarma (27), Organisasi Kemahasiswaan (20), dan Pendidikan Tasawuf (5).
+  Setiap tingkat ditulis di nama kegiatan — mis. *Penyaji Makalah dalam
+  Pertemuan Ilmiah — Internasional (9)* — karena satu kategori hanya punya satu
+  dropdown. Poin tetap diambil dari master di server, bukan dari klien.
+
+- **Syarat kelulusan berbeda per prodi: S1 minimal 60 poin, KP/D3 45 poin.**
+  Batas tiap kategori tetap 10/15/20, sehingga kelebihan 15 poin S1 bebas
+  berasal dari kategori mana pun. Dashboard mahasiswa dan dashboard verifikator
+  memakai syarat prodi mahasiswa yang dibuka, bukan syarat bawaan 45. Nilai
+  `Syarat` di backend yang lebih rendah dinaikkan ke lantai tersebut.
+
+- **Super admin softskill.** Dosen **Bambang Kurnia Nugraha** mendapat hak
+  prerogatif untuk mengubah bobot MAK seluruh kegiatan. Pintu masuknya muncul
+  di layar Verifikasi Softskill, dan perubahan hanya berlaku untuk pengajuan
+  berikutnya — riwayat yang sudah diputus tidak berubah. Pemeriksaan dilakukan
+  di aplikasi **dan** di server GAS (`SOFTSKILL_SUPER_ADMIN`).
+
+- **Tidak ada lagi nilai di atas MAK resmi.** Batas bobot dikunci **1–10** di
+  aplikasi maupun server (nilai tertinggi pada parameter adalah 10). Migrasi
+  katalog membuang seed lama yang berbobot 15/20 dari master; transaksi lama
+  tetap utuh karena menyimpan nama dan poin finalnya sendiri. Pengajuan baru
+  dengan bobot di luar batas ditolak server.
+
+- **Hasil review softskill masuk ke notifikasi mahasiswa.** Saat dosen
+  menyetujui, meminta revisi, atau menolak, pesan/catatan yang ditulis
+  verifikator disimpan ke tabel `notifications` milik mahasiswa. Notifikasi itu
+  muncul di lonceng beranda, daftar Warta & Notifikasi, dan balon notifikasi
+  Android. Ketukannya langsung membuka dashboard Poin Softskill.
+
+- **Poin terakumulasi otomatis setelah disetujui.** Aplikasi mahasiswa
+  mendengarkan notifikasi hasil review; begitu muncul, riwayat softskill
+  diambil ulang sehingga total poin bertambah dalam beberapa detik tanpa perlu
+  menutup layar. Timer 30 detik menjadi jaring pengaman bila notifikasi gagal
+  terkirim.
+
+- **Pemantauan softskill dengan dock ala Apple.** Layar **Pemantauan &
+  Pengingat** (dari Verifikasi Softskill) menampilkan seluruh mahasiswa aktif
+  beserta total poin, target prodi, dan poin yang masih menunggu. Dock kaca
+  buram di bawah membesar saat disentuh kursor dan menyaring **Semua / Belum
+  ada / Belum lulus / Lulus**; ikon kelima mengirim pengingat. Admin dapat
+  memilih beberapa mahasiswa sekaligus, mengirim pengingat massal, dan melihat
+  penanda "Diingatkan" pada baris yang sudah dikirimi.
+
+- **Dock ala Apple di dashboard softskill mahasiswa.** Kartu total, rincian
+  kategori, dan riwayat dijangkau lewat dock kaca di dasar layar — **Ringkasan
+  / Kategori / Riwayat / Tambah / Segarkan**. Ikon membesar saat disentuh
+  kursor, label muncul di atasnya, dan ketukan melompat ke bagian terkait.
+  Badge oranye pada ikon Riwayat menunjukkan pengajuan yang masih menunggu
+  verifikasi.
+
+- **Pengingat softskill sampai ke notifikasi mahasiswa.** Pengingat ditulis
+  dengan nama, poin saat ini, sisa target, dan catatan tambahan. Isinya masuk
+  ke tabel `notifications` sebagai `softskill_pengingat`, muncul di lonceng,
+  Warta & Notifikasi, dan balon Android, lalu membuka dashboard softskill saat
+  diketuk.
+
+- **Percakapan softskill tidak pernah masuk chat privat.** Audit ulang:
+  notifikasi `softskill_*` selalu diarahkan ke dashboard Poin Softskill, bukan
+  `ChatRoomScreen`. Chat privat tetap hanya bisa dimulai dari daftar obrolan di
+  beranda; layar softskill dan pemantauan tidak punya pintu ke sana.
 
 - **Admin akhirnya bisa MENAMBAH anggota, bukan hanya melihatnya.** Halaman
   **Admin > Anggota** kini punya tombol **Tambah Anggota** (satu-satu) dan
@@ -123,6 +210,21 @@
 - Aturan penamaan program studi dipindahkan ke `lib/utils/prodi_rules.dart`,
   supaya layar admin, daftar kontak obrolan, dan pengurai CSV memakai daftar yang
   sama persis.
+
+### Perubahan sisi server (Supabase — jalankan manual)
+
+- `supabase/softskill_notifications.sql` — memastikan tabel `notifications`
+  bisa menampung hasil review softskill: `post_id` boleh kosong (notifikasi
+  softskill tidak punya kiriman linimasa), CHECK lama pada `type` dilepas bila
+  ada, index polling `(recipient_id, is_read, created_at)` dibuat, dan tabel
+  didaftarkan ke publikasi `supabase_realtime` bila tersedia. Berkas ini
+  idempoten, tidak mengubah/menghapus data, dan menyertakan pemeriksaan mandiri
+  LULUS/GAGAL di bagian akhir.
+
+  Tanpa berkas ini aplikasi tetap berjalan: insert mencoba tanpa `post_id`
+  lebih dulu, lalu memakai UUID kosong, lalu teks kosong; penyegaran poin juga
+  punya jaring pengaman 30 detik. Yang hilang hanyalah jaminan bentuk tabel dan
+  kesegeraan tampilan lonceng.
 
 ## [1.0.14+15] — 2026-10-12
 

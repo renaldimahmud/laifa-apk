@@ -290,7 +290,7 @@ class _AdminMemberFormScreenState extends State<AdminMemberFormScreen> {
                         value: _alumni,
                         activeThumbColor: const Color(0xFF0EA5E9),
                         title: const Text(
-                          'Alumni STIELM',
+                          'Alumni LAIFA',
                           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                         ),
                         subtitle: const Text(

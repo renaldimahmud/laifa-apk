@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/chat_group.dart';
 import '../screens/chat_room_screen.dart';
 import '../screens/feed_screen.dart' show FullCommentSheet;
+import '../screens/softskill/softskill_screen.dart';
 import 'chat_group_service.dart';
 
 /// Ke mana sebuah notifikasi membawa pemakainya — murni, tanpa jaringan maupun
@@ -62,6 +63,7 @@ class NotificationRouter {
   static const String kJenisObrolan = 'obrolan';
   static const String kJenisGrup = 'grup';
   static const String kJenisKomentar = 'komentar';
+  static const String kJenisSoftskill = 'softskill';
 
   /// Payload obrolan pribadi — membuka ruang obrolan dengan [npm].
   static String payloadObrolan({required String npm, required String nama}) =>
@@ -79,6 +81,12 @@ class NotificationRouter {
       jsonEncode({
         'jenis': kJenisKomentar,
         'post': postId,
+        'notif': notifId?.toString() ?? '',
+      });
+
+  /// Payload hasil review softskill — membuka dashboard Poin Softskill.
+  static String payloadSoftskill({Object? notifId}) => jsonEncode({
+        'jenis': kJenisSoftskill,
         'notif': notifId?.toString() ?? '',
       });
 
@@ -125,6 +133,12 @@ class NotificationRouter {
         return TujuanNotifikasi(
           jenis: kJenisKomentar,
           sasaran: post,
+          notifId: baca('notif'),
+        );
+      case kJenisSoftskill:
+        return TujuanNotifikasi(
+          jenis: kJenisSoftskill,
+          sasaran: '',
           notifId: baca('notif'),
         );
     }
@@ -189,7 +203,8 @@ class NotificationRouter {
             myNpm: myNpm,
             myName: myName,
             groupRoomId: tujuan.sasaran,
-            groupName: grup?.name ?? (tujuan.nama.isNotEmpty ? tujuan.nama : 'Grup'),
+            groupName:
+                grup?.name ?? (tujuan.nama.isNotEmpty ? tujuan.nama : 'Grup'),
             groupPhotoUrl: grup?.photoUrl,
             groupMemberCount: grup?.memberCount ?? 0,
           ),
@@ -216,8 +231,25 @@ class NotificationRouter {
             postId: tujuan.sasaran,
             currentUserId: myNpm,
             currentUserName: myName,
-            currentUserRole: (prefs.getString('user_role') ?? 'Mahasiswa').trim(),
+            currentUserRole:
+                (prefs.getString('user_role') ?? 'Mahasiswa').trim(),
           ),
+        );
+        return;
+      }
+
+      if (tujuan.jenis == kJenisSoftskill) {
+        if (tujuan.notifId.isNotEmpty) {
+          unawaited(_tandaiDibaca(tujuan.notifId));
+        }
+        // SENGAJA tidak membuka ruang obrolan. Percakapan softskill hanya
+        // berupa catatan/notifikasi di dashboard ini; chat privat tetap hanya
+        // bisa dimulai dari daftar obrolan di beranda.
+        //
+        // Dashboard memuat ulang riwayat & poin saat dibuka, jadi angka yang
+        // dilihat sudah termasuk keputusan yang baru saja dibuat.
+        navigator.push(
+          MaterialPageRoute(builder: (_) => const SoftskillScreen()),
         );
       }
     } catch (e) {
@@ -248,8 +280,7 @@ class NotificationRouter {
     try {
       await Supabase.instance.client
           .from('notifications')
-          .update({'is_read': true})
-          .eq('id', notifId);
+          .update({'is_read': true}).eq('id', notifId);
     } catch (e) {
       debugPrint('Gagal menandai notifikasi dibaca: $e');
     }

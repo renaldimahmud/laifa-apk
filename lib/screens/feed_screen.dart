@@ -1,15 +1,13 @@
-﻿import '../widgets/secure_avatar_dialog.dart';
+import '../widgets/secure_avatar_dialog.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import '../widgets/net_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
@@ -19,6 +17,7 @@ import '../services/chat_live_service.dart';
 import '../services/chat_group_service.dart';
 import '../services/admin_moderation_service.dart';
 import '../services/feed_seen_service.dart';
+import '../services/storage_permission_service.dart';
 import '../utils/feed_ranking.dart';
 import '../utils/feed_visibility.dart';
 import '../models/chat_group.dart';
@@ -52,7 +51,7 @@ const String kForumAlumniGroup = 'Forum Alumni';
 /// postingan — sama seperti daftar kategori grup prodi di [_getSubCategories].
 const List<String> kForumAlumniCategories = <String>[
   'Semua',
-  'Berita STIELM',
+  'Berita LAIFA',
   'Silaturahmi',
   'Info Bisnis',
   'Lowongan Kerja',
@@ -77,11 +76,44 @@ List<String> subCategoriesFor(String group) {
     return kForumAlumniCategories;
   }
   if (g.contains('s1') || g.contains('manajemen (s1)')) {
-    return const ['Semua', 'Akademik', 'Kreatif', 'Organisasi', 'Event', 'Prodi', 'SDM', 'Keuangan', 'Pemasaran', 'Senat', 'BEM', 'HMPS', 'UKM'];
+    return const [
+      'Semua',
+      'Akademik',
+      'Kreatif',
+      'Organisasi',
+      'Event',
+      'Prodi',
+      'SDM',
+      'Keuangan',
+      'Pemasaran',
+      'Senat',
+      'BEM',
+      'HMPS',
+      'UKM'
+    ];
   } else if (g.contains('d3') || g.contains('kp')) {
-    return const ['Semua', 'Akademik', 'Kreatif', 'Organisasi', 'Event', 'Prodi', 'Senat', 'BEM', 'HMPS KP', 'UKM'];
+    return const [
+      'Semua',
+      'Akademik',
+      'Kreatif',
+      'Organisasi',
+      'Event',
+      'Prodi',
+      'Senat',
+      'BEM',
+      'HMPS KP',
+      'UKM'
+    ];
   } else if (g.contains('s2')) {
-    return const ['Semua', 'Akademik', 'Kreatif', 'Tesis', 'Publikasi', 'Event', 'Prodi'];
+    return const [
+      'Semua',
+      'Akademik',
+      'Kreatif',
+      'Tesis',
+      'Publikasi',
+      'Event',
+      'Prodi'
+    ];
   }
   return const ['Semua', 'Akademik', 'Organisasi', 'Event', 'Kreatif'];
 }
@@ -117,14 +149,20 @@ String canonicalReaction(String raw) {
 
 String reactionLabel(String emoji) {
   switch (canonicalReaction(emoji)) {
-    case '🥰': return 'Peduli';
-    case '😆': return 'Haha';
-    case '😮': return 'Wow';
-    case '😢': return 'Sedih';
-    case '😡': return 'Marah';
+    case '🥰':
+      return 'Peduli';
+    case '😆':
+      return 'Haha';
+    case '😮':
+      return 'Wow';
+    case '😢':
+      return 'Sedih';
+    case '😡':
+      return 'Marah';
     case '👍':
     case '❤️':
-    default: return 'Suka';
+    default:
+      return 'Suka';
   }
 }
 
@@ -134,12 +172,17 @@ String reactionLabel(String emoji) {
 Color reactionColor(String emoji) {
   switch (canonicalReaction(emoji)) {
     case '❤️':
-    case '🥰': return FeedPalette.reactionLove;
+    case '🥰':
+      return FeedPalette.reactionLove;
     case '😆':
-    case '😮': return FeedPalette.reactionHaha;
-    case '😢': return FeedPalette.reactionSad;
-    case '😡': return FeedPalette.reactionAngry;
-    default: return FeedPalette.reactionLike;
+    case '😮':
+      return FeedPalette.reactionHaha;
+    case '😢':
+      return FeedPalette.reactionSad;
+    case '😡':
+      return FeedPalette.reactionAngry;
+    default:
+      return FeedPalette.reactionLike;
   }
 }
 
@@ -187,18 +230,23 @@ class FeedScreenState extends State<FeedScreen>
     }
     return false;
   }
+
   @override
   bool get wantKeepAlive => true;
 
   int _currentNavIndex = 0;
-  final Set<int> _visitedTabs = {0}; // Lazy loading tab agar server tidak terbebani saat buka awal
+  final Set<int> _visitedTabs = {
+    0
+  }; // Lazy loading tab agar server tidak terbebani saat buka awal
 
   bool _isPublishingPost = false;
   double _uploadProgress = 0.0;
 
   bool _isLoadingPosts = false;
-  List<Map<String, dynamic>> _cachedFeedDocs = []; // Cache lokal agar tidak flicker/reload saat koneksi berkedip
-  final Set<String> _reactionInFlight = {}; // Serialisasi tulis reaksi per-postingan
+  List<Map<String, dynamic>> _cachedFeedDocs =
+      []; // Cache lokal agar tidak flicker/reload saat koneksi berkedip
+  final Set<String> _reactionInFlight =
+      {}; // Serialisasi tulis reaksi per-postingan
 
   // ── Linimasa bergiliran ────────────────────────────────────────────────
   //
@@ -301,7 +349,8 @@ class FeedScreenState extends State<FeedScreen>
   String _selectedGroup = 'Umum';
   String _selectedCategory = 'Semua';
 
-  final GlobalKey<BumkMarketplaceScreenState> _bumkKey = GlobalKey<BumkMarketplaceScreenState>();
+  final GlobalKey<BumkMarketplaceScreenState> _bumkKey =
+      GlobalKey<BumkMarketplaceScreenState>();
 
   @override
   void initState() {
@@ -371,7 +420,8 @@ class FeedScreenState extends State<FeedScreen>
     if (mounted) setState(() {});
   }
 
-  void _initChatResources() {    // Role ikut dikirim: inilah satu-satunya tempat yang benar-benar tahu
+  void _initChatResources() {
+    // Role ikut dikirim: inilah satu-satunya tempat yang benar-benar tahu
     // peran pemilik akun, dan tanpa ini kolom `role` di chat_profiles kembali
     // terisi asal (lihat catatan di ChatService.syncUserProfile).
     ChatService.syncUserProfile(
@@ -478,7 +528,15 @@ class FeedScreenState extends State<FeedScreen>
     } else if (diffDays == 1) {
       return 'Kemarin';
     } else if (diffDays < 7) {
-      const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+      const days = [
+        'Senin',
+        'Selasa',
+        'Rabu',
+        'Kamis',
+        'Jumat',
+        'Sabtu',
+        'Minggu'
+      ];
       return days[local.weekday - 1];
     } else {
       return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
@@ -525,7 +583,8 @@ class FeedScreenState extends State<FeedScreen>
         } catch (e) {
           // Kegagalan halaman kedua TIDAK membuang halaman pertama: lebih baik
           // menampilkan 50 kiriman daripada layar kosong karena satu permintaan.
-          debugPrint('Halaman kedua linimasa gagal (halaman pertama tetap dipakai): $e');
+          debugPrint(
+              'Halaman kedua linimasa gagal (halaman pertama tetap dipakai): $e');
         }
       }
 
@@ -585,7 +644,8 @@ class FeedScreenState extends State<FeedScreen>
       // supabase/admin_moderation_suite.sql dijalankan, dan pemasangannya
       // manual. Galat LAIN (jaringan, hak akses) tidak boleh disamarkan
       // sebagai "berkas SQL belum dijalankan".
-      final kolomHilang = e.code == '42703' || e.message.toLowerCase().contains('pinned');
+      final kolomHilang =
+          e.code == '42703' || e.message.toLowerCase().contains('pinned');
       if (!kolomHilang) rethrow;
       debugPrint('Kolom `pinned` belum ada, memakai urutan lama: $e');
       _adaKolomPinned = false;
@@ -719,7 +779,8 @@ class FeedScreenState extends State<FeedScreen>
       return;
     }
     if (_dwell.containsKey(postId)) return;
-    if (layanan.sudahDilihatBaru(postId)) return; // sudah tercatat, tidak perlu timer
+    if (layanan.sudahDilihatBaru(postId))
+      return; // sudah tercatat, tidak perlu timer
 
     final pengawas = PengawasDwell(
       jeda: const Duration(seconds: 1),
@@ -744,9 +805,29 @@ class FeedScreenState extends State<FeedScreen>
     if (fullName.trim().isEmpty) return 'Sivitas';
     String clean = fullName.split(',').first.trim();
     final prefixTitles = <String>{
-      'dr', 'dra', 'drs', 'drg', 'drh', 'prof', 'ir', 'h', 'hj',
-      'kh', 'k.h', 'k.h.', 'ustadz', 'ustadzah', 'ust', 'kyai', 'raden',
-      'tb', 'r', 'rd', 'mr', 'mrs', 'ms'
+      'dr',
+      'dra',
+      'drs',
+      'drg',
+      'drh',
+      'prof',
+      'ir',
+      'h',
+      'hj',
+      'kh',
+      'k.h',
+      'k.h.',
+      'ustadz',
+      'ustadzah',
+      'ust',
+      'kyai',
+      'raden',
+      'tb',
+      'r',
+      'rd',
+      'mr',
+      'mrs',
+      'ms'
     };
     final parts = clean.split(RegExp(r'\s+'));
     for (final part in parts) {
@@ -824,7 +905,7 @@ class FeedScreenState extends State<FeedScreen>
   /// tetap tampil di linimasa agar mahasiswa bisa membacanya.
   ///
   /// Forum Alumni tidak butuh perlakuan khusus di sini: keempat kategorinya
-  /// ('Berita STIELM', 'Silaturahmi', 'Info Bisnis', 'Lowongan Kerja') bukan
+  /// ('Berita LAIFA', 'Silaturahmi', 'Info Bisnis', 'Lowongan Kerja') bukan
   /// 'Akademik' maupun 'Prodi', jadi semuanya lolos apa adanya. Yang membatasi
   /// alumni adalah [_canPostInForumAlumni], bukan daftar kategori ini.
   List<String> _getAllowedPostCategories(String group) {
@@ -838,7 +919,9 @@ class FeedScreenState extends State<FeedScreen>
       if (lowerCat == 'akademik' && !isOfficial) return false;
       if (lowerCat == 'prodi') {
         if (isOfficial) return true;
-        if (customAccess.contains('prodi') || customAccess.contains('kaprodi') || customAccess.contains('sekprodi')) {
+        if (customAccess.contains('prodi') ||
+            customAccess.contains('kaprodi') ||
+            customAccess.contains('sekprodi')) {
           return true;
         }
         return false;
@@ -862,7 +945,8 @@ class FeedScreenState extends State<FeedScreen>
     if (widget.isGroupLocked != null) {
       try {
         if (widget.isGroupLocked is bool Function(String)) {
-          if ((widget.isGroupLocked as bool Function(String))(group)) return false;
+          if ((widget.isGroupLocked as bool Function(String))(group))
+            return false;
         } else if (widget.isGroupLocked is Function) {
           final dynamic res = (widget.isGroupLocked as Function)(group);
           if (res == true) return false;
@@ -920,10 +1004,15 @@ class FeedScreenState extends State<FeedScreen>
   /// dipakai. Byte bekerja sama di Android maupun web.
   Future<String?> _uploadImageToDrive(Uint8List bytes) async {
     try {
-      final fileName = 'feed_${DateTime.now().millisecondsSinceEpoch}_${widget.currentUserId}.jpg';
+      final fileName =
+          'feed_${DateTime.now().millisecondsSinceEpoch}_${widget.currentUserId}.jpg';
       final storagePath = 'feed/$fileName';
-      await Supabase.instance.client.storage.from('campus-media').uploadBinary(storagePath, bytes);
-      return Supabase.instance.client.storage.from('campus-media').getPublicUrl(storagePath);
+      await Supabase.instance.client.storage
+          .from('campus-media')
+          .uploadBinary(storagePath, bytes);
+      return Supabase.instance.client.storage
+          .from('campus-media')
+          .getPublicUrl(storagePath);
     } catch (e) {
       debugPrint('Error upload ke Supabase: $e');
       rethrow;
@@ -936,7 +1025,7 @@ class FeedScreenState extends State<FeedScreen>
       // menyesatkan di sini.
       final message = isForumAlumniGroup(_selectedGroup)
           ? 'Forum Alumni hanya dapat diisi alumni, Admin, Dosen, atau Staf. '
-            'Anda tetap bisa membaca dan berkomentar.'
+              'Anda tetap bisa membaca dan berkomentar.'
           : 'Akses terbatas: Anda hanya dapat membuat postingan di grup prodi Anda atau Umum.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -951,7 +1040,8 @@ class FeedScreenState extends State<FeedScreen>
 
   void _openCreatePostModal({String initialCategory = 'Umum'}) {
     final allowedCats = _getAllowedPostCategories(_selectedGroup);
-    final effectiveRole = _resolveRole(widget.currentUserRole, widget.currentUserId);
+    final effectiveRole =
+        _resolveRole(widget.currentUserRole, widget.currentUserId);
 
     showModalBottomSheet(
       context: context,
@@ -959,15 +1049,18 @@ class FeedScreenState extends State<FeedScreen>
       backgroundColor: Colors.transparent,
       // feedScoped: konteks di sini milik FeedScreenState, yang letaknya di
       // ATAS pembungkus tema di build(), jadi modal ini tidak mewarisinya.
-      builder: (ctx) => feedScoped(ctx, _CreatePostSheet(
-        userName: widget.currentUserName,
-        userId: widget.currentUserId,
-        roleLabel: effectiveRole,
-        groupLabel: _selectedGroup,
-        categories: allowedCats,
-        initialCategory: initialCategory,
-        onPublish: (text, images, category) => _publishPost(text, images, category, effectiveRole),
-      )),
+      builder: (ctx) => feedScoped(
+          ctx,
+          _CreatePostSheet(
+            userName: widget.currentUserName,
+            userId: widget.currentUserId,
+            roleLabel: effectiveRole,
+            groupLabel: _selectedGroup,
+            categories: allowedCats,
+            initialCategory: initialCategory,
+            onPublish: (text, images, category) =>
+                _publishPost(text, images, category, effectiveRole),
+          )),
     );
   }
 
@@ -997,23 +1090,28 @@ class FeedScreenState extends State<FeedScreen>
         final u = await _uploadImageToDrive(images[i]);
         if (u != null) urls.add(u);
         if (mounted) {
-          setState(() => _uploadProgress = 0.2 + (0.7 * ((i + 1) / images.length)));
+          setState(
+              () => _uploadProgress = 0.2 + (0.7 * ((i + 1) / images.length)));
         }
       }
-      final inserted = await Supabase.instance.client.from('feed_posts').insert({
-        'author_name': widget.currentUserName,
-        'author_role': effectiveRole,
-        'author_id': widget.currentUserId,
-        'group': _selectedGroup,
-        'category': safeCategory,
-        'content': text,
-        'image_url': urls.isNotEmpty ? urls.first : null,
-        'image_urls': urls,
-        'likes_count': 0,
-        'liked_by': <String>[],
-        'user_reactions': <String, dynamic>{},
-        'comments_count': 0,
-      }).select('id').single();
+      final inserted = await Supabase.instance.client
+          .from('feed_posts')
+          .insert({
+            'author_name': widget.currentUserName,
+            'author_role': effectiveRole,
+            'author_id': widget.currentUserId,
+            'group': _selectedGroup,
+            'category': safeCategory,
+            'content': text,
+            'image_url': urls.isNotEmpty ? urls.first : null,
+            'image_urls': urls,
+            'likes_count': 0,
+            'liked_by': <String>[],
+            'user_reactions': <String, dynamic>{},
+            'comments_count': 0,
+          })
+          .select('id')
+          .single();
 
       final newPostId = (inserted['id'] ?? '').toString();
       await _notifyMentionedUsers(text, newPostId);
@@ -1041,7 +1139,8 @@ class FeedScreenState extends State<FeedScreen>
       final notifs = <Map<String, dynamic>>[];
       for (final profile in mentioned) {
         final recipientId = (profile['npm'] ?? '').toString().trim();
-        if (recipientId.isEmpty || recipientId == widget.currentUserId) continue;
+        if (recipientId.isEmpty || recipientId == widget.currentUserId)
+          continue;
         notifs.add({
           'recipient_id': recipientId,
           'sender_id': widget.currentUserId,
@@ -1067,12 +1166,14 @@ class FeedScreenState extends State<FeedScreen>
   Future<void> _setPostReaction(String postId, String? emoji) async {
     if (_reactionInFlight.contains(postId)) return;
 
-    final idx = _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
+    final idx =
+        _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
     if (idx == -1) return;
 
     final current = Map<String, dynamic>.from(_cachedFeedDocs[idx]);
     final likedBy = List<dynamic>.from(current['liked_by'] ?? []);
-    final reactions = Map<String, dynamic>.from(current['user_reactions'] ?? {});
+    final reactions =
+        Map<String, dynamic>.from(current['user_reactions'] ?? {});
     final me = widget.currentUserId;
 
     if (emoji == null) {
@@ -1105,9 +1206,11 @@ class FeedScreenState extends State<FeedScreen>
   }
 
   String? _myReactionOf(String postId) {
-    final idx = _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
+    final idx =
+        _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
     if (idx == -1) return null;
-    final reactions = Map<String, dynamic>.from(_cachedFeedDocs[idx]['user_reactions'] ?? {});
+    final reactions =
+        Map<String, dynamic>.from(_cachedFeedDocs[idx]['user_reactions'] ?? {});
     final mine = reactions[widget.currentUserId];
     return mine == null ? null : canonicalReaction(mine.toString());
   }
@@ -1120,64 +1223,73 @@ class FeedScreenState extends State<FeedScreen>
   /// Pilih dari pill emoji: ketuk emoji yang sama akan membatalkan reaksi.
   Future<void> _applyPostReaction(String postId, String emoji) async {
     final current = _myReactionOf(postId);
-    await _setPostReaction(postId, current == canonicalReaction(emoji) ? null : canonicalReaction(emoji));
+    await _setPostReaction(postId,
+        current == canonicalReaction(emoji) ? null : canonicalReaction(emoji));
   }
 
   void _showEditPostDialog(String postId, String currentContent) {
     final editController = TextEditingController(text: currentContent);
     showDialog(
       context: context,
-      builder: (ctx) => feedScoped(ctx, AlertDialog(
-        title: const Text('Edit Kiriman', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        content: TextField(
-          controller: editController,
-          maxLines: 4,
-          style: TextStyle(color: FeedPalette.textPrimary),
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          ElevatedButton(
-            onPressed: () async {
-              final newText = editController.text.trim();
-              if (newText.isEmpty) return;
-              Navigator.pop(ctx);
-              await Supabase.instance.client.from('feed_posts').update({'content': newText, 'is_edited': true}).eq('id', int.tryParse(postId) ?? postId);
+      builder: (ctx) => feedScoped(
+          ctx,
+          AlertDialog(
+            title: const Text('Edit Kiriman',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            content: TextField(
+              controller: editController,
+              maxLines: 4,
+              style: TextStyle(color: FeedPalette.textPrimary),
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Batal')),
+              ElevatedButton(
+                onPressed: () async {
+                  final newText = editController.text.trim();
+                  if (newText.isEmpty) return;
+                  Navigator.pop(ctx);
+                  await Supabase.instance.client
+                      .from('feed_posts')
+                      .update({'content': newText, 'is_edited': true}).eq(
+                          'id', int.tryParse(postId) ?? postId);
 
-              // Perbarui salinan lokal supaya teks barunya langsung terlihat.
-              // Tanpa ini, kartu tetap menampilkan teks lama sampai linimasa
-              // ditarik segar — dan itu berlaku juga saat PEMILIK menyunting
-              // kirimannya sendiri, jadi ini sekaligus membetulkan kebasian
-              // yang sudah ada sebelumnya.
-              if (mounted) {
-                setState(() {
-                  final i = _cachedFeedDocs.indexWhere(
-                      (p) => (p['id'] ?? '').toString() == postId);
-                  if (i >= 0) {
-                    _cachedFeedDocs[i] = {
-                      ..._cachedFeedDocs[i],
-                      'content': newText,
-                      'is_edited': true,
-                    };
+                  // Perbarui salinan lokal supaya teks barunya langsung terlihat.
+                  // Tanpa ini, kartu tetap menampilkan teks lama sampai linimasa
+                  // ditarik segar — dan itu berlaku juga saat PEMILIK menyunting
+                  // kirimannya sendiri, jadi ini sekaligus membetulkan kebasian
+                  // yang sudah ada sebelumnya.
+                  if (mounted) {
+                    setState(() {
+                      final i = _cachedFeedDocs.indexWhere(
+                          (p) => (p['id'] ?? '').toString() == postId);
+                      if (i >= 0) {
+                        _cachedFeedDocs[i] = {
+                          ..._cachedFeedDocs[i],
+                          'content': newText,
+                          'is_edited': true,
+                        };
+                      }
+                    });
                   }
-                });
-              }
 
-              // Ditulis SETELAH perubahan berhasil, supaya catatan tidak
-              // mendahului kenyataan kalau ternyata gagal.
-              AdminModerationService.logFireAndForget(
-                action: 'edit_post',
-                targetType: 'post',
-                targetId: postId,
-                targetLabel: newText.length > 120
-                    ? '${newText.substring(0, 120)}...'
-                    : newText,
-              );
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
-      )),
+                  // Ditulis SETELAH perubahan berhasil, supaya catatan tidak
+                  // mendahului kenyataan kalau ternyata gagal.
+                  AdminModerationService.logFireAndForget(
+                    action: 'edit_post',
+                    targetType: 'post',
+                    targetId: postId,
+                    targetLabel: newText.length > 120
+                        ? '${newText.substring(0, 120)}...'
+                        : newText,
+                  );
+                },
+                child: const Text('Simpan'),
+              ),
+            ],
+          )),
     );
   }
 
@@ -1188,7 +1300,8 @@ class FeedScreenState extends State<FeedScreen>
   /// urutan yang sebenarnya tetap ditentukan server lewat `_fetchPosts`, jadi
   /// sematan tetap benar setelah aplikasi dibuka ulang.
   Future<void> _togglePinPost(String postId, bool pin) async {
-    final i = _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
+    final i =
+        _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
     final label = i >= 0 ? _cachedFeedDocs[i]['content']?.toString() : null;
 
     if (i >= 0) {
@@ -1243,59 +1356,79 @@ class FeedScreenState extends State<FeedScreen>
     // bisa ditelusuri kalau penghapusan itu dipertanyakan kemudian. Baris lama
     // di catatan memang begitu: hanya "delete_post id=113" tanpa jejak apa pun
     // tentang apa yang hilang.
-    final idx = _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
-    final isiKiriman = idx >= 0 ? (_cachedFeedDocs[idx]['content'] ?? '').toString().trim() : '';
-    final penulisKiriman = idx >= 0 ? (_cachedFeedDocs[idx]['author_name'] ?? '').toString() : '';
+    final idx =
+        _cachedFeedDocs.indexWhere((p) => (p['id'] ?? '').toString() == postId);
+    final isiKiriman = idx >= 0
+        ? (_cachedFeedDocs[idx]['content'] ?? '').toString().trim()
+        : '';
+    final penulisKiriman =
+        idx >= 0 ? (_cachedFeedDocs[idx]['author_name'] ?? '').toString() : '';
 
     showDialog(
       context: context,
-      builder: (ctx) => feedScoped(ctx, AlertDialog(
-        title: const Text('Hapus Postingan?'),
-        content: const Text('Postingan akan dihapus dari linimasa.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              setState(() { _cachedFeedDocs.removeWhere((p) => (p['id'] ?? '').toString() == postId); });
-              await Supabase.instance.client.from('feed_posts').delete().eq('id', int.tryParse(postId) ?? postId);
+      builder: (ctx) => feedScoped(
+          ctx,
+          AlertDialog(
+            title: const Text('Hapus Postingan?'),
+            content: const Text('Postingan akan dihapus dari linimasa.'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Batal')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFDC2626)),
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  setState(() {
+                    _cachedFeedDocs.removeWhere(
+                        (p) => (p['id'] ?? '').toString() == postId);
+                  });
+                  await Supabase.instance.client
+                      .from('feed_posts')
+                      .delete()
+                      .eq('id', int.tryParse(postId) ?? postId);
 
-              AdminModerationService.logFireAndForget(
-                action: 'delete_post',
-                targetType: 'post',
-                targetId: postId,
-                targetLabel: isiKiriman.isEmpty
-                    ? 'oleh $penulisKiriman (kiriman tanpa teks)'
-                    : 'oleh $penulisKiriman: ${isiKiriman.length > 140 ? '${isiKiriman.substring(0, 140)}...' : isiKiriman}',
-                detail: {'penulis': penulisKiriman},
-              );
-            },
-            child: const Text('Hapus', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      )),
+                  AdminModerationService.logFireAndForget(
+                    action: 'delete_post',
+                    targetType: 'post',
+                    targetId: postId,
+                    targetLabel: isiKiriman.isEmpty
+                        ? 'oleh $penulisKiriman (kiriman tanpa teks)'
+                        : 'oleh $penulisKiriman: ${isiKiriman.length > 140 ? '${isiKiriman.substring(0, 140)}...' : isiKiriman}',
+                    detail: {'penulis': penulisKiriman},
+                  );
+                },
+                child:
+                    const Text('Hapus', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          )),
     );
   }
 
-  void _openCommentsModal(String postId, [String postAuthorId = '', String postAuthorName = '']) {
+  void _openCommentsModal(String postId,
+      [String postAuthorId = '', String postAuthorName = '']) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       // feedScoped — alasan yang sama dengan _openCreatePostModal.
-      builder: (ctx) => feedScoped(ctx, FullCommentSheet(
-        postId: postId,
-        postAuthorId: postAuthorId,
-        postAuthorName: postAuthorName,
-        currentUserId: widget.currentUserId,
-        currentUserName: widget.currentUserName,
-        currentUserRole: widget.currentUserRole,
-      )),
+      builder: (ctx) => feedScoped(
+          ctx,
+          FullCommentSheet(
+            postId: postId,
+            postAuthorId: postAuthorId,
+            postAuthorName: postAuthorName,
+            currentUserId: widget.currentUserId,
+            currentUserName: widget.currentUserName,
+            currentUserRole: widget.currentUserRole,
+          )),
     );
   }
 
-  void _openDedicatedVideoPage(Map<String, dynamic> data, String postId, String videoId) {
+  void _openDedicatedVideoPage(
+      Map<String, dynamic> data, String postId, String videoId) {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -1312,7 +1445,8 @@ class FeedScreenState extends State<FeedScreen>
     );
   }
 
-  void _openTiktokPage(Map<String, dynamic> data, String postId, String tiktokUrl) {
+  void _openTiktokPage(
+      Map<String, dynamic> data, String postId, String tiktokUrl) {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -1329,7 +1463,8 @@ class FeedScreenState extends State<FeedScreen>
     );
   }
 
-  void _openFullscreenImage(String imageUrl, [List<String>? allUrls, int initialIndex = 0]) {
+  void _openFullscreenImage(String imageUrl,
+      [List<String>? allUrls, int initialIndex = 0]) {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -1344,8 +1479,11 @@ class FeedScreenState extends State<FeedScreen>
 
   Widget _buildGreetingAndSearchHeader() {
     final firstName = extractFirstName(widget.currentUserName);
-    final initial = widget.currentUserName.isNotEmpty ? widget.currentUserName[0].toUpperCase() : 'R';
-    final myPhotoUrl = Provider.of<AuthService>(context, listen: false).currentPhotoUrl;
+    final initial = widget.currentUserName.isNotEmpty
+        ? widget.currentUserName[0].toUpperCase()
+        : 'R';
+    final myPhotoUrl =
+        Provider.of<AuthService>(context, listen: false).currentPhotoUrl;
 
     return Container(
       color: FeedPalette.canvas,
@@ -1355,13 +1493,17 @@ class FeedScreenState extends State<FeedScreen>
           Row(
             children: [
               CircleAvatar(
-                 radius: 20,
-                 backgroundColor: FeedPalette.accentSolid,
-                 backgroundImage: (myPhotoUrl != null && myPhotoUrl.isNotEmpty) ? NetworkImage(myPhotoUrl) : null,
-                 child: (myPhotoUrl == null || myPhotoUrl.isEmpty)
-                     ? Text(initial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))
-                     : null,
-               ),
+                radius: 20,
+                backgroundColor: FeedPalette.accentSolid,
+                backgroundImage: (myPhotoUrl != null && myPhotoUrl.isNotEmpty)
+                    ? NetworkImage(myPhotoUrl)
+                    : null,
+                child: (myPhotoUrl == null || myPhotoUrl.isEmpty)
+                    ? Text(initial,
+                        style: const TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.bold))
+                    : null,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -1369,18 +1511,24 @@ class FeedScreenState extends State<FeedScreen>
                   children: [
                     Text(
                       '${_getGreeting()}, $firstName',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: FeedPalette.textPrimary),
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: FeedPalette.textPrimary),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       'Semoga hari ini penuh hal baik ✨',
-                      style: TextStyle(fontSize: 11.5, color: FeedPalette.textSecondary),
+                      style: TextStyle(
+                          fontSize: 11.5, color: FeedPalette.textSecondary),
                     ),
                   ],
                 ),
               ),
               IconButton(
-                icon: Icon(_isSearchingPost ? Icons.close : Icons.search_rounded, color: FeedPalette.textSecondary),
+                icon: Icon(
+                    _isSearchingPost ? Icons.close : Icons.search_rounded,
+                    color: FeedPalette.textSecondary),
                 onPressed: () {
                   setState(() {
                     _isSearchingPost = !_isSearchingPost;
@@ -1392,7 +1540,8 @@ class FeedScreenState extends State<FeedScreen>
                 },
               ),
               IconButton(
-                icon: Icon(Icons.arrow_upward_rounded, color: FeedPalette.textSecondary),
+                icon: Icon(Icons.arrow_upward_rounded,
+                    color: FeedPalette.textSecondary),
                 tooltip: 'Ke Postingan Teratas',
                 onPressed: () {
                   if (_berandaScrollController.hasClients) {
@@ -1410,16 +1559,22 @@ class FeedScreenState extends State<FeedScreen>
             const SizedBox(height: 8),
             Container(
               height: 40,
-              decoration: BoxDecoration(color: FeedPalette.surfaceHigh, borderRadius: BorderRadius.circular(20)),
+              decoration: BoxDecoration(
+                  color: FeedPalette.surfaceHigh,
+                  borderRadius: BorderRadius.circular(20)),
               child: TextField(
                 controller: _searchPostCtrl,
                 autofocus: true,
-                onChanged: (val) => setState(() => _searchPostQuery = val.trim().toLowerCase()),
-                style: TextStyle(color: FeedPalette.textPrimary, fontSize: 13.5),
+                onChanged: (val) =>
+                    setState(() => _searchPostQuery = val.trim().toLowerCase()),
+                style:
+                    TextStyle(color: FeedPalette.textPrimary, fontSize: 13.5),
                 decoration: InputDecoration(
                   hintText: 'Cari kiriman di linimasa...',
-                  hintStyle: TextStyle(color: FeedPalette.textMuted, fontSize: 13.5),
-                  prefixIcon: Icon(Icons.search, size: 20, color: FeedPalette.textMuted),
+                  hintStyle:
+                      TextStyle(color: FeedPalette.textMuted, fontSize: 13.5),
+                  prefixIcon: Icon(Icons.search,
+                      size: 20, color: FeedPalette.textMuted),
                   border: InputBorder.none,
                   contentPadding: const EdgeInsets.symmetric(vertical: 10),
                 ),
@@ -1448,11 +1603,17 @@ class FeedScreenState extends State<FeedScreen>
                 onTap: () => setState(() => _selectedCategory = cat),
                 borderRadius: BorderRadius.circular(20),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
                   decoration: BoxDecoration(
-                    color: isSel ? FeedPalette.accentSolid : FeedPalette.surfaceHigh,
+                    color: isSel
+                        ? FeedPalette.accentSolid
+                        : FeedPalette.surfaceHigh,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: isSel ? FeedPalette.accentSolid : FeedPalette.border),
+                    border: Border.all(
+                        color: isSel
+                            ? FeedPalette.accentSolid
+                            : FeedPalette.border),
                   ),
                   child: Text(
                     cat,
@@ -1473,7 +1634,8 @@ class FeedScreenState extends State<FeedScreen>
 
   Widget _buildBerandaBody({bool onlySharedLinks = false}) {
     if (_isLoadingPosts && _cachedFeedDocs.isEmpty) {
-      return Center(child: CircularProgressIndicator(color: FeedPalette.accent));
+      return Center(
+          child: CircularProgressIndicator(color: FeedPalette.accent));
     }
 
     final rawDocs = _cachedFeedDocs;
@@ -1485,23 +1647,28 @@ class FeedScreenState extends State<FeedScreen>
       if (onlySharedLinks) {
         final yt = extractYoutubeId(content);
         final tt = extractTiktokUrl(content);
-        final hasLink = content.contains('http://') || content.contains('https://') || content.contains('www.');
+        final hasLink = content.contains('http://') ||
+            content.contains('https://') ||
+            content.contains('www.');
         if (yt == null && tt == null && !hasLink) return false;
       }
 
       if (_searchPostQuery.isNotEmpty) {
         final auth = (data['author_name'] ?? '').toString().toLowerCase();
-        if (!content.toLowerCase().contains(_searchPostQuery) && !auth.contains(_searchPostQuery)) {
+        if (!content.toLowerCase().contains(_searchPostQuery) &&
+            !auth.contains(_searchPostQuery)) {
           return false;
         }
       }
 
       if (!onlySharedLinks) {
         if (_selectedGroup != 'Umum' &&
-            normalizeFeedGroup(postGroup) != normalizeFeedGroup(_selectedGroup)) {
+            normalizeFeedGroup(postGroup) !=
+                normalizeFeedGroup(_selectedGroup)) {
           return false;
         }
-        if (_selectedCategory != 'Semua' && postCat.toLowerCase() != _selectedCategory.toLowerCase()) {
+        if (_selectedCategory != 'Semua' &&
+            postCat.toLowerCase() != _selectedCategory.toLowerCase()) {
           return false;
         }
       }
@@ -1521,7 +1688,8 @@ class FeedScreenState extends State<FeedScreen>
     Widget body;
     if (filteredDocs.isEmpty) {
       body = ListView(
-        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics()),
         // Status kosong pun butuh ruang dock: isinya ditengahkan di viewport
         // yang kini memanjang sampai tepi bawah layar.
         padding: EdgeInsets.only(bottom: dockClearance(context)),
@@ -1530,11 +1698,20 @@ class FeedScreenState extends State<FeedScreen>
           Center(
             child: Column(
               children: [
-                Icon(onlySharedLinks ? Icons.link_off_rounded : Icons.forum_outlined, size: 54, color: FeedPalette.textMuted),
+                Icon(
+                    onlySharedLinks
+                        ? Icons.link_off_rounded
+                        : Icons.forum_outlined,
+                    size: 54,
+                    color: FeedPalette.textMuted),
                 const SizedBox(height: 10),
                 Text(
-                  onlySharedLinks ? 'Belum ada postingan yang membagikan tautan/video' : 'Belum ada postingan di kategori ini',
-                  style: TextStyle(fontWeight: FontWeight.bold, color: FeedPalette.textSecondary),
+                  onlySharedLinks
+                      ? 'Belum ada postingan yang membagikan tautan/video'
+                      : 'Belum ada postingan di kategori ini',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: FeedPalette.textSecondary),
                 ),
               ],
             ),
@@ -1543,9 +1720,13 @@ class FeedScreenState extends State<FeedScreen>
       );
     } else {
       body = ListView.builder(
-        key: PageStorageKey<String>(onlySharedLinks ? 'feed_shared_list' : 'feed_beranda_list'),
-        controller: onlySharedLinks ? _sharedScrollController : _berandaScrollController,
-        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        key: PageStorageKey<String>(
+            onlySharedLinks ? 'feed_shared_list' : 'feed_beranda_list'),
+        controller: onlySharedLinks
+            ? _sharedScrollController
+            : _berandaScrollController,
+        physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics()),
         // ignore: deprecated_member_use
         cacheExtent: 2500,
         addAutomaticKeepAlives: true,
@@ -1569,9 +1750,11 @@ class FeedScreenState extends State<FeedScreen>
             onDeletePost: _confirmDeletePost,
             onEditPost: _showEditPostDialog,
             onTogglePin: _togglePinPost,
-            onOpenComments: (pId, pAuthId, pAuthName) => _openCommentsModal(pId, pAuthId, pAuthName),
+            onOpenComments: (pId, pAuthId, pAuthName) =>
+                _openCommentsModal(pId, pAuthId, pAuthName),
             onOpenFullscreenImage: _openFullscreenImage,
-            onOpenYoutube: (pId, vId) => _openDedicatedVideoPage(data, pId, vId),
+            onOpenYoutube: (pId, vId) =>
+                _openDedicatedVideoPage(data, pId, vId),
             onOpenTiktok: (pId, tUrl) => _openTiktokPage(data, pId, tUrl),
           );
           return _bungkusPengawas(
@@ -1591,11 +1774,12 @@ class FeedScreenState extends State<FeedScreen>
       child: body,
     );
   }
+
   Widget _buildGrupTabView() {
     final groupsInfo = [
       {
         'title': _mainGroups[0],
-        'desc': 'Ruang terbuka civitas STIELM untuk semua prodi dan jenjang',
+        'desc': 'Ruang terbuka civitas LAIFA untuk semua prodi dan jenjang',
         'icon': Icons.public_rounded,
         'color': const Color(0xFF10B981),
       },
@@ -1607,13 +1791,15 @@ class FeedScreenState extends State<FeedScreen>
       },
       {
         'title': _mainGroups[2],
-        'desc': 'Keuangan & Perbankan, Praktikum Perbankan, Laporan KP, HMPS KP',
+        'desc':
+            'Keuangan & Perbankan, Praktikum Perbankan, Laporan KP, HMPS KP',
         'icon': Icons.account_balance_rounded,
         'color': const Color(0xFFF59E0B),
       },
       {
         'title': _mainGroups[3],
-        'desc': 'Program Pascasarjana Magister Manajemen, Tesis & Riset Publikasi',
+        'desc':
+            'Program Pascasarjana Magister Manajemen, Tesis & Riset Publikasi',
         'icon': Icons.workspace_premium_rounded,
         'color': const Color(0xFF8B5CF6),
       },
@@ -1640,18 +1826,33 @@ class FeedScreenState extends State<FeedScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Partisi Ruang Beranda & Grup', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: FeedPalette.textPrimary)),
+                Text('Partisi Ruang Beranda & Grup',
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: FeedPalette.textPrimary)),
                 const SizedBox(height: 4),
-                Text('Pilih partisi jenjang studi untuk memfilter linimasa dan subkategori.', style: TextStyle(fontSize: 12, color: FeedPalette.textSecondary)),
+                Text(
+                    'Pilih partisi jenjang studi untuk memfilter linimasa dan subkategori.',
+                    style: TextStyle(
+                        fontSize: 12, color: FeedPalette.textSecondary)),
                 const SizedBox(height: 12),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(color: FeedPalette.accentSoft, borderRadius: BorderRadius.circular(10)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                      color: FeedPalette.accentSoft,
+                      borderRadius: BorderRadius.circular(10)),
                   child: Row(
                     children: [
-                      Icon(Icons.info_outline, size: 16, color: FeedPalette.accent),
+                      Icon(Icons.info_outline,
+                          size: 16, color: FeedPalette.accent),
                       const SizedBox(width: 8),
-                      Text('Grup aktif saat ini: $_selectedGroup', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: FeedPalette.accent)),
+                      Text('Grup aktif saat ini: $_selectedGroup',
+                          style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                              color: FeedPalette.accent)),
                     ],
                   ),
                 ),
@@ -1678,7 +1879,9 @@ class FeedScreenState extends State<FeedScreen>
                   onTap: () {
                     if (!isAccessible) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Akses $title digembok. Khusus mahasiswa/dosen jenjang terkait.')),
+                        SnackBar(
+                            content: Text(
+                                'Akses $title digembok. Khusus mahasiswa/dosen jenjang terkait.')),
                       );
                       return;
                     }
@@ -1688,7 +1891,9 @@ class FeedScreenState extends State<FeedScreen>
                       _currentNavIndex = 0;
                     });
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Linimasa difilter ke: $title'), duration: const Duration(seconds: 1)),
+                      SnackBar(
+                          content: Text('Linimasa difilter ke: $title'),
+                          duration: const Duration(seconds: 1)),
                     );
                   },
                   child: Container(
@@ -1696,7 +1901,11 @@ class FeedScreenState extends State<FeedScreen>
                     decoration: BoxDecoration(
                       color: FeedPalette.surface,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: isSelected ? FeedPalette.accent : FeedPalette.border, width: isSelected ? 1.8 : 1),
+                      border: Border.all(
+                          color: isSelected
+                              ? FeedPalette.accent
+                              : FeedPalette.border,
+                          width: isSelected ? 1.8 : 1),
                       boxShadow: FeedPalette.cardShadow,
                     ),
                     child: Row(
@@ -1713,20 +1922,31 @@ class FeedScreenState extends State<FeedScreen>
                             children: [
                               Row(
                                 children: [
-                                  Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: FeedPalette.textPrimary)),
+                                  Text(title,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14.5,
+                                          color: FeedPalette.textPrimary)),
                                   const SizedBox(width: 6),
                                   if (!isAccessible)
-                                    Icon(Icons.lock_rounded, size: 14, color: FeedPalette.textMuted)
+                                    Icon(Icons.lock_rounded,
+                                        size: 14, color: FeedPalette.textMuted)
                                   else if (isSelected)
-                                    Icon(Icons.check_circle_rounded, size: 15, color: FeedPalette.accent),
+                                    Icon(Icons.check_circle_rounded,
+                                        size: 15, color: FeedPalette.accent),
                                 ],
                               ),
                               const SizedBox(height: 3),
-                              Text(desc, style: TextStyle(fontSize: 11.5, color: FeedPalette.textSecondary, height: 1.3)),
+                              Text(desc,
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: FeedPalette.textSecondary,
+                                      height: 1.3)),
                             ],
                           ),
                         ),
-                        Icon(Icons.chevron_right_rounded, color: FeedPalette.textMuted),
+                        Icon(Icons.chevron_right_rounded,
+                            color: FeedPalette.textMuted),
                       ],
                     ),
                   ),
@@ -1751,9 +1971,14 @@ class FeedScreenState extends State<FeedScreen>
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: Row(
               children: [
-                Icon(Icons.chat_bubble_outline_rounded, color: FeedPalette.accent),
+                Icon(Icons.chat_bubble_outline_rounded,
+                    color: FeedPalette.accent),
                 const SizedBox(width: 8),
-                Text('Obrolan Civitas STIELM', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: FeedPalette.textPrimary)),
+                Text('Obrolan Civitas LAIFA',
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: FeedPalette.textPrimary)),
                 const Spacer(),
                 IconButton(
                   icon: const Icon(Icons.group_add_rounded),
@@ -1777,8 +2002,10 @@ class FeedScreenState extends State<FeedScreen>
               style: TextStyle(color: FeedPalette.textPrimary, fontSize: 13.5),
               decoration: InputDecoration(
                 hintText: 'Cari nama atau User ID...',
-                hintStyle: TextStyle(fontSize: 13.5, color: FeedPalette.textMuted),
-                prefixIcon: Icon(Icons.search_rounded, size: 20, color: FeedPalette.textMuted),
+                hintStyle:
+                    TextStyle(fontSize: 13.5, color: FeedPalette.textMuted),
+                prefixIcon: Icon(Icons.search_rounded,
+                    size: 20, color: FeedPalette.textMuted),
                 suffixIcon: _chatSearchQuery.isEmpty
                     ? null
                     : IconButton(
@@ -1790,7 +2017,8 @@ class FeedScreenState extends State<FeedScreen>
                         },
                       ),
                 isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                contentPadding:
+                    const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(24),
                   borderSide: BorderSide(color: FeedPalette.border),
@@ -1807,10 +2035,13 @@ class FeedScreenState extends State<FeedScreen>
           const Divider(height: 1),
           Expanded(
             child: FutureBuilder<List<Map<String, dynamic>>>(
-              future: _contactsFuture, // Cache stabil, tidak pernah re-fetch saat sekadar ganti tab
+              future:
+                  _contactsFuture, // Cache stabil, tidak pernah re-fetch saat sekadar ganti tab
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {
-                  return Center(child: CircularProgressIndicator(color: FeedPalette.accent));
+                  return Center(
+                      child:
+                          CircularProgressIndicator(color: FeedPalette.accent));
                 }
                 final contacts = snapshot.data ?? [];
                 // Grup ikut diperhitungkan: pengguna bisa saja belum punya
@@ -1818,567 +2049,643 @@ class FeedScreenState extends State<FeedScreen>
                 // daftar itu tetap harus tampil.
                 if (contacts.isEmpty && _groups.isEmpty) {
                   return Center(
-                    child: Text('Belum ada kontak civitas lain yang online.', style: TextStyle(color: FeedPalette.textSecondary)),
+                    child: Text('Belum ada kontak civitas lain yang online.',
+                        style: TextStyle(color: FeedPalette.textSecondary)),
                   );
                 }
 
-                  return StreamBuilder<List<Map<String, dynamic>>>(
-                    stream: _tabChatStream,
-                    // Isi awal dari cache: tab Chat dibuka SETELAH pipeline
-                    // berjalan (dipicu lencana di dock), dan stream broadcast
-                    // tidak memutar ulang emisi untuk pendengar yang telat.
-                    initialData: ChatLiveService.daftar(widget.currentUserId)
-                        .daftarSekarang,
-                    builder: (context, msgSnap) {
-                      final allMessages = msgSnap.data ?? [];
-                      final unreadCounts = <String, int>{};
-                      final lastMessageMap = <String, Map<String, dynamic>>{};
-                      final groupLastMessageMap = <String, Map<String, dynamic>>{};
-                      final groupUnreadCounts = <String, int>{};
-                      final myCleanNpm = widget.currentUserId.trim();
+                return StreamBuilder<List<Map<String, dynamic>>>(
+                  stream: _tabChatStream,
+                  // Isi awal dari cache: tab Chat dibuka SETELAH pipeline
+                  // berjalan (dipicu lencana di dock), dan stream broadcast
+                  // tidak memutar ulang emisi untuk pendengar yang telat.
+                  initialData: ChatLiveService.daftar(widget.currentUserId)
+                      .daftarSekarang,
+                  builder: (context, msgSnap) {
+                    final allMessages = msgSnap.data ?? [];
+                    final unreadCounts = <String, int>{};
+                    final lastMessageMap = <String, Map<String, dynamic>>{};
+                    final groupLastMessageMap =
+                        <String, Map<String, dynamic>>{};
+                    final groupUnreadCounts = <String, int>{};
+                    final myCleanNpm = widget.currentUserId.trim();
 
-                      for (final m in allMessages) {
-                        final sender = (m['sender_npm'] ?? '').toString().trim();
-                        final receiver = (m['receiver_npm'] ?? '').toString().trim();
+                    for (final m in allMessages) {
+                      final sender = (m['sender_npm'] ?? '').toString().trim();
+                      final receiver =
+                          (m['receiver_npm'] ?? '').toString().trim();
 
-                        // Pesan grup TIDAK punya penerima. Cabang ini WAJIB
-                        // diperiksa lebih dulu: tanpa itu `otherNpm` di bawah
-                        // akan bernilai PENGIRIMNYA, sehingga setiap pesan grup
-                        // tampil sebagai percakapan pribadi dengan orang itu.
-                        if (receiver.isEmpty) {
-                          final roomId = (m['room_id'] ?? '').toString().trim();
-                          if (roomId.isNotEmpty) {
-                            groupLastMessageMap.putIfAbsent(roomId, () => m);
+                      // Pesan grup TIDAK punya penerima. Cabang ini WAJIB
+                      // diperiksa lebih dulu: tanpa itu `otherNpm` di bawah
+                      // akan bernilai PENGIRIMNYA, sehingga setiap pesan grup
+                      // tampil sebagai percakapan pribadi dengan orang itu.
+                      if (receiver.isEmpty) {
+                        final roomId = (m['room_id'] ?? '').toString().trim();
+                        if (roomId.isNotEmpty) {
+                          groupLastMessageMap.putIfAbsent(roomId, () => m);
 
-                            // Hanya dihitung bila daftar grup sudah termuat.
-                            // Tanpa penjagaan ini, `lastReadAt` yang belum
-                            // diketahui akan membuat SELURUH pesan grup
-                            // dianggap belum dibaca dan lencana melonjak
-                            // sekejap sebelum daftar grupnya tiba.
-                            final readAt = _lastReadAtFor(roomId);
-                            if (sender != myCleanNpm &&
-                                readAt != null &&
-                                ChatService.groupUnreadCount(
-                                      [m],
-                                      myNpm: myCleanNpm,
-                                      lastReadAt: readAt,
-                                    ) >
-                                    0) {
-                              groupUnreadCounts[roomId] =
-                                  (groupUnreadCounts[roomId] ?? 0) + 1;
-                            }
+                          // Hanya dihitung bila daftar grup sudah termuat.
+                          // Tanpa penjagaan ini, `lastReadAt` yang belum
+                          // diketahui akan membuat SELURUH pesan grup
+                          // dianggap belum dibaca dan lencana melonjak
+                          // sekejap sebelum daftar grupnya tiba.
+                          final readAt = _lastReadAtFor(roomId);
+                          if (sender != myCleanNpm &&
+                              readAt != null &&
+                              ChatService.groupUnreadCount(
+                                    [m],
+                                    myNpm: myCleanNpm,
+                                    lastReadAt: readAt,
+                                  ) >
+                                  0) {
+                            groupUnreadCounts[roomId] =
+                                (groupUnreadCounts[roomId] ?? 0) + 1;
                           }
-                          continue;
                         }
-
-                        final otherNpm = (sender == myCleanNpm) ? receiver : sender;
-
-                        if (otherNpm.isEmpty) continue;
-
-                        if (!lastMessageMap.containsKey(otherNpm)) {
-                          lastMessageMap[otherNpm] = m;
-                        }
-
-                        if (receiver == myCleanNpm && m['is_read'] == false) {
-                          unreadCounts[otherNpm] = (unreadCounts[otherNpm] ?? 0) + 1;
-                        }
+                        continue;
                       }
 
-                      final sortedContacts = List<Map<String, dynamic>>.from(contacts);
-                      sortedContacts.sort((a, b) {
-                        final npmA = (a['npm'] ?? '').toString().trim();
-                        final npmB = (b['npm'] ?? '').toString().trim();
+                      final otherNpm =
+                          (sender == myCleanNpm) ? receiver : sender;
 
-                        final msgA = lastMessageMap[npmA];
-                        final msgB = lastMessageMap[npmB];
+                      if (otherNpm.isEmpty) continue;
 
-                        final timeA = msgA != null ? DateTime.tryParse(msgA['created_at'] ?? '') : null;
-                        final timeB = msgB != null ? DateTime.tryParse(msgB['created_at'] ?? '') : null;
-
-                        if (timeA != null && timeB != null) {
-                          return timeB.compareTo(timeA);
-                        } else if (timeA != null) {
-                          return -1;
-                        } else if (timeB != null) {
-                          return 1;
-                        } else {
-                          final nameA = (a['name'] ?? '').toString();
-                          final nameB = (b['name'] ?? '').toString();
-                          return nameA.toLowerCase().compareTo(nameB.toLowerCase());
-                        }
-                      });
-
-                      // Saring sesuai kata kunci pencarian (nama / User ID / peran)
-                      final query = _chatSearchQuery.trim().toLowerCase();
-                      final visibleContacts = query.isEmpty
-                          ? sortedContacts
-                          : sortedContacts.where((c) {
-                              final name = (c['name'] ?? '').toString().toLowerCase();
-                              final npm = (c['npm'] ?? '').toString().toLowerCase();
-                              final role = (c['role'] ?? '').toString().toLowerCase();
-                              return name.contains(query) || npm.contains(query) || role.contains(query);
-                            }).toList();
-
-                      final visibleGroups = query.isEmpty
-                          ? _groups
-                          : _groups.where((g) => g.name.toLowerCase().contains(query)).toList();
-
-                      // Obrolan pribadi dan grup disatukan ke SATU daftar yang
-                      // diurutkan waktu, seperti WhatsApp — bukan dua bagian
-                      // terpisah yang masing-masing berurut sendiri.
-                      final entries = <_ChatEntry>[];
-                      for (final c in visibleContacts) {
-                        final contactNpm = (c['npm'] ?? '').toString().trim();
-                        final msg = lastMessageMap[contactNpm];
-                        entries.add(_ChatEntry(
-                          contact: c,
-                          lastMessage: msg,
-                          unread: unreadCounts[contactNpm] ?? 0,
-                          lastTime: msg != null ? DateTime.tryParse(msg['created_at'] ?? '') : null,
-                        ));
-                      }
-                      for (final g in visibleGroups) {
-                        final msg = groupLastMessageMap[g.roomId];
-                        entries.add(_ChatEntry(
-                          group: g,
-                          lastMessage: msg,
-                          unread: groupUnreadCounts[g.roomId] ?? 0,
-                          // Grup tanpa pesan tetap punya waktu: waktu dibuat.
-                          lastTime: msg != null
-                              ? DateTime.tryParse(msg['created_at'] ?? '')
-                              : g.createdAt,
-                        ));
+                      if (!lastMessageMap.containsKey(otherNpm)) {
+                        lastMessageMap[otherNpm] = m;
                       }
 
-                      entries.sort((a, b) {
-                        final ta = a.lastTime;
-                        final tb = b.lastTime;
-                        if (ta != null && tb != null) return tb.compareTo(ta);
-                        if (ta != null) return -1;
-                        if (tb != null) return 1;
-                        return a.title.toLowerCase().compareTo(b.title.toLowerCase());
-                      });
-
-                      // ── Pengelompokan menjadi tab ────────────────────────
-                      // Kontak dipecah ke tab per semester, dan di dalam satu
-                      // tab semester dipisah lagi per program studi. Aturan
-                      // pengelompokannya tinggal di lib/utils/chat_semester.dart
-                      // supaya bisa dikunci unit test; di sini hanya penataan
-                      // tab beserta barisnya.
-                      //
-                      // `entries` sudah berurut waktu, dan urutan itu tetap
-                      // dipertahankan di dalam tiap kelompok — yang terakhir
-                      // mengobrol tetap di paling atas.
-                      final groupEntries = <_ChatEntry>[];
-
-                      // Dihitung SEKALI untuk seluruh daftar, bukan per kontak:
-                      // satu build harus memakai satu tanggal. Kalau tidak, dua
-                      // orang bersebelahan bisa diklasifikasi berbeda saat build
-                      // berjalan tepat melewati pergantian tahun ajaran.
-                      final saat = DateTime.now();
-
-                      final infoTab = <String, TabObrolan>{};
-                      final isiTab = <String, List<_BarisKontak>>{};
-
-                      // Keterangan kelas tiap kontak, dipakai tab "Terbaru".
-                      final keteranganKontak = <String, String>{};
-
-                      for (var i = 0; i < entries.length; i++) {
-                        final e = entries[i];
-                        // Grup tidak punya NIM maupun angkatan, jadi ia tidak
-                        // ikut dikelompokkan; tabnya disusun sendiri di bawah.
-                        if (e.isGroup) {
-                          groupEntries.add(e);
-                          continue;
-                        }
-                        final npm = (e.contact!['npm'] ?? '').toString().trim();
-                        // Prodi dari cache `members` dipakai bila sudah ada;
-                        // bila belum, kelompokKontak menebaknya dari kode di
-                        // NIM sehingga kontak tidak pernah hilang dari daftar.
-                        final kelompok = kelompokKontak(
-                          npm: npm,
-                          prodi: ChatService.getProdi(npm),
-                          saat: saat,
-                        );
-                        infoTab[kelompok.tab.kunci] = kelompok.tab;
-                        keteranganKontak[npm] = kelompok.keterangan;
-                        (isiTab[kelompok.tab.kunci] ??= <_BarisKontak>[]).add(
-                          _BarisKontak(
-                            entri: e,
-                            subJudul: kelompok.subJudul,
-                            urutanSub: kelompok.urutanSub,
-                            keterangan: kelompok.keterangan,
-                            // Urutan waktu aslinya ikut dibawa: di dalam satu
-                            // tab, prodi yang menentukan urutan kelompok dan
-                            // waktu menjadi penentu kedua di dalamnya.
-                            indeks: i,
-                          ),
-                        );
+                      if (receiver == myCleanNpm && m['is_read'] == false) {
+                        unreadCounts[otherNpm] =
+                            (unreadCounts[otherNpm] ?? 0) + 1;
                       }
+                    }
 
-                      final daftarTab = <_TabObrolan>[];
+                    final sortedContacts =
+                        List<Map<String, dynamic>>.from(contacts);
+                    sortedContacts.sort((a, b) {
+                      final npmA = (a['npm'] ?? '').toString().trim();
+                      final npmB = (b['npm'] ?? '').toString().trim();
 
-                      // Tab "Terbaru" — daftar obrolan ala WhatsApp, dan
-                      // sengaja paling kiri karena inilah yang paling sering
-                      // dibuka. Isinya seluruh percakapan (grup maupun pribadi)
-                      // yang SUDAH ada pesannya, berurut waktu; yang belum
-                      // pernah mengobrol tidak ikut, sebab namanya bukan
-                      // "Seluruh Kontak" dan orangnya tetap terjangkau lewat
-                      // tab semester. Tiap baris membawa keterangan kelasnya,
-                      // supaya di daftar campuran ini tetap jelas siapa dia.
-                      final terbaru = entries
-                          .where((e) => e.isGroup || e.lastMessage != null)
-                          .map((e) => _ChatBaris.entri(
-                                e,
-                                keterangan: e.isGroup
-                                    ? null
-                                    : keteranganKontak[
-                                        (e.contact!['npm'] ?? '').toString().trim()],
-                              ))
-                          .toList();
-                      if (terbaru.isNotEmpty) {
-                        daftarTab.add(_TabObrolan(
-                          kunci: 'terbaru',
-                          label: 'Terbaru',
-                          keterangan: 'Seluruh obrolan, yang terakhir di atas',
-                          urutan: -100,
-                          baris: terbaru,
-                        ));
+                      final msgA = lastMessageMap[npmA];
+                      final msgB = lastMessageMap[npmB];
+
+                      final timeA = msgA != null
+                          ? DateTime.tryParse(msgA['created_at'] ?? '')
+                          : null;
+                      final timeB = msgB != null
+                          ? DateTime.tryParse(msgB['created_at'] ?? '')
+                          : null;
+
+                      if (timeA != null && timeB != null) {
+                        return timeB.compareTo(timeA);
+                      } else if (timeA != null) {
+                        return -1;
+                      } else if (timeB != null) {
+                        return 1;
+                      } else {
+                        final nameA = (a['name'] ?? '').toString();
+                        final nameB = (b['name'] ?? '').toString();
+                        return nameA
+                            .toLowerCase()
+                            .compareTo(nameB.toLowerCase());
                       }
+                    });
 
-                      // Tab Grup, tepat di kanan "Terbaru", dan hanya muncul
-                      // bila pemilik akun memang tergabung di sebuah grup.
-                      if (groupEntries.isNotEmpty) {
-                        daftarTab.add(_TabObrolan(
-                          kunci: 'grup',
-                          label: 'Grup',
-                          keterangan: 'Obrolan grup yang Anda ikuti',
-                          urutan: 0,
-                          baris: groupEntries.map(_ChatBaris.entri).toList(),
-                        ));
+                    // Saring sesuai kata kunci pencarian (nama / User ID / peran)
+                    final query = _chatSearchQuery.trim().toLowerCase();
+                    final visibleContacts = query.isEmpty
+                        ? sortedContacts
+                        : sortedContacts.where((c) {
+                            final name =
+                                (c['name'] ?? '').toString().toLowerCase();
+                            final npm =
+                                (c['npm'] ?? '').toString().toLowerCase();
+                            final role =
+                                (c['role'] ?? '').toString().toLowerCase();
+                            return name.contains(query) ||
+                                npm.contains(query) ||
+                                role.contains(query);
+                          }).toList();
+
+                    final visibleGroups = query.isEmpty
+                        ? _groups
+                        : _groups
+                            .where((g) => g.name.toLowerCase().contains(query))
+                            .toList();
+
+                    // Obrolan pribadi dan grup disatukan ke SATU daftar yang
+                    // diurutkan waktu, seperti WhatsApp — bukan dua bagian
+                    // terpisah yang masing-masing berurut sendiri.
+                    final entries = <_ChatEntry>[];
+                    for (final c in visibleContacts) {
+                      final contactNpm = (c['npm'] ?? '').toString().trim();
+                      final msg = lastMessageMap[contactNpm];
+                      entries.add(_ChatEntry(
+                        contact: c,
+                        lastMessage: msg,
+                        unread: unreadCounts[contactNpm] ?? 0,
+                        lastTime: msg != null
+                            ? DateTime.tryParse(msg['created_at'] ?? '')
+                            : null,
+                      ));
+                    }
+                    for (final g in visibleGroups) {
+                      final msg = groupLastMessageMap[g.roomId];
+                      entries.add(_ChatEntry(
+                        group: g,
+                        lastMessage: msg,
+                        unread: groupUnreadCounts[g.roomId] ?? 0,
+                        // Grup tanpa pesan tetap punya waktu: waktu dibuat.
+                        lastTime: msg != null
+                            ? DateTime.tryParse(msg['created_at'] ?? '')
+                            : g.createdAt,
+                      ));
+                    }
+
+                    entries.sort((a, b) {
+                      final ta = a.lastTime;
+                      final tb = b.lastTime;
+                      if (ta != null && tb != null) return tb.compareTo(ta);
+                      if (ta != null) return -1;
+                      if (tb != null) return 1;
+                      return a.title
+                          .toLowerCase()
+                          .compareTo(b.title.toLowerCase());
+                    });
+
+                    // ── Pengelompokan menjadi tab ────────────────────────
+                    // Kontak dipecah ke tab per semester, dan di dalam satu
+                    // tab semester dipisah lagi per program studi. Aturan
+                    // pengelompokannya tinggal di lib/utils/chat_semester.dart
+                    // supaya bisa dikunci unit test; di sini hanya penataan
+                    // tab beserta barisnya.
+                    //
+                    // `entries` sudah berurut waktu, dan urutan itu tetap
+                    // dipertahankan di dalam tiap kelompok — yang terakhir
+                    // mengobrol tetap di paling atas.
+                    final groupEntries = <_ChatEntry>[];
+
+                    // Dihitung SEKALI untuk seluruh daftar, bukan per kontak:
+                    // satu build harus memakai satu tanggal. Kalau tidak, dua
+                    // orang bersebelahan bisa diklasifikasi berbeda saat build
+                    // berjalan tepat melewati pergantian tahun ajaran.
+                    final saat = DateTime.now();
+
+                    final infoTab = <String, TabObrolan>{};
+                    final isiTab = <String, List<_BarisKontak>>{};
+
+                    // Keterangan kelas tiap kontak, dipakai tab "Terbaru".
+                    final keteranganKontak = <String, String>{};
+
+                    for (var i = 0; i < entries.length; i++) {
+                      final e = entries[i];
+                      // Grup tidak punya NIM maupun angkatan, jadi ia tidak
+                      // ikut dikelompokkan; tabnya disusun sendiri di bawah.
+                      if (e.isGroup) {
+                        groupEntries.add(e);
+                        continue;
                       }
-
-                      final kunciKontak = isiTab.keys.toList()
-                        ..sort((a, b) =>
-                            infoTab[a]!.urutan.compareTo(infoTab[b]!.urutan));
-
-                      for (final kunci in kunciKontak) {
-                        final anggota = isiTab[kunci]!;
-                        // Disortir di sini, BUKAN diandalkan pada urutan
-                        // kedatangan: kalau tidak, prodi yang terakhir
-                        // mengobrol akan melompat ke atas dan urutan S1-lalu-KP
-                        // tidak lagi pasti.
-                        anggota.sort((a, b) => a.urutanSub != b.urutanSub
-                            ? a.urutanSub - b.urutanSub
-                            : a.indeks - b.indeks);
-
-                        // Sub-judul dibuat HANYA untuk tab yang memuat lebih dari
-                        // satu program studi (tab semester). Tab S2, Alumni, dan
-                        // Dosen & Staf isinya satu kelompok, jadi memecahnya
-                        // hanya menambah baris tanpa keterangan baru.
-                        final jumlahSub = <String, int>{};
-                        for (final b in anggota) {
-                          final sub = b.subJudul;
-                          if (sub == null) continue;
-                          jumlahSub[sub] = (jumlahSub[sub] ?? 0) + 1;
-                        }
-
-                        final baris = <_ChatBaris>[];
-                        String? subTerakhir;
-                        for (final b in anggota) {
-                          final sub = b.subJudul;
-                          if (sub != null && sub != subTerakhir) {
-                            baris.add(_ChatBaris.judul(sub, jumlahSub[sub] ?? 0));
-                            subTerakhir = sub;
-                          }
-                          baris.add(_ChatBaris.entri(b.entri, keterangan: b.keterangan));
-                        }
-
-                        daftarTab.add(_TabObrolan(
-                          kunci: kunci,
-                          label: infoTab[kunci]!.label,
-                          keterangan: infoTab[kunci]!.keterangan,
-                          urutan: infoTab[kunci]!.urutan,
-                          baris: baris,
-                        ));
-                      }
-
-                      if (daftarTab.isEmpty) {
-                        return Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  query.isEmpty ? Icons.forum_outlined : Icons.search_off_rounded,
-                                  size: 48,
-                                  color: FeedPalette.textMuted,
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  query.isEmpty
-                                      ? 'Belum ada obrolan.\nKetuk ikon di kanan atas untuk membuat grup.'
-                                      : 'Tidak ada obrolan bernama "$_chatSearchQuery".',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(fontWeight: FontWeight.bold, color: FeedPalette.textSecondary),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }
-
-                      // Tab yang sedang dibuka: pilihan pemakai bila tabnya
-                      // masih ada; kalau tidak — mis. seluruh isinya tersaring
-                      // pencarian — tab pertama yang tersisa.
-                      final tabAktif = daftarTab.firstWhere(
-                        (t) => t.kunci == _kunciTabObrolan,
-                        orElse: () => daftarTab.first,
+                      final npm = (e.contact!['npm'] ?? '').toString().trim();
+                      // Prodi dari cache `members` dipakai bila sudah ada;
+                      // bila belum, kelompokKontak menebaknya dari kode di
+                      // NIM sehingga kontak tidak pernah hilang dari daftar.
+                      final kelompok = kelompokKontak(
+                        npm: npm,
+                        prodi: ChatService.getProdi(npm),
+                        saat: saat,
                       );
+                      infoTab[kelompok.tab.kunci] = kelompok.tab;
+                      keteranganKontak[npm] = kelompok.keterangan;
+                      (isiTab[kelompok.tab.kunci] ??= <_BarisKontak>[]).add(
+                        _BarisKontak(
+                          entri: e,
+                          subJudul: kelompok.subJudul,
+                          urutanSub: kelompok.urutanSub,
+                          keterangan: kelompok.keterangan,
+                          // Urutan waktu aslinya ikut dibawa: di dalam satu
+                          // tab, prodi yang menentukan urutan kelompok dan
+                          // waktu menjadi penentu kedua di dalamnya.
+                          indeks: i,
+                        ),
+                      );
+                    }
 
-                      return Column(
-                        children: [
-                          _buildBarisPilTab(daftarTab, tabAktif.kunci),
-                          _buildKeteranganTab(tabAktif),
-                          Divider(height: 1, color: FeedPalette.borderSoft),
-                          Expanded(
-                            // Geseran mendatar berpindah tab, sama seperti
-                            // mengetuk pilnya. Daftar di dalamnya tetap
-                            // menerima geseran tegak seperti biasa — kedua arah
-                            // tidak rebutan.
-                            child: GestureDetector(
-                              onHorizontalDragEnd: (d) =>
-                                  _geserTabKeSamping(d, daftarTab),
-                              child: ListView.separated(
-                                // Kunci per tab: menggulir di satu tab tidak
-                                // menggeser posisi gulir tab lain, dan posisinya
-                                // tetap saat pemakai kembali ke tab itu.
-                                key: PageStorageKey<String>('obrolan-${tabAktif.kunci}'),
-                                padding: EdgeInsets.only(bottom: dockClearance(context)),
-                                itemCount: tabAktif.baris.length,
-                                // Garis pemisah HANYA di antara dua baris
-                                // obrolan. Di tepi sub-judul ia cuma menambah
-                                // garis yang beradu dengan bidangnya sendiri.
-                                separatorBuilder: (_, i) =>
-                                    (tabAktif.baris[i].judul != null ||
-                                            tabAktif.baris[i + 1].judul != null)
-                                        ? const SizedBox.shrink()
-                                        : const Divider(height: 1, indent: 72),
-                                itemBuilder: (context, i) {
-                                  final baris = tabAktif.baris[i];
-                                  if (baris.judul != null) {
-                                    return _buildSubJudulProdi(baris);
+                    final daftarTab = <_TabObrolan>[];
+
+                    // Tab "Terbaru" — daftar obrolan ala WhatsApp, dan
+                    // sengaja paling kiri karena inilah yang paling sering
+                    // dibuka. Isinya seluruh percakapan (grup maupun pribadi)
+                    // yang SUDAH ada pesannya, berurut waktu; yang belum
+                    // pernah mengobrol tidak ikut, sebab namanya bukan
+                    // "Seluruh Kontak" dan orangnya tetap terjangkau lewat
+                    // tab semester. Tiap baris membawa keterangan kelasnya,
+                    // supaya di daftar campuran ini tetap jelas siapa dia.
+                    final terbaru = entries
+                        .where((e) => e.isGroup || e.lastMessage != null)
+                        .map((e) => _ChatBaris.entri(
+                              e,
+                              keterangan: e.isGroup
+                                  ? null
+                                  : keteranganKontak[(e.contact!['npm'] ?? '')
+                                      .toString()
+                                      .trim()],
+                            ))
+                        .toList();
+                    if (terbaru.isNotEmpty) {
+                      daftarTab.add(_TabObrolan(
+                        kunci: 'terbaru',
+                        label: 'Terbaru',
+                        keterangan: 'Seluruh obrolan, yang terakhir di atas',
+                        urutan: -100,
+                        baris: terbaru,
+                      ));
+                    }
+
+                    // Tab Grup, tepat di kanan "Terbaru", dan hanya muncul
+                    // bila pemilik akun memang tergabung di sebuah grup.
+                    if (groupEntries.isNotEmpty) {
+                      daftarTab.add(_TabObrolan(
+                        kunci: 'grup',
+                        label: 'Grup',
+                        keterangan: 'Obrolan grup yang Anda ikuti',
+                        urutan: 0,
+                        baris: groupEntries.map(_ChatBaris.entri).toList(),
+                      ));
+                    }
+
+                    final kunciKontak = isiTab.keys.toList()
+                      ..sort((a, b) =>
+                          infoTab[a]!.urutan.compareTo(infoTab[b]!.urutan));
+
+                    for (final kunci in kunciKontak) {
+                      final anggota = isiTab[kunci]!;
+                      // Disortir di sini, BUKAN diandalkan pada urutan
+                      // kedatangan: kalau tidak, prodi yang terakhir
+                      // mengobrol akan melompat ke atas dan urutan S1-lalu-KP
+                      // tidak lagi pasti.
+                      anggota.sort((a, b) => a.urutanSub != b.urutanSub
+                          ? a.urutanSub - b.urutanSub
+                          : a.indeks - b.indeks);
+
+                      // Sub-judul dibuat HANYA untuk tab yang memuat lebih dari
+                      // satu program studi (tab semester). Tab S2, Alumni, dan
+                      // Dosen & Staf isinya satu kelompok, jadi memecahnya
+                      // hanya menambah baris tanpa keterangan baru.
+                      final jumlahSub = <String, int>{};
+                      for (final b in anggota) {
+                        final sub = b.subJudul;
+                        if (sub == null) continue;
+                        jumlahSub[sub] = (jumlahSub[sub] ?? 0) + 1;
+                      }
+
+                      final baris = <_ChatBaris>[];
+                      String? subTerakhir;
+                      for (final b in anggota) {
+                        final sub = b.subJudul;
+                        if (sub != null && sub != subTerakhir) {
+                          baris.add(_ChatBaris.judul(sub, jumlahSub[sub] ?? 0));
+                          subTerakhir = sub;
+                        }
+                        baris.add(_ChatBaris.entri(b.entri,
+                            keterangan: b.keterangan));
+                      }
+
+                      daftarTab.add(_TabObrolan(
+                        kunci: kunci,
+                        label: infoTab[kunci]!.label,
+                        keterangan: infoTab[kunci]!.keterangan,
+                        urutan: infoTab[kunci]!.urutan,
+                        baris: baris,
+                      ));
+                    }
+
+                    if (daftarTab.isEmpty) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                query.isEmpty
+                                    ? Icons.forum_outlined
+                                    : Icons.search_off_rounded,
+                                size: 48,
+                                color: FeedPalette.textMuted,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                query.isEmpty
+                                    ? 'Belum ada obrolan.\nKetuk ikon di kanan atas untuk membuat grup.'
+                                    : 'Tidak ada obrolan bernama "$_chatSearchQuery".',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: FeedPalette.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+
+                    // Tab yang sedang dibuka: pilihan pemakai bila tabnya
+                    // masih ada; kalau tidak — mis. seluruh isinya tersaring
+                    // pencarian — tab pertama yang tersisa.
+                    final tabAktif = daftarTab.firstWhere(
+                      (t) => t.kunci == _kunciTabObrolan,
+                      orElse: () => daftarTab.first,
+                    );
+
+                    return Column(
+                      children: [
+                        _buildBarisPilTab(daftarTab, tabAktif.kunci),
+                        _buildKeteranganTab(tabAktif),
+                        Divider(height: 1, color: FeedPalette.borderSoft),
+                        Expanded(
+                          // Geseran mendatar berpindah tab, sama seperti
+                          // mengetuk pilnya. Daftar di dalamnya tetap
+                          // menerima geseran tegak seperti biasa — kedua arah
+                          // tidak rebutan.
+                          child: GestureDetector(
+                            onHorizontalDragEnd: (d) =>
+                                _geserTabKeSamping(d, daftarTab),
+                            child: ListView.separated(
+                              // Kunci per tab: menggulir di satu tab tidak
+                              // menggeser posisi gulir tab lain, dan posisinya
+                              // tetap saat pemakai kembali ke tab itu.
+                              key: PageStorageKey<String>(
+                                  'obrolan-${tabAktif.kunci}'),
+                              padding: EdgeInsets.only(
+                                  bottom: dockClearance(context)),
+                              itemCount: tabAktif.baris.length,
+                              // Garis pemisah HANYA di antara dua baris
+                              // obrolan. Di tepi sub-judul ia cuma menambah
+                              // garis yang beradu dengan bidangnya sendiri.
+                              separatorBuilder: (_, i) =>
+                                  (tabAktif.baris[i].judul != null ||
+                                          tabAktif.baris[i + 1].judul != null)
+                                      ? const SizedBox.shrink()
+                                      : const Divider(height: 1, indent: 72),
+                              itemBuilder: (context, i) {
+                                final baris = tabAktif.baris[i];
+                                if (baris.judul != null) {
+                                  return _buildSubJudulProdi(baris);
+                                }
+
+                                final entry = baris.entri!;
+                                if (entry.isGroup)
+                                  return _buildGroupChatTile(entry);
+
+                                // Keterangan kelas digambar HANYA di tab
+                                // "Terbaru" — di sana seluruh kelompok
+                                // bercampur satu daftar, jadi "ini semester
+                                // berapa" adalah pertanyaan yang wajar dan
+                                // jawabannya tidak ada di pil mana pun. Di
+                                // tab per semester, pilnya sudah menjawabnya.
+                                final keteranganBaris =
+                                    tabAktif.kunci == 'terbaru'
+                                        ? (baris.keterangan ?? '')
+                                        : '';
+
+                                final c = entry.contact!;
+                                final name = c['name'] ?? 'Civitas';
+                                final userId =
+                                    (c['npm'] ?? '-').toString().trim();
+                                final unread = entry.unread;
+                                final lastMsg = entry.lastMessage;
+
+                                String subtitleText =
+                                    'Ketuk untuk memulai obrolan';
+                                IconData? prefixIcon;
+                                DateTime? lastTime;
+
+                                if (lastMsg != null) {
+                                  lastTime = DateTime.tryParse(
+                                      lastMsg['created_at'] ?? '');
+                                  final isMe = (lastMsg['sender_npm'] ?? '')
+                                          .toString()
+                                          .trim() ==
+                                      myCleanNpm;
+                                  final isDeleted =
+                                      lastMsg['is_deleted'] == true;
+                                  final content = (lastMsg['content'] ?? '')
+                                      .toString()
+                                      .trim();
+                                  final attachType =
+                                      (lastMsg['attachment_type'] ?? '')
+                                          .toString();
+
+                                  if (isDeleted) {
+                                    subtitleText = isMe
+                                        ? 'Anda menghapus pesan ini'
+                                        : 'Pesan telah dihapus';
+                                  } else if (attachType == 'sticker') {
+                                    // Diperiksa SEBELUM `content`, bukan sesudahnya:
+                                    // pada pesan stiker `content` berisi kata "Stiker"
+                                    // supaya aplikasi versi lama menampilkan sesuatu
+                                    // yang masuk akal, jadi cabang `content` akan
+                                    // menang dan ikonnya tidak pernah muncul.
+                                    subtitleText =
+                                        isMe ? 'Anda: Stiker' : 'Stiker';
+                                    prefixIcon = Icons.emoji_emotions_outlined;
+                                  } else if (attachType == 'location') {
+                                    // SENGAJA tidak memakai `content`, yang pada pesan
+                                    // lokasi berisi "lat,lng". Berbagi lokasi punya
+                                    // tarik-otomatis 2 jam demi privasi, dan tarikan
+                                    // itu hanya berlaku di dalam ruang obrolan —
+                                    // koordinat yang terlanjur disalin ke daftar ini
+                                    // akan bertahan di layar beranda, membatalkan
+                                    // fitur itu tanpa satu pun galat muncul.
+                                    subtitleText =
+                                        isMe ? 'Anda: [Lokasi]' : '[Lokasi]';
+                                    prefixIcon = Icons.location_on_rounded;
+                                  } else if (attachType == 'produk') {
+                                    // Isi kartu barang sudah berbunyi
+                                    // "nama — harga", jadi cukup ditampilkan
+                                    // apa adanya dengan ikon penandanya.
+                                    subtitleText = content.isEmpty
+                                        ? (isMe ? 'Anda: Barang' : 'Barang')
+                                        : (isMe ? 'Anda: $content' : content);
+                                    prefixIcon = Icons.sell_outlined;
+                                  } else if (content.isNotEmpty) {
+                                    subtitleText =
+                                        isMe ? 'Anda: $content' : content;
+                                  } else if (attachType.isNotEmpty) {
+                                    final attachLabel = attachType == 'image'
+                                        ? 'Foto'
+                                        : (attachType == 'location'
+                                            ? 'Lokasi'
+                                            : 'Dokumen');
+                                    subtitleText = isMe
+                                        ? 'Anda: [$attachLabel]'
+                                        : '[$attachLabel]';
+                                    prefixIcon = attachType == 'image'
+                                        ? Icons.camera_alt_rounded
+                                        : (attachType == 'location'
+                                            ? Icons.location_on_rounded
+                                            : Icons.insert_drive_file_rounded);
                                   }
+                                }
 
-                                  final entry = baris.entri!;
-                                  if (entry.isGroup) return _buildGroupChatTile(entry);
-
-                                  // Keterangan kelas digambar HANYA di tab
-                                  // "Terbaru" — di sana seluruh kelompok
-                                  // bercampur satu daftar, jadi "ini semester
-                                  // berapa" adalah pertanyaan yang wajar dan
-                                  // jawabannya tidak ada di pil mana pun. Di
-                                  // tab per semester, pilnya sudah menjawabnya.
-                                  final keteranganBaris = tabAktif.kunci == 'terbaru'
-                                      ? (baris.keterangan ?? '')
-                                      : '';
-
-                                  final c = entry.contact!;
-                                  final name = c['name'] ?? 'Civitas';
-                                  final userId = (c['npm'] ?? '-').toString().trim();
-                                  final unread = entry.unread;
-                                  final lastMsg = entry.lastMessage;
-
-                                  String subtitleText = 'Ketuk untuk memulai obrolan';
-                                  IconData? prefixIcon;
-                                  DateTime? lastTime;
-
-                                  if (lastMsg != null) {
-                                    lastTime = DateTime.tryParse(lastMsg['created_at'] ?? '');
-                                    final isMe = (lastMsg['sender_npm'] ?? '').toString().trim() == myCleanNpm;
-                                    final isDeleted = lastMsg['is_deleted'] == true;
-                                    final content = (lastMsg['content'] ?? '').toString().trim();
-                                    final attachType = (lastMsg['attachment_type'] ?? '').toString();
-
-                                    if (isDeleted) {
-                                      subtitleText = isMe ? 'Anda menghapus pesan ini' : 'Pesan telah dihapus';
-                                    } else if (attachType == 'sticker') {
-                                      // Diperiksa SEBELUM `content`, bukan sesudahnya:
-                                      // pada pesan stiker `content` berisi kata "Stiker"
-                                      // supaya aplikasi versi lama menampilkan sesuatu
-                                      // yang masuk akal, jadi cabang `content` akan
-                                      // menang dan ikonnya tidak pernah muncul.
-                                      subtitleText = isMe ? 'Anda: Stiker' : 'Stiker';
-                                      prefixIcon = Icons.emoji_emotions_outlined;
-                                    } else if (attachType == 'location') {
-                                      // SENGAJA tidak memakai `content`, yang pada pesan
-                                      // lokasi berisi "lat,lng". Berbagi lokasi punya
-                                      // tarik-otomatis 2 jam demi privasi, dan tarikan
-                                      // itu hanya berlaku di dalam ruang obrolan —
-                                      // koordinat yang terlanjur disalin ke daftar ini
-                                      // akan bertahan di layar beranda, membatalkan
-                                      // fitur itu tanpa satu pun galat muncul.
-                                      subtitleText = isMe ? 'Anda: [Lokasi]' : '[Lokasi]';
-                                      prefixIcon = Icons.location_on_rounded;
-                                    } else if (attachType == 'produk') {
-                                      // Isi kartu barang sudah berbunyi
-                                      // "nama — harga", jadi cukup ditampilkan
-                                      // apa adanya dengan ikon penandanya.
-                                      subtitleText = content.isEmpty
-                                          ? (isMe ? 'Anda: Barang' : 'Barang')
-                                          : (isMe ? 'Anda: $content' : content);
-                                      prefixIcon = Icons.sell_outlined;
-                                    } else if (content.isNotEmpty) {
-                                      subtitleText = isMe ? 'Anda: $content' : content;
-                                    } else if (attachType.isNotEmpty) {
-                                      final attachLabel = attachType == 'image'
-                                          ? 'Foto'
-                                          : (attachType == 'location' ? 'Lokasi' : 'Dokumen');
-                                      subtitleText = isMe ? 'Anda: [$attachLabel]' : '[$attachLabel]';
-                                      prefixIcon = attachType == 'image'
-                                          ? Icons.camera_alt_rounded
-                                          : (attachType == 'location' ? Icons.location_on_rounded : Icons.insert_drive_file_rounded);
-                                    }
-                                  }
-
-                                  return ListTile(
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                                    // Tiga baris (keterangan, nama, cuplikan
-                                    // pesan) membuat foto profilnya sejajar
-                                    // dengan baris pertama, bukan di tengah —
-                                    // itu yang membuat keterangan di atas nama
-                                    // terbaca sebagai bagian dari baris ini.
-                                    isThreeLine: keteranganBaris.isNotEmpty,
-                                    // Ketuk fotonya untuk melihat foto profilnya —
-                                    // perlakuan yang sama dengan komentar, linimasa,
-                                    // dan profil penjual BUMK.
-                                    leading: UserAvatar(
-                                      npm: userId,
-                                      name: name.toString(),
-                                      radius: 24,
-                                      previewable: true,
-                                      previewSubtitle: 'User ID: $userId',
-                                    ),
-                                    title: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (keteranganBaris.isNotEmpty)
-                                          Text(
-                                            keteranganBaris,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: FeedPalette.accent,
-                                            ),
+                                return ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 4),
+                                  // Tiga baris (keterangan, nama, cuplikan
+                                  // pesan) membuat foto profilnya sejajar
+                                  // dengan baris pertama, bukan di tengah —
+                                  // itu yang membuat keterangan di atas nama
+                                  // terbaca sebagai bagian dari baris ini.
+                                  isThreeLine: keteranganBaris.isNotEmpty,
+                                  // Ketuk fotonya untuk melihat foto profilnya —
+                                  // perlakuan yang sama dengan komentar, linimasa,
+                                  // dan profil penjual BUMK.
+                                  leading: UserAvatar(
+                                    npm: userId,
+                                    name: name.toString(),
+                                    radius: 24,
+                                    previewable: true,
+                                    previewSubtitle: 'User ID: $userId',
+                                  ),
+                                  title: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (keteranganBaris.isNotEmpty)
+                                        Text(
+                                          keteranganBaris,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: FeedPalette.accent,
                                           ),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: Row(
-                                                children: [
-                                                  Flexible(
-                                                    child: Text(
-                                                      name,
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
-                                                        fontSize: 15,
-                                                      ),
+                                        ),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Row(
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    name,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontWeight: unread > 0
+                                                          ? FontWeight.bold
+                                                          : FontWeight.w600,
+                                                      fontSize: 15,
                                                     ),
                                                   ),
-                                                  // Lencana centang biru untuk dosen dan
-                                                  // staf: penanda yang sama dengan yang
-                                                  // dipakai di linimasa dan kepala ruang
-                                                  // obrolan, supaya artinya konsisten.
-                                                  if (ChatService.isVerifiedUser(
-                                                    c['role']?.toString(), userId)) ...[
-                                                    const SizedBox(width: 4),
-                                                    Icon(Icons.verified,
-                                                        size: 15, color: FeedPalette.accent),
-                                                  ],
-                                                ],
-                                              ),
-                                            ),
-                                            if (lastTime != null)
-                                              Text(
-                                                _formatChatTime(lastTime),
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  color: unread > 0 ? FeedPalette.accent : FeedPalette.textMuted,
-                                                  fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
                                                 ),
-                                              ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    subtitle: Padding(
-                                      padding: const EdgeInsets.only(top: 3),
-                                      child: Row(
-                                        children: [
-                                          if (prefixIcon != null) ...[
-                                            Icon(prefixIcon, size: 14, color: FeedPalette.textMuted),
-                                            const SizedBox(width: 4),
-                                          ],
-                                          Expanded(
-                                            child: Text(
-                                              subtitleText,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                color: unread > 0 ? FeedPalette.textPrimary : FeedPalette.textSecondary,
-                                                fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal,
-                                              ),
+                                                // Lencana centang biru untuk dosen dan
+                                                // staf: penanda yang sama dengan yang
+                                                // dipakai di linimasa dan kepala ruang
+                                                // obrolan, supaya artinya konsisten.
+                                                if (ChatService.isVerifiedUser(
+                                                    c['role']?.toString(),
+                                                    userId)) ...[
+                                                  const SizedBox(width: 4),
+                                                  Icon(Icons.verified,
+                                                      size: 15,
+                                                      color:
+                                                          FeedPalette.accent),
+                                                ],
+                                              ],
                                             ),
                                           ),
-                                          if (unread > 0)
-                                            Container(
-                                              margin: const EdgeInsets.only(left: 8),
-                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFF25D366),
-                                                borderRadius: BorderRadius.circular(10),
-                                              ),
-                                              child: Text(
-                                                '$unread',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
+                                          if (lastTime != null)
+                                            Text(
+                                              _formatChatTime(lastTime),
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: unread > 0
+                                                    ? FeedPalette.accent
+                                                    : FeedPalette.textMuted,
+                                                fontWeight: unread > 0
+                                                    ? FontWeight.bold
+                                                    : FontWeight.normal,
                                               ),
                                             ),
                                         ],
                                       ),
-                                    ),
-                                    onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => ChatRoomScreen(
-                                            myNpm: widget.currentUserId,
-                                            myName: widget.currentUserName,
-                                            targetNpm: userId,
-                                            targetName: name,
+                                    ],
+                                  ),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(top: 3),
+                                    child: Row(
+                                      children: [
+                                        if (prefixIcon != null) ...[
+                                          Icon(prefixIcon,
+                                              size: 14,
+                                              color: FeedPalette.textMuted),
+                                          const SizedBox(width: 4),
+                                        ],
+                                        Expanded(
+                                          child: Text(
+                                            subtitleText,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: unread > 0
+                                                  ? FeedPalette.textPrimary
+                                                  : FeedPalette.textSecondary,
+                                              fontWeight: unread > 0
+                                                  ? FontWeight.w600
+                                                  : FontWeight.normal,
+                                            ),
                                           ),
                                         ),
-                                      ).then((_) => _refreshContacts());
-                                    },
-                                  );
-                                },
-                              ),
+                                        if (unread > 0)
+                                          Container(
+                                            margin:
+                                                const EdgeInsets.only(left: 8),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 7, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF25D366),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              '$unread',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  onTap: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => ChatRoomScreen(
+                                          myNpm: widget.currentUserId,
+                                          myName: widget.currentUserName,
+                                          targetNpm: userId,
+                                          targetName: name,
+                                        ),
+                                      ),
+                                    ).then((_) => _refreshContacts());
+                                  },
+                                );
+                              },
                             ),
                           ),
-                        ],
-                      );
-                    },
-                  );
+                        ),
+                      ],
+                    );
+                  },
+                );
               },
             ),
           ),
@@ -2411,7 +2718,7 @@ class FeedScreenState extends State<FeedScreen>
     );
   }
 
-  /// Satu pil tab. Pil aktif terisi gradasi biru STIELM; yang tidak aktif
+  /// Satu pil tab. Pil aktif terisi gradasi biru LAIFA; yang tidak aktif
   /// berwarna satu tingkat di atas kanvas dengan tepi tipis — supaya yang
   /// sedang dibuka menonjol tanpa perlu garis tebal.
   Widget _buildPilTab(_TabObrolan tab, bool aktif) {
@@ -2590,7 +2897,8 @@ class FeedScreenState extends State<FeedScreen>
     IconData? prefixIcon;
 
     if (lastMsg != null) {
-      final isMe = (lastMsg['sender_npm'] ?? '').toString().trim() == widget.currentUserId.trim();
+      final isMe = (lastMsg['sender_npm'] ?? '').toString().trim() ==
+          widget.currentUserId.trim();
       final isDeleted = lastMsg['is_deleted'] == true;
       final content = (lastMsg['content'] ?? '').toString().trim();
       final attachType = (lastMsg['attachment_type'] ?? '').toString();
@@ -2599,7 +2907,8 @@ class FeedScreenState extends State<FeedScreen>
       // supaya jelas siapa yang terakhir bicara di grup.
       final senderLabel = isMe
           ? 'Anda'
-          : FeedScreenState.extractFirstName((lastMsg['sender_name'] ?? '').toString());
+          : FeedScreenState.extractFirstName(
+              (lastMsg['sender_name'] ?? '').toString());
 
       if (isDeleted) {
         subtitleText = '$senderLabel menghapus pesan';
@@ -2616,7 +2925,8 @@ class FeedScreenState extends State<FeedScreen>
       } else if (attachType == 'produk') {
         // Sama seperti di daftar obrolan pribadi: isi kartu barang sudah
         // berbunyi "nama — harga".
-        subtitleText = content.isEmpty ? '$senderLabel: Barang' : '$senderLabel: $content';
+        subtitleText =
+            content.isEmpty ? '$senderLabel: Barang' : '$senderLabel: $content';
         prefixIcon = Icons.sell_outlined;
       } else if (content.isNotEmpty) {
         subtitleText = '$senderLabel: $content';
@@ -2627,13 +2937,16 @@ class FeedScreenState extends State<FeedScreen>
         subtitleText = '$senderLabel: [$attachLabel]';
         prefixIcon = attachType == 'image'
             ? Icons.camera_alt_rounded
-            : (attachType == 'location' ? Icons.location_on_rounded : Icons.insert_drive_file_rounded);
+            : (attachType == 'location'
+                ? Icons.location_on_rounded
+                : Icons.insert_drive_file_rounded);
       }
     }
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      leading: GroupAvatar(name: group.name, photoUrl: group.photoUrl, radius: 24),
+      leading:
+          GroupAvatar(name: group.name, photoUrl: group.photoUrl, radius: 24),
       title: Row(
         children: [
           Expanded(
@@ -2645,7 +2958,8 @@ class FeedScreenState extends State<FeedScreen>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontWeight: unread > 0 ? FontWeight.bold : FontWeight.w600,
+                      fontWeight:
+                          unread > 0 ? FontWeight.bold : FontWeight.w600,
                       fontSize: 15,
                       color: FeedPalette.textPrimary,
                     ),
@@ -2654,7 +2968,8 @@ class FeedScreenState extends State<FeedScreen>
                 if (group.isAdmin) ...[
                   const SizedBox(width: 6),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                     decoration: BoxDecoration(
                       color: FeedPalette.accentSoft,
                       borderRadius: BorderRadius.circular(8),
@@ -2698,7 +3013,9 @@ class FeedScreenState extends State<FeedScreen>
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 13,
-                  color: unread > 0 ? FeedPalette.textPrimary : FeedPalette.textSecondary,
+                  color: unread > 0
+                      ? FeedPalette.textPrimary
+                      : FeedPalette.textSecondary,
                   fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.normal,
                 ),
               ),
@@ -2773,80 +3090,100 @@ class FeedScreenState extends State<FeedScreen>
         // yang wajib diingat: tiap daftar di dalam tab harus memakai
         // dockClearance() sebagai padding bawah — lihat dock_metrics.dart.
         extendBody: true,
-      body: Column(
-        children: [
-          if (_isPublishingPost)
-            LinearProgressIndicator(value: _uploadProgress, color: const Color(0xFF10B981), minHeight: 3),
-          Expanded(
-            child: IndexedStack(
-              index: _currentNavIndex,
-              children: [
-                // Tab 0: Beranda
-                feedScoped(context, Column(
-                  children: [
-                    _buildGreetingAndSearchHeader(),
-                    _buildCategoryPills(),
-                    Divider(height: 1, color: FeedPalette.borderSoft),
-                    Expanded(child: _buildBerandaBody(onlySharedLinks: false)),
-                  ],
-                )),
-                // Tab 1: Chat (Hanya dibangun saat dikunjungi)
-                _visitedTabs.contains(1) ? feedScoped(context, _buildChatTabView()) : const SizedBox.shrink(),
-                // Tab 2: Shared
-                _visitedTabs.contains(2)
-                    ? feedScoped(context, Column(
+        body: Column(
+          children: [
+            if (_isPublishingPost)
+              LinearProgressIndicator(
+                  value: _uploadProgress,
+                  color: const Color(0xFF10B981),
+                  minHeight: 3),
+            Expanded(
+              child: IndexedStack(
+                index: _currentNavIndex,
+                children: [
+                  // Tab 0: Beranda
+                  feedScoped(
+                      context,
+                      Column(
                         children: [
-                          Container(
-                            color: FeedPalette.surface,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                            child: Row(
-                              children: [
-                                Icon(Icons.share_outlined, color: FeedPalette.accent),
-                                const SizedBox(width: 8),
-                                const Text('Linimasa Tautan & Video Bersama', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                              ],
-                            ),
-                          ),
-                          const Divider(height: 1),
-                          Expanded(child: _buildBerandaBody(onlySharedLinks: true)),
+                          _buildGreetingAndSearchHeader(),
+                          _buildCategoryPills(),
+                          Divider(height: 1, color: FeedPalette.borderSoft),
+                          Expanded(
+                              child: _buildBerandaBody(onlySharedLinks: false)),
                         ],
-                      ))
-                    : const SizedBox.shrink(),
-                // Tab 3: Grup
-                _visitedTabs.contains(3) ? feedScoped(context, _buildGrupTabView()) : const SizedBox.shrink(),
-                // Tab 4: BUMK
-                // Sengaja TIDAK dibungkus feedScoped: layar ini terang
-                // tersendiri, lihat catatan di theme/feed_palette.dart.
-                _visitedTabs.contains(4)
-                    ? BumkMarketplaceScreen(
-                        key: _bumkKey,
-                        currentUserId: widget.currentUserId,
-                        currentUserName: widget.currentUserName,
-                        currentUserRole: widget.currentUserRole,
-                      )
-                    : const SizedBox.shrink(),
-              ],
+                      )),
+                  // Tab 1: Chat (Hanya dibangun saat dikunjungi)
+                  _visitedTabs.contains(1)
+                      ? feedScoped(context, _buildChatTabView())
+                      : const SizedBox.shrink(),
+                  // Tab 2: Shared
+                  _visitedTabs.contains(2)
+                      ? feedScoped(
+                          context,
+                          Column(
+                            children: [
+                              Container(
+                                color: FeedPalette.surface,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 10),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.share_outlined,
+                                        color: FeedPalette.accent),
+                                    const SizedBox(width: 8),
+                                    const Text(
+                                        'Linimasa Tautan & Video Bersama',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 14)),
+                                  ],
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              Expanded(
+                                  child:
+                                      _buildBerandaBody(onlySharedLinks: true)),
+                            ],
+                          ))
+                      : const SizedBox.shrink(),
+                  // Tab 3: Grup
+                  _visitedTabs.contains(3)
+                      ? feedScoped(context, _buildGrupTabView())
+                      : const SizedBox.shrink(),
+                  // Tab 4: BUMK
+                  // Sengaja TIDAK dibungkus feedScoped: layar ini terang
+                  // tersendiri, lihat catatan di theme/feed_palette.dart.
+                  _visitedTabs.contains(4)
+                      ? BumkMarketplaceScreen(
+                          key: _bumkKey,
+                          currentUserId: widget.currentUserId,
+                          currentUserName: widget.currentUserName,
+                          currentUserRole: widget.currentUserRole,
+                        )
+                      : const SizedBox.shrink(),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
+        bottomNavigationBar: _buildMacDock(),
+        floatingActionButton: FloatingActionButton(
+          onPressed: () {
+            if (_currentNavIndex == 4) {
+              _bumkKey.currentState?.showSellProductSheet();
+            } else {
+              _handleCreatePostTap(initialCategory: _effectiveInitialCategory);
+            }
+          },
+          backgroundColor: FeedPalette.accentSolid,
+          foregroundColor: Colors.white,
+          elevation: 6,
+          shape: const CircleBorder(),
+          child: const Icon(Icons.add, size: 28),
+        ),
       ),
-      bottomNavigationBar: _buildMacDock(),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          if (_currentNavIndex == 4) {
-            _bumkKey.currentState?.showSellProductSheet();
-          } else {
-            _handleCreatePostTap(initialCategory: _effectiveInitialCategory);
-          }
-        },
-        backgroundColor: FeedPalette.accentSolid,
-        foregroundColor: Colors.white,
-        elevation: 6,
-        shape: const CircleBorder(),
-        child: const Icon(Icons.add, size: 28),
-      ),
-    ),
-  );
+    );
   }
 
   /// Dock ala macOS: pil kaca yang mengambang dengan margin, bukan bar
@@ -2886,8 +3223,8 @@ class FeedScreenState extends State<FeedScreen>
             child: StreamBuilder<int>(
               stream: _navChatStream,
               // Nilai awal dari cache, alasan yang sama dengan daftar chat.
-              initialData: ChatLiveService.daftar(widget.currentUserId)
-                  .angkaSekarang,
+              initialData:
+                  ChatLiveService.daftar(widget.currentUserId).angkaSekarang,
               builder: (context, snapshot) {
                 // Angkanya kini datang sudah jadi dari ChatListLive: pesan grup
                 // tidak punya satu penerima, jadi tidak bisa lagi dihitung
@@ -3053,7 +3390,9 @@ class _DockItemState extends State<_DockItem> {
               // Well tipis di bawah tab aktif — sinyal kedua setelah ikon yang
               // membesar. Alpha-nya sengaja kecil supaya pil tetap terbaca
               // sebagai kaca, bukan tombol solid.
-              color: isSelected ? kDockAccent.withValues(alpha: 0.08) : Colors.transparent,
+              color: isSelected
+                  ? kDockAccent.withValues(alpha: 0.08)
+                  : Colors.transparent,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Column(
@@ -3081,7 +3420,8 @@ class _DockItemState extends State<_DockItem> {
                               filterQuality: FilterQuality.high,
                               errorBuilder: (_, __, ___) => Icon(
                                 isSelected ? (activeIcon ?? icon) : icon,
-                                color: isEmphasized ? kDockActive : kDockInactive,
+                                color:
+                                    isEmphasized ? kDockActive : kDockInactive,
                                 // Ikon Material punya jarak sendiri di dalam
                                 // glyph-nya, jadi dibuat lebih kecil supaya
                                 // bobot optisnya setara gambar lencana.
@@ -3099,14 +3439,20 @@ class _DockItemState extends State<_DockItem> {
                         top: -5,
                         right: -8,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 2),
                           decoration: BoxDecoration(
                             color: const Color(0xFFEF4444),
-                            shape: badgeCount < 10 ? BoxShape.circle : BoxShape.rectangle,
-                            borderRadius: badgeCount < 10 ? null : BorderRadius.circular(10),
+                            shape: badgeCount < 10
+                                ? BoxShape.circle
+                                : BoxShape.rectangle,
+                            borderRadius: badgeCount < 10
+                                ? null
+                                : BorderRadius.circular(10),
                             border: Border.all(color: Colors.white, width: 1.5),
                           ),
-                          constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                          constraints:
+                              const BoxConstraints(minWidth: 18, minHeight: 18),
                           alignment: Alignment.center,
                           child: Text(
                             badgeCount > 99 ? '99+' : '$badgeCount',
@@ -3136,7 +3482,9 @@ class _DockItemState extends State<_DockItem> {
                       color: kDockAccent,
                       shape: BoxShape.circle,
                       boxShadow: [
-                        BoxShadow(color: kDockAccent.withValues(alpha: 0.55), blurRadius: 5),
+                        BoxShadow(
+                            color: kDockAccent.withValues(alpha: 0.55),
+                            blurRadius: 5),
                       ],
                     ),
                   ),
@@ -3194,7 +3542,8 @@ class FeedPostCard extends StatefulWidget {
   State<FeedPostCard> createState() => _FeedPostCardState();
 }
 
-class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClientMixin {
+class _FeedPostCardState extends State<FeedPostCard>
+    with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
   bool _isSavingContent = false;
@@ -3271,11 +3620,14 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                               customBorder: const CircleBorder(),
                               onTap: () {
                                 Navigator.of(ctx).pop();
-                                widget.onApplyReaction(widget.postId, kReactionEmojis[i]);
+                                widget.onApplyReaction(
+                                    widget.postId, kReactionEmojis[i]);
                               },
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-                                child: Text(kReactionEmojis[i], style: const TextStyle(fontSize: 24)),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 5, vertical: 4),
+                                child: Text(kReactionEmojis[i],
+                                    style: const TextStyle(fontSize: 24)),
                               ),
                             ),
                           ),
@@ -3291,34 +3643,36 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     );
   }
 
-  Future<void> _savePostContentToDevice(String? imageUrl, String textContent) async {
+  Future<void> _savePostContentToDevice(
+      String? imageUrl, String textContent) async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isSavingContent = true);
     try {
-      Directory? targetDir;
-      if (Platform.isAndroid) {
-        final publicDownload = Directory('/storage/emulated/0/Download');
-        if (publicDownload.existsSync()) {
-          targetDir = publicDownload;
-        }
-      }
-      targetDir ??= await getApplicationDocumentsDirectory();
-
+      // Minta izin penyimpanan lengkap sebelum menulis ke folder publik.
+      await StoragePermissionService.mintaIzin();
       final timestamp = DateTime.now().millisecondsSinceEpoch;
       if (imageUrl != null && imageUrl.isNotEmpty) {
         final res = await http.get(Uri.parse(imageUrl));
         if (res.statusCode == 200) {
-          final file = File('${targetDir.path}/STIELM_$timestamp.jpg');
-          await file.writeAsBytes(res.bodyBytes);
+          final file = await StoragePermissionService.simpanBerkas(
+            res.bodyBytes,
+            'LAIFA_$timestamp.jpg',
+          );
           if (mounted) {
-            messenger.showSnackBar(SnackBar(content: Text('Gambar disimpan ke: ${file.path}')));
+            messenger.showSnackBar(
+              SnackBar(content: Text('Gambar disimpan ke: ${file.path}')),
+            );
           }
         }
       } else {
-        final file = File('${targetDir.path}/STIELM_$timestamp.txt');
-        await file.writeAsString(textContent);
+        final file = await StoragePermissionService.simpanTeks(
+          textContent,
+          'LAIFA_$timestamp.txt',
+        );
         if (mounted) {
-          messenger.showSnackBar(SnackBar(content: Text('Teks disimpan ke: ${file.path}')));
+          messenger.showSnackBar(
+            SnackBar(content: Text('Teks disimpan ke: ${file.path}')),
+          );
         }
       }
     } catch (e) {
@@ -3337,24 +3691,32 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     super.build(context);
     final author = (widget.data['author_name'] ?? 'Anonim').toString();
     final authorId = (widget.data['author_id'] ?? '').toString();
-      final isAuthorMe = authorId == widget.currentUserId;
-      final myPhoto = Provider.of<AuthService>(context, listen: false).currentPhotoUrl;
-      final authorPhoto = isAuthorMe
-          ? ((myPhoto != null && myPhoto.isNotEmpty) ? myPhoto : ChatService.getAvatar(authorId))
-          : ChatService.getAvatar(authorId);
+    final isAuthorMe = authorId == widget.currentUserId;
+    final myPhoto =
+        Provider.of<AuthService>(context, listen: false).currentPhotoUrl;
+    final authorPhoto = isAuthorMe
+        ? ((myPhoto != null && myPhoto.isNotEmpty)
+            ? myPhoto
+            : ChatService.getAvatar(authorId))
+        : ChatService.getAvatar(authorId);
     final category = (widget.data['category'] ?? 'Umum').toString();
     final content = (widget.data['content'] ?? '').toString();
     final imageUrl = widget.data['image_url'] as String?;
     final rawImageUrls = widget.data['image_urls'];
     final List<String> allImageUrls = rawImageUrls is List
-        ? rawImageUrls.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        ? rawImageUrls
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList()
         : (imageUrl != null && imageUrl.isNotEmpty ? [imageUrl] : []);
 
     final ytId = FeedScreenState.extractYoutubeId(content);
     final tiktokUrl = FeedScreenState.extractTiktokUrl(content);
 
-    final likes = int.tryParse(widget.data['likes_count']?.toString() ?? '0') ?? 0;
-    final commentsCount = int.tryParse(widget.data['comments_count']?.toString() ?? '0') ?? 0;
+    final likes =
+        int.tryParse(widget.data['likes_count']?.toString() ?? '0') ?? 0;
+    final commentsCount =
+        int.tryParse(widget.data['comments_count']?.toString() ?? '0') ?? 0;
     final likedBy = (widget.data['liked_by'] as List<dynamic>?) ?? [];
     final Map<String, dynamic> userReactions =
         Map<String, dynamic>.from(widget.data['user_reactions'] as Map? ?? {});
@@ -3370,7 +3732,8 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     final reactionTopEmojis = reactionTally.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final timeAgo = widget.formatTimeAgo(widget.data['created_at']);
-    final bool isAdminViewer = widget.currentUserRole.toLowerCase().contains('admin');
+    final bool isAdminViewer =
+        widget.currentUserRole.toLowerCase().contains('admin');
     final bool canDelete = widget.currentUserId == authorId || isAdminViewer;
 
     // Kartu mengambang, bukan pita selebar layar: ditarik masuk dari tepi
@@ -3379,7 +3742,8 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
     // tersendiri di tema gelap — garis rambut saja tidak cukup, sebab latar
     // gelap tidak punya bayangan yang bisa memisahkan bidang.
     return Container(
-      margin: const EdgeInsets.fromLTRB(FeedPalette.cardInset, 0, FeedPalette.cardInset, FeedPalette.cardGap),
+      margin: const EdgeInsets.fromLTRB(
+          FeedPalette.cardInset, 0, FeedPalette.cardInset, FeedPalette.cardGap),
       // Gambar kiriman menempel ke tepi kartu, jadi sudut bulatnya harus
       // dipotong di sini. Tanpa ini gambar menonjol keluar dari lengkungan.
       clipBehavior: Clip.antiAlias,
@@ -3401,7 +3765,8 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
               color: FeedPalette.accentSoft,
               child: Row(
                 children: [
-                  Icon(Icons.push_pin_rounded, size: 13, color: FeedPalette.accent),
+                  Icon(Icons.push_pin_rounded,
+                      size: 13, color: FeedPalette.accent),
                   const SizedBox(width: 6),
                   Text(
                     'Disematkan',
@@ -3419,23 +3784,28 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
             child: Row(
               children: [
                 GestureDetector(
-                    onTap: () => SecureAvatarDialog.show(
-                      context,
-                      name: author,
-                      photoUrl: authorPhoto,
-                      subtitle: 'User ID: $authorId',
-                    ),
-                    child: CircleAvatar(
-                      radius: 20,
-                      backgroundColor: FeedPalette.accentSolid,
-                      backgroundImage: (authorPhoto != null && authorPhoto.isNotEmpty)
-                          ? NetworkImage(authorPhoto)
-                          : null,
-                      child: (authorPhoto == null || authorPhoto.isEmpty)
-                          ? Text(author.isNotEmpty ? author[0].toUpperCase() : 'U', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))
-                          : null,
-                    ),
+                  onTap: () => SecureAvatarDialog.show(
+                    context,
+                    name: author,
+                    photoUrl: authorPhoto,
+                    subtitle: 'User ID: $authorId',
                   ),
+                  child: CircleAvatar(
+                    radius: 20,
+                    backgroundColor: FeedPalette.accentSolid,
+                    backgroundImage:
+                        (authorPhoto != null && authorPhoto.isNotEmpty)
+                            ? NetworkImage(authorPhoto)
+                            : null,
+                    child: (authorPhoto == null || authorPhoto.isEmpty)
+                        ? Text(
+                            author.isNotEmpty ? author[0].toUpperCase() : 'U',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold))
+                        : null,
+                  ),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -3446,25 +3816,35 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                           Flexible(
                             child: Text(
                               author,
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: FeedPalette.textPrimary),
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  color: FeedPalette.textPrimary),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          if (ChatService.isVerifiedUser(widget.data['author_role']?.toString(), authorId)) ...[
+                          if (ChatService.isVerifiedUser(
+                              widget.data['author_role']?.toString(),
+                              authorId)) ...[
                             const SizedBox(width: 4),
-                            Icon(Icons.verified, color: FeedPalette.accent, size: 15),
+                            Icon(Icons.verified,
+                                color: FeedPalette.accent, size: 15),
                           ],
                         ],
                       ),
                       const SizedBox(height: 2),
-                      Text('$timeAgo • $category', style: TextStyle(fontSize: 11.5, color: FeedPalette.textSecondary)),
+                      Text('$timeAgo • $category',
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              color: FeedPalette.textSecondary)),
                     ],
                   ),
                 ),
                 if (canDelete)
                   PopupMenuButton<String>(
-                    icon: Icon(Icons.more_horiz_rounded, size: 20, color: FeedPalette.textSecondary),
+                    icon: Icon(Icons.more_horiz_rounded,
+                        size: 20, color: FeedPalette.textSecondary),
                     onSelected: (val) {
                       if (val == 'edit') {
                         widget.onEditPost?.call(widget.postId, content);
@@ -3488,7 +3868,8 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                       // hanya menawarkan jalan buntu.
                       if ((widget.currentUserId == authorId || isAdminViewer) &&
                           content.trim().isNotEmpty)
-                        const PopupMenuItem(value: 'edit', child: Text('Edit Kiriman')),
+                        const PopupMenuItem(
+                            value: 'edit', child: Text('Edit Kiriman')),
                       if (isAdminViewer)
                         PopupMenuItem(
                           value: 'pin',
@@ -3499,7 +3880,10 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                         ),
-                      PopupMenuItem(value: 'delete', child: Text('Hapus Kiriman', style: TextStyle(color: FeedPalette.danger))),
+                      PopupMenuItem(
+                          value: 'delete',
+                          child: Text('Hapus Kiriman',
+                              style: TextStyle(color: FeedPalette.danger))),
                     ],
                   ),
               ],
@@ -3509,14 +3893,22 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
               child: ytId != null
-                  ? SmartVideoTitleDisplay(content: content, videoId: ytId, fontSize: 14)
+                  ? SmartVideoTitleDisplay(
+                      content: content, videoId: ytId, fontSize: 14)
                   : tiktokUrl != null
-                      ? SmartTiktokTitleDisplay(content: content, tiktokUrl: tiktokUrl, fontSize: 14)
-                      : MentionText(content, style: TextStyle(fontSize: 14, height: 1.4, color: FeedPalette.textPrimary)),
+                      ? SmartTiktokTitleDisplay(
+                          content: content, tiktokUrl: tiktokUrl, fontSize: 14)
+                      : MentionText(content,
+                          style: TextStyle(
+                              fontSize: 14,
+                              height: 1.4,
+                              color: FeedPalette.textPrimary)),
             ),
           if (allImageUrls.isNotEmpty) ...[
             const SizedBox(height: 4),
-            PostImageCarousel(imageUrls: allImageUrls, onOpenFullscreen: widget.onOpenFullscreenImage),
+            PostImageCarousel(
+                imageUrls: allImageUrls,
+                onOpenFullscreen: widget.onOpenFullscreenImage),
           ],
           if (ytId != null) ...[
             const SizedBox(height: 6),
@@ -3528,7 +3920,8 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                   fit: StackFit.expand,
                   children: [
                     NetImage(
-                      imageUrl: 'https://img.youtube.com/vi/$ytId/hqdefault.jpg',
+                      imageUrl:
+                          'https://img.youtube.com/vi/$ytId/hqdefault.jpg',
                       fit: BoxFit.cover,
                       memCacheWidth: 720,
                     ),
@@ -3536,8 +3929,10 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                     Center(
                       child: Container(
                         padding: const EdgeInsets.all(14),
-                        decoration: const BoxDecoration(color: Color(0xFFCC0000), shape: BoxShape.circle),
-                        child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40),
+                        decoration: const BoxDecoration(
+                            color: Color(0xFFCC0000), shape: BoxShape.circle),
+                        child: const Icon(Icons.play_arrow_rounded,
+                            color: Colors.white, size: 40),
                       ),
                     ),
                   ],
@@ -3547,7 +3942,9 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
           ],
           if (tiktokUrl != null && ytId == null) ...[
             const SizedBox(height: 6),
-            TiktokFeedPreviewCard(tiktokUrl: tiktokUrl, onTap: () => widget.onOpenTiktok(widget.postId, tiktokUrl)),
+            TiktokFeedPreviewCard(
+                tiktokUrl: tiktokUrl,
+                onTap: () => widget.onOpenTiktok(widget.postId, tiktokUrl)),
           ],
           // Garis rambut di atas baris aksi: memisahkan aksi dari isi kiriman
           // tanpa perlu menebalkan tepinya.
@@ -3566,14 +3963,19 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                         if (myReaction != null)
                           Text(myReaction, style: const TextStyle(fontSize: 19))
                         else
-                          Icon(Icons.favorite_border_rounded, size: 22, color: FeedPalette.textSecondary),
+                          Icon(Icons.favorite_border_rounded,
+                              size: 22, color: FeedPalette.textSecondary),
                         const SizedBox(width: 6),
                         Text(
-                          myReaction != null ? reactionLabel(myReaction) : 'Suka',
+                          myReaction != null
+                              ? reactionLabel(myReaction)
+                              : 'Suka',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
-                            color: myReaction != null ? reactionColor(myReaction) : FeedPalette.textSecondary,
+                            color: myReaction != null
+                                ? reactionColor(myReaction)
+                                : FeedPalette.textSecondary,
                           ),
                         ),
                       ],
@@ -3583,7 +3985,8 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                 if (reactionTopEmojis.isNotEmpty || likes > 0) ...[
                   const SizedBox(width: 10),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
                       color: FeedPalette.surfaceHigh,
                       borderRadius: BorderRadius.circular(11),
@@ -3594,14 +3997,20 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                       children: [
                         if (reactionTopEmojis.isNotEmpty) ...[
                           Text(
-                            reactionTopEmojis.take(2).map((e) => e.key).join(''),
+                            reactionTopEmojis
+                                .take(2)
+                                .map((e) => e.key)
+                                .join(''),
                             style: const TextStyle(fontSize: 11),
                           ),
                           const SizedBox(width: 3),
                         ],
                         Text(
                           '$likes',
-                          style: TextStyle(fontSize: 10.5, color: FeedPalette.textSecondary, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                              fontSize: 10.5,
+                              color: FeedPalette.textSecondary,
+                              fontWeight: FontWeight.bold),
                         ),
                       ],
                     ),
@@ -3609,12 +4018,18 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                 ],
                 const SizedBox(width: 22),
                 InkWell(
-                  onTap: () => widget.onOpenComments(widget.postId, authorId, author),
+                  onTap: () =>
+                      widget.onOpenComments(widget.postId, authorId, author),
                   child: Row(
                     children: [
-                      Icon(Icons.chat_bubble_outline_rounded, size: 21, color: FeedPalette.textSecondary),
+                      Icon(Icons.chat_bubble_outline_rounded,
+                          size: 21, color: FeedPalette.textSecondary),
                       const SizedBox(width: 6),
-                      Text('$commentsCount', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: FeedPalette.textSecondary)),
+                      Text('$commentsCount',
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: FeedPalette.textSecondary)),
                     ],
                   ),
                 ),
@@ -3622,20 +4037,27 @@ class _FeedPostCardState extends State<FeedPostCard> with AutomaticKeepAliveClie
                 IconButton(
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
-                  icon: Icon(Icons.share_outlined, size: 21, color: FeedPalette.textSecondary),
+                  icon: Icon(Icons.share_outlined,
+                      size: 21, color: FeedPalette.textSecondary),
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: content));
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tautan kiriman disalin')));
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Tautan kiriman disalin')));
                   },
                 ),
                 const Spacer(),
                 _isSavingContent
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
                     : IconButton(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
-                        icon: Icon(Icons.bookmark_border_rounded, size: 23, color: FeedPalette.textSecondary),
-                        onPressed: () => _savePostContentToDevice(imageUrl, content),
+                        icon: Icon(Icons.bookmark_border_rounded,
+                            size: 23, color: FeedPalette.textSecondary),
+                        onPressed: () =>
+                            _savePostContentToDevice(imageUrl, content),
                       ),
               ],
             ),
@@ -3668,7 +4090,8 @@ class _CreatePostSheet extends StatefulWidget {
   final String groupLabel;
   final List<String> categories;
   final String initialCategory;
-  final void Function(String text, List<Uint8List> images, String category) onPublish;
+  final void Function(String text, List<Uint8List> images, String category)
+      onPublish;
 
   @override
   State<_CreatePostSheet> createState() => _CreatePostSheetState();
@@ -3726,7 +4149,8 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
     if (source == ImageSource.gallery) {
       final remaining = _maxImages - _images.length;
       if (remaining <= 0) return;
-      final pickedList = await _picker.pickMultiImage(imageQuality: 70, maxWidth: 1080);
+      final pickedList =
+          await _picker.pickMultiImage(imageQuality: 70, maxWidth: 1080);
       if (pickedList.isNotEmpty) {
         // Dibaca sebagai BYTE, bukan dibungkus `File`: `File` dari `dart:io`
         // tidak berfungsi di web. Ini juga yang membuat pratinjaunya bisa
@@ -3740,7 +4164,8 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
       }
     } else {
       if (_images.length >= _maxImages) return;
-      final picked = await _picker.pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1080);
+      final picked = await _picker.pickImage(
+          source: ImageSource.camera, imageQuality: 70, maxWidth: 1080);
       if (picked != null) {
         final bytes = await picked.readAsBytes();
         if (!mounted) return;
@@ -3765,7 +4190,9 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       padding: EdgeInsets.only(
-        left: 20, right: 20, top: 14,
+        left: 20,
+        right: 20,
+        top: 14,
         bottom: MediaQuery.of(context).viewInsets.bottom + 20,
       ),
       child: SingleChildScrollView(
@@ -3775,37 +4202,53 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
           children: [
             Center(
               child: Container(
-                width: 40, height: 4,
-                decoration: BoxDecoration(color: FeedPalette.sheetHandle, borderRadius: BorderRadius.circular(10)),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: FeedPalette.sheetHandle,
+                    borderRadius: BorderRadius.circular(10)),
               ),
             ),
             const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Buat Postingan Baru', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                const Text('Buat Postingan Baru',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context)),
               ],
             ),
             const Divider(height: 1),
             const SizedBox(height: 12),
             Row(
               children: [
-                UserAvatar(npm: widget.userId, name: widget.userName, radius: 20),
+                UserAvatar(
+                    npm: widget.userId, name: widget.userName, radius: 20),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(widget.userName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                      Text('${widget.roleLabel} • ${widget.groupLabel}', style: TextStyle(fontSize: 11.5, color: FeedPalette.accent)),
+                      Text(widget.userName,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 14)),
+                      Text('${widget.roleLabel} • ${widget.groupLabel}',
+                          style: TextStyle(
+                              fontSize: 11.5, color: FeedPalette.accent)),
                     ],
                   ),
                 ),
                 DropdownButton<String>(
                   value: _category,
                   underline: const SizedBox(),
-                  items: widget.categories.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
+                  items: widget.categories
+                      .map((c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(c, style: const TextStyle(fontSize: 12))))
+                      .toList(),
                   onChanged: (val) {
                     if (val != null) setState(() => _category = val);
                   },
@@ -3824,11 +4267,15 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
               maxLines: 4,
               style: TextStyle(color: FeedPalette.textPrimary, fontSize: 14),
               decoration: InputDecoration(
-                hintText: 'Apa insight atau info yang ingin dibagikan? Ketik @ untuk menandai orang.',
-                hintStyle: TextStyle(fontSize: 13.5, color: FeedPalette.textMuted),
+                hintText:
+                    'Apa insight atau info yang ingin dibagikan? Ketik @ untuk menandai orang.',
+                hintStyle:
+                    TextStyle(fontSize: 13.5, color: FeedPalette.textMuted),
                 filled: true,
                 fillColor: FeedPalette.surfaceHigh,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: FeedPalette.border)),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: FeedPalette.border)),
               ),
             ),
             if (_images.isNotEmpty) ...[
@@ -3843,16 +4290,20 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
-                        child: Image.memory(_images[idx], width: 80, height: 80, fit: BoxFit.cover),
+                        child: Image.memory(_images[idx],
+                            width: 80, height: 80, fit: BoxFit.cover),
                       ),
                       Positioned(
-                        top: 2, right: 2,
+                        top: 2,
+                        right: 2,
                         child: InkWell(
                           onTap: () => setState(() => _images.removeAt(idx)),
                           child: Container(
                             padding: const EdgeInsets.all(2),
-                            decoration: const BoxDecoration(color: Colors.black87, shape: BoxShape.circle),
-                            child: const Icon(Icons.close, color: Colors.white, size: 12),
+                            decoration: const BoxDecoration(
+                                color: Colors.black87, shape: BoxShape.circle),
+                            child: const Icon(Icons.close,
+                                color: Colors.white, size: 12),
                           ),
                         ),
                       ),
@@ -3865,11 +4316,13 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
             Row(
               children: [
                 IconButton(
-                  icon: const Icon(Icons.photo_library_rounded, color: Color(0xFF10B981)),
+                  icon: const Icon(Icons.photo_library_rounded,
+                      color: Color(0xFF10B981)),
                   onPressed: () => _pickImage(ImageSource.gallery),
                 ),
                 IconButton(
-                  icon: Icon(Icons.camera_alt_rounded, color: FeedPalette.accent),
+                  icon:
+                      Icon(Icons.camera_alt_rounded, color: FeedPalette.accent),
                   onPressed: () => _pickImage(ImageSource.camera),
                 ),
                 const Spacer(),
@@ -3877,7 +4330,8 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: FeedPalette.accentSolid,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                   icon: const Icon(Icons.send_rounded, size: 16),
                   label: const Text('Kirim'),
@@ -3894,9 +4348,11 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
 
 class PostImageCarousel extends StatelessWidget {
   final List<String> imageUrls;
-  final void Function(String imageUrl, List<String>? allUrls, int index)? onOpenFullscreen;
+  final void Function(String imageUrl, List<String>? allUrls, int index)?
+      onOpenFullscreen;
 
-  const PostImageCarousel({super.key, required this.imageUrls, this.onOpenFullscreen});
+  const PostImageCarousel(
+      {super.key, required this.imageUrls, this.onOpenFullscreen});
 
   /// Lebar gutter antar sel. Diterapkan sebagai padding DI DALAM tiap sel agar
   /// kotak sel tetap persis persegi (SizedBox antar Expanded akan menggeser rasio).
@@ -3922,7 +4378,9 @@ class PostImageCarousel extends StatelessWidget {
             errorWidget: (_, __, ___) => Container(
               height: 200,
               color: FeedPalette.surfaceHigh,
-              child: Center(child: Icon(Icons.broken_image_rounded, color: FeedPalette.textMuted, size: 40)),
+              child: Center(
+                  child: Icon(Icons.broken_image_rounded,
+                      color: FeedPalette.textMuted, size: 40)),
             ),
           ),
         ),
@@ -3944,11 +4402,15 @@ class PostImageCarousel extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.photo_library_rounded, color: Colors.white, size: 12),
+                const Icon(Icons.photo_library_rounded,
+                    color: Colors.white, size: 12),
                 const SizedBox(width: 4),
                 Text(
                   '${urls.length}',
-                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -4031,7 +4493,9 @@ class PostImageCarousel extends StatelessWidget {
                   children: [
                     Expanded(child: _cell(urls, 2, right: _gap)),
                     Expanded(child: _cell(urls, 3, right: _gap)),
-                    Expanded(child: _cell(urls, 4, overflowCount: extra > 0 ? extra : 0)),
+                    Expanded(
+                        child: _cell(urls, 4,
+                            overflowCount: extra > 0 ? extra : 0)),
                   ],
                 ),
               ),
@@ -4065,7 +4529,9 @@ class PostImageCarousel extends StatelessWidget {
               placeholder: (_, __) => Container(color: FeedPalette.surfaceHigh),
               errorWidget: (_, __, ___) => Container(
                 color: FeedPalette.surfaceHigh,
-                child: Center(child: Icon(Icons.broken_image_rounded, color: FeedPalette.textMuted, size: 28)),
+                child: Center(
+                    child: Icon(Icons.broken_image_rounded,
+                        color: FeedPalette.textMuted, size: 28)),
               ),
             ),
             if (overflowCount > 0)
@@ -4074,7 +4540,10 @@ class PostImageCarousel extends StatelessWidget {
                 alignment: Alignment.center,
                 child: Text(
                   '+$overflowCount',
-                  style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 26,
+                      fontWeight: FontWeight.bold),
                 ),
               ),
           ],
@@ -4088,7 +4557,11 @@ class SmartVideoTitleDisplay extends StatefulWidget {
   final String content;
   final String? videoId;
   final double fontSize;
-  const SmartVideoTitleDisplay({super.key, required this.content, required this.videoId, this.fontSize = 14});
+  const SmartVideoTitleDisplay(
+      {super.key,
+      required this.content,
+      required this.videoId,
+      this.fontSize = 14});
 
   @override
   State<SmartVideoTitleDisplay> createState() => _SmartVideoTitleDisplayState();
@@ -4120,7 +4593,8 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
       return;
     }
     try {
-      final res = await http.get(Uri.parse('https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$vId&format=json'));
+      final res = await http.get(Uri.parse(
+          'https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$vId&format=json'));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final title = data['title'] as String?;
@@ -4134,12 +4608,17 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
 
   @override
   Widget build(BuildContext context) {
-    final textWithoutLink = widget.content.replaceAll(RegExp(r'https?://\S+'), '').trim();
+    final textWithoutLink =
+        widget.content.replaceAll(RegExp(r'https?://\S+'), '').trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (textWithoutLink.isNotEmpty) ...[
-          Text(textWithoutLink, style: TextStyle(fontSize: widget.fontSize, height: 1.4, color: FeedPalette.textPrimary)),
+          Text(textWithoutLink,
+              style: TextStyle(
+                  fontSize: widget.fontSize,
+                  height: 1.4,
+                  color: FeedPalette.textPrimary)),
           const SizedBox(height: 6),
         ],
         Row(
@@ -4152,7 +4631,11 @@ class _SmartVideoTitleDisplayState extends State<SmartVideoTitleDisplay> {
             Expanded(
               child: Text(
                 _videoTitle ?? 'Memuat judul video...',
-                style: TextStyle(fontSize: widget.fontSize, fontWeight: FontWeight.bold, color: FeedPalette.textPrimary, height: 1.3),
+                style: TextStyle(
+                    fontSize: widget.fontSize,
+                    fontWeight: FontWeight.bold,
+                    color: FeedPalette.textPrimary,
+                    height: 1.3),
               ),
             ),
           ],
@@ -4166,10 +4649,15 @@ class SmartTiktokTitleDisplay extends StatefulWidget {
   final String content;
   final String tiktokUrl;
   final double fontSize;
-  const SmartTiktokTitleDisplay({super.key, required this.content, required this.tiktokUrl, this.fontSize = 14});
+  const SmartTiktokTitleDisplay(
+      {super.key,
+      required this.content,
+      required this.tiktokUrl,
+      this.fontSize = 14});
 
   @override
-  State<SmartTiktokTitleDisplay> createState() => _SmartTiktokTitleDisplayState();
+  State<SmartTiktokTitleDisplay> createState() =>
+      _SmartTiktokTitleDisplayState();
 }
 
 class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
@@ -4196,7 +4684,8 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
       return;
     }
     try {
-      final res = await http.get(Uri.parse('https://www.tiktok.com/oembed?url=${Uri.encodeComponent(widget.tiktokUrl)}'));
+      final res = await http.get(Uri.parse(
+          'https://www.tiktok.com/oembed?url=${Uri.encodeComponent(widget.tiktokUrl)}'));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final t = data['title'] as String?;
@@ -4210,22 +4699,33 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
 
   @override
   Widget build(BuildContext context) {
-    final textWithoutLink = widget.content.replaceAll(RegExp(r'https?://\S+'), '').trim();
+    final textWithoutLink =
+        widget.content.replaceAll(RegExp(r'https?://\S+'), '').trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (textWithoutLink.isNotEmpty) ...[
-          Text(textWithoutLink, style: TextStyle(fontSize: widget.fontSize, height: 1.4, color: FeedPalette.textPrimary)),
+          Text(textWithoutLink,
+              style: TextStyle(
+                  fontSize: widget.fontSize,
+                  height: 1.4,
+                  color: FeedPalette.textPrimary)),
           const SizedBox(height: 6),
         ],
         Row(
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 2, right: 6),
-              child: Icon(Icons.music_note, color: FeedPalette.textSecondary, size: 16),
+              child: Icon(Icons.music_note,
+                  color: FeedPalette.textSecondary, size: 16),
             ),
             Expanded(
-              child: Text(_title ?? 'Video TikTok', style: TextStyle(fontSize: widget.fontSize, fontWeight: FontWeight.bold, color: FeedPalette.textPrimary, height: 1.3)),
+              child: Text(_title ?? 'Video TikTok',
+                  style: TextStyle(
+                      fontSize: widget.fontSize,
+                      fontWeight: FontWeight.bold,
+                      color: FeedPalette.textPrimary,
+                      height: 1.3)),
             ),
           ],
         ),
@@ -4237,7 +4737,8 @@ class _SmartTiktokTitleDisplayState extends State<SmartTiktokTitleDisplay> {
 class TiktokFeedPreviewCard extends StatelessWidget {
   final String tiktokUrl;
   final VoidCallback onTap;
-  const TiktokFeedPreviewCard({super.key, required this.tiktokUrl, required this.onTap});
+  const TiktokFeedPreviewCard(
+      {super.key, required this.tiktokUrl, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -4251,12 +4752,18 @@ class TiktokFeedPreviewCard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Container(color: const Color(0xFF010101), child: const Center(child: Icon(Icons.music_note, color: Colors.white24, size: 50))),
+              Container(
+                  color: const Color(0xFF010101),
+                  child: const Center(
+                      child: Icon(Icons.music_note,
+                          color: Colors.white24, size: 50))),
               Center(
                 child: Container(
                   padding: const EdgeInsets.all(12),
-                  decoration: const BoxDecoration(color: Color(0xFFEE1D52), shape: BoxShape.circle),
-                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 36),
+                  decoration: const BoxDecoration(
+                      color: Color(0xFFEE1D52), shape: BoxShape.circle),
+                  child: const Icon(Icons.play_arrow_rounded,
+                      color: Colors.white, size: 36),
                 ),
               ),
             ],
@@ -4271,7 +4778,8 @@ class FullscreenImageViewer extends StatefulWidget {
   final String? imageUrl;
   final List<String>? imageUrls;
   final int initialIndex;
-  const FullscreenImageViewer({super.key, this.imageUrl, this.imageUrls, this.initialIndex = 0});
+  const FullscreenImageViewer(
+      {super.key, this.imageUrl, this.imageUrls, this.initialIndex = 0});
 
   @override
   State<FullscreenImageViewer> createState() => _FullscreenImageViewerState();
@@ -4297,7 +4805,10 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         iconTheme: const IconThemeData(color: Colors.white),
-        title: _urls.length > 1 ? Text('${_curr + 1} dari ${_urls.length}', style: const TextStyle(color: Colors.white)) : null,
+        title: _urls.length > 1
+            ? Text('${_curr + 1} dari ${_urls.length}',
+                style: const TextStyle(color: Colors.white))
+            : null,
       ),
       body: PageView.builder(
         itemCount: _urls.length,
@@ -4365,7 +4876,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
       if (mounted) {
         final list = List<Map<String, dynamic>>.from(res);
         if (widget.postAuthorName.isNotEmpty &&
-            !list.any((u) => u['npm'] == widget.postAuthorId || u['name'] == widget.postAuthorName)) {
+            !list.any((u) =>
+                u['npm'] == widget.postAuthorId ||
+                u['name'] == widget.postAuthorName)) {
           list.insert(0, {
             'npm': widget.postAuthorId,
             'name': widget.postAuthorName,
@@ -4382,9 +4895,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
   void _handleMentionDetection() {
     final text = _ctrl.text;
     final cursor = _ctrl.selection.baseOffset;
-    final textBeforeCursor = cursor >= 0 && cursor <= text.length
-        ? text.substring(0, cursor)
-        : text;
+    final textBeforeCursor =
+        cursor >= 0 && cursor <= text.length ? text.substring(0, cursor) : text;
 
     final atIndex = textBeforeCursor.lastIndexOf('@');
     if (atIndex == -1) {
@@ -4410,7 +4922,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
 
     final query = textBeforeCursor.substring(atIndex + 1);
     // Sembunyikan jika ada enter atau lebih dari 1 spasi (sudah selesai mention)
-    if (query.contains('\n') || query.split(' ').length > 2 || query.length > 25) {
+    if (query.contains('\n') ||
+        query.split(' ').length > 2 ||
+        query.length > 25) {
       if (_showMentionSuggestions) {
         setState(() {
           _showMentionSuggestions = false;
@@ -4421,12 +4935,15 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
     }
 
     final qClean = query.trim().toLowerCase();
-    final matches = _allCivitas.where((u) {
-      final name = (u['name'] ?? '').toString().toLowerCase();
-      final npm = (u['npm'] ?? '').toString().toLowerCase();
-      if (qClean.isEmpty) return true;
-      return name.contains(qClean) || npm.contains(qClean);
-    }).take(6).toList();
+    final matches = _allCivitas
+        .where((u) {
+          final name = (u['name'] ?? '').toString().toLowerCase();
+          final npm = (u['npm'] ?? '').toString().toLowerCase();
+          if (qClean.isEmpty) return true;
+          return name.contains(qClean) || npm.contains(qClean);
+        })
+        .take(6)
+        .toList();
 
     setState(() {
       _mentionStartIndex = atIndex;
@@ -4441,7 +4958,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
 
     final text = _ctrl.text;
     final cursor = _ctrl.selection.baseOffset;
-    final end = (cursor >= _mentionStartIndex && cursor <= text.length) ? cursor : text.length;
+    final end = (cursor >= _mentionStartIndex && cursor <= text.length)
+        ? cursor
+        : text.length;
 
     final prefix = text.substring(0, _mentionStartIndex);
     final suffix = text.substring(end);
@@ -4450,7 +4969,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
     final newText = '$prefix$replacement$suffix';
     _ctrl.value = TextEditingValue(
       text: newText,
-      selection: TextSelection.collapsed(offset: prefix.length + replacement.length),
+      selection:
+          TextSelection.collapsed(offset: prefix.length + replacement.length),
     );
 
     setState(() {
@@ -4491,7 +5011,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
       _replyingToAuthor = authorName;
     });
     _ctrl.text = '@$authorName ';
-    _ctrl.selection = TextSelection.fromPosition(TextPosition(offset: _ctrl.text.length));
+    _ctrl.selection =
+        TextSelection.fromPosition(TextPosition(offset: _ctrl.text.length));
     _focus.requestFocus();
   }
 
@@ -4526,14 +5047,19 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
     showModalBottomSheet(
       context: context,
       backgroundColor: FeedPalette.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (bCtx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Tanggapi Komentar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: FeedPalette.textSecondary)),
+              Text('Tanggapi Komentar',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: FeedPalette.textSecondary)),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -4547,7 +5073,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                       borderRadius: BorderRadius.circular(24),
                       child: Padding(
                         padding: const EdgeInsets.all(4.0),
-                        child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                        child:
+                            Text(emoji, style: const TextStyle(fontSize: 28)),
                       ),
                     ),
                 ],
@@ -4564,7 +5091,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
     showDialog(
       context: context,
       builder: (dCtx) => AlertDialog(
-        title: const Text('Edit Komentar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        title: const Text('Edit Komentar',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         content: TextField(
           controller: editCtrl,
           maxLines: 3,
@@ -4573,21 +5101,28 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
           decoration: InputDecoration(
             filled: true,
             fillColor: FeedPalette.surfaceHigh,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dCtx), child: Text('Batal', style: TextStyle(color: FeedPalette.textSecondary))),
+          TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: Text('Batal',
+                  style: TextStyle(color: FeedPalette.textSecondary))),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: FeedPalette.accentSolid, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: FeedPalette.accentSolid,
+                foregroundColor: Colors.white),
             onPressed: () async {
               final newText = editCtrl.text.trim();
               if (newText.isEmpty) return;
               Navigator.pop(dCtx);
               await Supabase.instance.client
                   .from('feed_comments')
-                  .update({'comment': newText})
-                  .eq('id', int.tryParse(commentId) ?? commentId);
+                  .update({'comment': newText}).eq(
+                      'id', int.tryParse(commentId) ?? commentId);
 
               // Komentar TIDAK punya kolom penanda "sudah disunting" seperti
               // kiriman, jadi catatan moderasi inilah satu-satunya bukti bahwa
@@ -4615,13 +5150,15 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
     required String commentText,
   }) {
     final bool isMyComment = widget.currentUserId == authorId;
-    final bool isAdminViewer = widget.currentUserRole.toLowerCase().contains('admin');
+    final bool isAdminViewer =
+        widget.currentUserRole.toLowerCase().contains('admin');
     final bool canDelete = isMyComment || isAdminViewer;
 
     showModalBottomSheet(
       context: context,
       backgroundColor: FeedPalette.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (bCtx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -4629,7 +5166,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
@@ -4642,7 +5180,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                         borderRadius: BorderRadius.circular(24),
                         child: Padding(
                           padding: const EdgeInsets.all(4.0),
-                          child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                          child:
+                              Text(emoji, style: const TextStyle(fontSize: 28)),
                         ),
                       ),
                   ],
@@ -4653,34 +5192,57 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
               // tanpa harus menghapus komentarnya lebih dulu.
               if (isMyComment || isAdminViewer)
                 ListTile(
-                  leading: CircleAvatar(backgroundColor: FeedPalette.surfaceHigh, child: Icon(Icons.edit, color: FeedPalette.textPrimary, size: 18)),
-                  title: const Text('Edit komentar', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  leading: CircleAvatar(
+                      backgroundColor: FeedPalette.surfaceHigh,
+                      child: Icon(Icons.edit,
+                          color: FeedPalette.textPrimary, size: 18)),
+                  title: const Text('Edit komentar',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600, fontSize: 13.5)),
                   onTap: () {
                     Navigator.pop(bCtx);
                     _showEditCommentDialog(commentId, commentText);
                   },
                 ),
               ListTile(
-                leading: CircleAvatar(backgroundColor: FeedPalette.surfaceHigh, child: Icon(Icons.reply, color: FeedPalette.textPrimary, size: 18)),
-                title: const Text('Balas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                leading: CircleAvatar(
+                    backgroundColor: FeedPalette.surfaceHigh,
+                    child: Icon(Icons.reply,
+                        color: FeedPalette.textPrimary, size: 18)),
+                title: const Text('Balas',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
                   _triggerReply(authorName);
                 },
               ),
               ListTile(
-                leading: CircleAvatar(backgroundColor: FeedPalette.surfaceHigh, child: Icon(Icons.copy_rounded, color: FeedPalette.textPrimary, size: 18)),
-                title: const Text('Salin', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                leading: CircleAvatar(
+                    backgroundColor: FeedPalette.surfaceHigh,
+                    child: Icon(Icons.copy_rounded,
+                        color: FeedPalette.textPrimary, size: 18)),
+                title: const Text('Salin',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 onTap: () {
                   Navigator.pop(bCtx);
                   Clipboard.setData(ClipboardData(text: commentText));
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Komentar berhasil disalin')));
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text('Komentar berhasil disalin')));
                 },
               ),
               if (canDelete)
                 ListTile(
-                  leading: CircleAvatar(backgroundColor: FeedPalette.dangerSoft, child: Icon(Icons.delete, color: FeedPalette.danger, size: 18)),
-                  title: Text('Hapus komentar', style: TextStyle(color: FeedPalette.danger, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  leading: CircleAvatar(
+                      backgroundColor: FeedPalette.dangerSoft,
+                      child: Icon(Icons.delete,
+                          color: FeedPalette.danger, size: 18)),
+                  title: Text('Hapus komentar',
+                      style: TextStyle(
+                          color: FeedPalette.danger,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5)),
                   onTap: () async {
                     Navigator.pop(bCtx);
                     final client = Supabase.instance.client;
@@ -4704,11 +5266,12 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                         .select('comments_count')
                         .eq('id', pId)
                         .maybeSingle();
-                    final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '1') ?? 1;
-                    await client
-                        .from('feed_posts')
-                        .update({'comments_count': currentCount > 0 ? currentCount - 1 : 0})
-                        .eq('id', pId);
+                    final currentCount = int.tryParse(
+                            postRes?['comments_count']?.toString() ?? '1') ??
+                        1;
+                    await client.from('feed_posts').update({
+                      'comments_count': currentCount > 0 ? currentCount - 1 : 0
+                    }).eq('id', pId);
                   },
                 ),
             ],
@@ -4720,19 +5283,83 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
 
   void _openEmojiSheetForComment() {
     final List<String> allEmojis = [
-      '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇',
-      '🙂', '🙃', '😉', '😌', '😍', '🥰', '😘', '😗', '😙', '😚',
-      '😋', '😛', '😝', '😜', '🤪', '🤨', '🧐', '🤓', '😎', '🤩',
-      '🥳', '😏', '😒', '😞', '😔', '😟', '😕', '🙁', '😣', '😖',
-      '👍', '👎', '👏', '🙌', '👐', '🤲', '🤝', '🙏', '✌️', '🤞',
-      '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔',
-      '🔥', '✨', '🌟', '⭐', '📚', '🎓', '📝', '📖', '💡', '🎉',
+      '😀',
+      '😃',
+      '😄',
+      '😁',
+      '😆',
+      '😅',
+      '😂',
+      '🤣',
+      '😊',
+      '😇',
+      '🙂',
+      '🙃',
+      '😉',
+      '😌',
+      '😍',
+      '🥰',
+      '😘',
+      '😗',
+      '😙',
+      '😚',
+      '😋',
+      '😛',
+      '😝',
+      '😜',
+      '🤪',
+      '🤨',
+      '🧐',
+      '🤓',
+      '😎',
+      '🤩',
+      '🥳',
+      '😏',
+      '😒',
+      '😞',
+      '😔',
+      '😟',
+      '😕',
+      '🙁',
+      '😣',
+      '😖',
+      '👍',
+      '👎',
+      '👏',
+      '🙌',
+      '👐',
+      '🤲',
+      '🤝',
+      '🙏',
+      '✌️',
+      '🤞',
+      '❤️',
+      '🧡',
+      '💛',
+      '💚',
+      '💙',
+      '💜',
+      '🖤',
+      '🤍',
+      '🤎',
+      '💔',
+      '🔥',
+      '✨',
+      '🌟',
+      '⭐',
+      '📚',
+      '🎓',
+      '📝',
+      '📖',
+      '💡',
+      '🎉',
     ];
 
     showModalBottomSheet(
       context: context,
       backgroundColor: FeedPalette.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(
         child: Container(
           height: 280,
@@ -4742,7 +5369,10 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
             children: [
               Text(
                 'Pilih Emotikon',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: FeedPalette.textPrimary),
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: FeedPalette.textPrimary),
               ),
               const SizedBox(height: 10),
               Expanded(
@@ -4768,7 +5398,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                       },
                       borderRadius: BorderRadius.circular(10),
                       child: Center(
-                        child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                        child:
+                            Text(emoji, style: const TextStyle(fontSize: 22)),
                       ),
                     );
                   },
@@ -4801,7 +5432,9 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
             child: Container(
               width: 40,
               height: 4,
-              decoration: BoxDecoration(color: FeedPalette.sheetHandle, borderRadius: BorderRadius.circular(10)),
+              decoration: BoxDecoration(
+                  color: FeedPalette.sheetHandle,
+                  borderRadius: BorderRadius.circular(10)),
             ),
           ),
           Padding(
@@ -4809,9 +5442,14 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Komentar & Diskusi', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: FeedPalette.textPrimary)),
+                Text('Komentar & Diskusi',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        color: FeedPalette.textPrimary)),
                 IconButton(
-                  icon: Icon(Icons.close_rounded, color: FeedPalette.textSecondary),
+                  icon: Icon(Icons.close_rounded,
+                      color: FeedPalette.textSecondary),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
@@ -4826,30 +5464,40 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   .eq('post_id', postIdNum)
                   .order('created_at', ascending: true),
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                  return Center(child: CircularProgressIndicator(color: FeedPalette.accent));
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
+                  return Center(
+                      child:
+                          CircularProgressIndicator(color: FeedPalette.accent));
                 }
                 final comments = snapshot.data ?? [];
                 if (comments.isEmpty) {
                   return Center(
-                    child: Text('Belum ada komentar. Tulis yang pertama!', style: TextStyle(color: FeedPalette.textSecondary, fontSize: 13)),
+                    child: Text('Belum ada komentar. Tulis yang pertama!',
+                        style: TextStyle(
+                            color: FeedPalette.textSecondary, fontSize: 13)),
                   );
                 }
                 return ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   itemCount: comments.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 14),
                   itemBuilder: (context, idx) {
                     final cData = comments[idx];
                     final cId = (cData['id'] ?? '').toString();
-                    final cAuthor = (cData['author_name'] ?? 'Sivitas').toString();
+                    final cAuthor =
+                        (cData['author_name'] ?? 'Sivitas').toString();
                     final cAuthorId = (cData['author_id'] ?? '').toString();
                     final cText = (cData['comment'] ?? '').toString();
                     final cTime = _formatCommentTime(cData['created_at']);
 
-                    final userReactions = Map<String, dynamic>.from(cData['user_reactions'] ?? {});
+                    final userReactions = Map<String, dynamic>.from(
+                        cData['user_reactions'] ?? {});
                     final rawUserReaction = userReactions[widget.currentUserId];
-                    final userReaction = rawUserReaction == null ? null : canonicalReaction(rawUserReaction.toString());
+                    final userReaction = rawUserReaction == null
+                        ? null
+                        : canonicalReaction(rawUserReaction.toString());
                     final hasReacted = userReaction != null;
                     final totalReactions = userReactions.length;
                     final reactionEmojis = userReactions.values
@@ -4898,13 +5546,16 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                       ),
                                       borderRadius: BorderRadius.circular(18),
                                       child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 14, vertical: 10),
                                         decoration: BoxDecoration(
                                           color: FeedPalette.surfaceHigh,
-                                          borderRadius: BorderRadius.circular(18),
+                                          borderRadius:
+                                              BorderRadius.circular(18),
                                         ),
                                         child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
                                             Text(
                                               cAuthor,
@@ -4932,25 +5583,43 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                         right: 6,
                                         bottom: -10,
                                         child: InkWell(
-                                          onTap: () => _showReactionPickerForComment(cId),
-                                          borderRadius: BorderRadius.circular(12),
+                                          onTap: () =>
+                                              _showReactionPickerForComment(
+                                                  cId),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
                                           child: Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
                                             decoration: BoxDecoration(
                                               color: FeedPalette.surfaceHigh,
-                                              borderRadius: BorderRadius.circular(12),
-                                              border: Border.all(color: FeedPalette.border, width: 0.8),
-                                              boxShadow: FeedPalette.floatingShadow,
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              border: Border.all(
+                                                  color: FeedPalette.border,
+                                                  width: 0.8),
+                                              boxShadow:
+                                                  FeedPalette.floatingShadow,
                                             ),
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                Text(reactionEmojis.take(3).join(''), style: const TextStyle(fontSize: 11)),
+                                                Text(
+                                                    reactionEmojis
+                                                        .take(3)
+                                                        .join(''),
+                                                    style: const TextStyle(
+                                                        fontSize: 11)),
                                                 if (totalReactions > 1) ...[
                                                   const SizedBox(width: 3),
                                                   Text(
                                                     '$totalReactions',
-                                                    style: TextStyle(fontSize: 10, color: FeedPalette.textSecondary, fontWeight: FontWeight.bold),
+                                                    style: TextStyle(
+                                                        fontSize: 10,
+                                                        color: FeedPalette
+                                                            .textSecondary,
+                                                        fontWeight:
+                                                            FontWeight.bold),
                                                   ),
                                                 ],
                                               ],
@@ -4961,28 +5630,43 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                   ],
                                 ),
                                 Padding(
-                                  padding: const EdgeInsets.only(left: 8, top: 6),
+                                  padding:
+                                      const EdgeInsets.only(left: 8, top: 6),
                                   child: Row(
                                     children: [
-                                      Text(cTime, style: TextStyle(fontSize: 11, color: FeedPalette.textSecondary, fontWeight: FontWeight.w500)),
+                                      Text(cTime,
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: FeedPalette.textSecondary,
+                                              fontWeight: FontWeight.w500)),
                                       const SizedBox(width: 14),
                                       InkWell(
                                         onTap: () {
-                                          if (userReactions.containsKey(widget.currentUserId)) {
-                                            _applyReaction(cId, userReactions[widget.currentUserId]);
+                                          if (userReactions.containsKey(
+                                              widget.currentUserId)) {
+                                            _applyReaction(
+                                                cId,
+                                                userReactions[
+                                                    widget.currentUserId]);
                                           } else {
                                             _applyReaction(cId, '👍');
                                           }
                                         },
-                                        onLongPress: () => _showReactionPickerForComment(cId),
+                                        onLongPress: () =>
+                                            _showReactionPickerForComment(cId),
                                         child: Padding(
-                                          padding: const EdgeInsets.symmetric(vertical: 2),
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 2),
                                           child: Text(
-                                            hasReacted ? '$userReaction ${reactionLabel(userReaction)}' : 'Suka',
+                                            hasReacted
+                                                ? '$userReaction ${reactionLabel(userReaction)}'
+                                                : 'Suka',
                                             style: TextStyle(
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.bold,
-                                              color: hasReacted ? reactionColor(userReaction) : FeedPalette.textSecondary,
+                                              color: hasReacted
+                                                  ? reactionColor(userReaction)
+                                                  : FeedPalette.textSecondary,
                                             ),
                                           ),
                                         ),
@@ -4991,7 +5675,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                       InkWell(
                                         onTap: () => _triggerReply(cAuthor),
                                         child: Padding(
-                                          padding: const EdgeInsets.symmetric(vertical: 2),
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 2),
                                           child: Text(
                                             'Balas',
                                             style: TextStyle(
@@ -5030,7 +5715,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                 shrinkWrap: true,
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 itemCount: _mentionSuggestions.length,
-                separatorBuilder: (_, __) => const Divider(height: 1, indent: 50),
+                separatorBuilder: (_, __) =>
+                    const Divider(height: 1, indent: 50),
                 itemBuilder: (context, idx) {
                   final u = _mentionSuggestions[idx];
                   final name = (u['name'] ?? 'Civitas').toString();
@@ -5040,7 +5726,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                   return InkWell(
                     onTap: () => _selectMention(u),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 7),
                       child: Row(
                         children: [
                           UserAvatar(
@@ -5090,11 +5777,15 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
               color: FeedPalette.accentSoft,
               child: Row(
                 children: [
-                  Icon(Icons.reply_rounded, size: 16, color: FeedPalette.accent),
+                  Icon(Icons.reply_rounded,
+                      size: 16, color: FeedPalette.accent),
                   const SizedBox(width: 8),
                   Text(
                     'Membalas ke $_replyingToAuthor...',
-                    style: TextStyle(fontSize: 12, color: FeedPalette.accent, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: FeedPalette.accent,
+                        fontWeight: FontWeight.bold),
                   ),
                   const Spacer(),
                   InkWell(
@@ -5104,7 +5795,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                         _ctrl.clear();
                       });
                     },
-                    child: Icon(Icons.close_rounded, size: 18, color: FeedPalette.accent),
+                    child: Icon(Icons.close_rounded,
+                        size: 18, color: FeedPalette.accent),
                   ),
                 ],
               ),
@@ -5136,12 +5828,17 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                           child: TextField(
                             controller: _ctrl,
                             focusNode: _focus,
-                            style: TextStyle(fontSize: 13.5, color: FeedPalette.textPrimary),
+                            style: TextStyle(
+                                fontSize: 13.5, color: FeedPalette.textPrimary),
                             decoration: InputDecoration(
-                              hintText: _replyingToAuthor != null ? 'Tulis balasan...' : 'Tulis komentar...',
-                              hintStyle: TextStyle(fontSize: 12.5, color: FeedPalette.textMuted),
+                              hintText: _replyingToAuthor != null
+                                  ? 'Tulis balasan...'
+                                  : 'Tulis komentar...',
+                              hintStyle: TextStyle(
+                                  fontSize: 12.5, color: FeedPalette.textMuted),
                               border: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 9),
                             ),
                           ),
                         ),
@@ -5150,7 +5847,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                           borderRadius: BorderRadius.circular(16),
                           child: Padding(
                             padding: const EdgeInsets.all(6),
-                            child: Icon(Icons.sentiment_satisfied_alt_rounded, color: FeedPalette.textSecondary, size: 20),
+                            child: Icon(Icons.sentiment_satisfied_alt_rounded,
+                                color: FeedPalette.textSecondary, size: 20),
                           ),
                         ),
                         const SizedBox(width: 4),
@@ -5188,12 +5886,14 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                           .select('comments_count')
                           .eq('id', postIdNum)
                           .maybeSingle();
-                      final currentCount = int.tryParse(postRes?['comments_count']?.toString() ?? '0') ?? 0;
+                      final currentCount = int.tryParse(
+                              postRes?['comments_count']?.toString() ?? '0') ??
+                          0;
                       await client
                           .from('feed_posts')
-                          .update({'comments_count': currentCount + 1})
-                          .eq('id', postIdNum);
-                      // --- LOGIKA NOTIFIKASI ALA FACEBOOK (SESUAI SKEMA DATABASE STIELM) ---
+                          .update({'comments_count': currentCount + 1}).eq(
+                              'id', postIdNum);
+                      // --- LOGIKA NOTIFIKASI ALA FACEBOOK (SESUAI SKEMA DATABASE LAIFA) ---
                       try {
                         String targetOwnerId = widget.postAuthorId.trim();
                         String targetOwnerName = widget.postAuthorName.trim();
@@ -5205,8 +5905,10 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                               .eq('id', postIdNum)
                               .maybeSingle();
                           if (p != null) {
-                            targetOwnerId = (p['author_id'] ?? '').toString().trim();
-                            targetOwnerName = (p['author_name'] ?? '').toString().trim();
+                            targetOwnerId =
+                                (p['author_id'] ?? '').toString().trim();
+                            targetOwnerName =
+                                (p['author_name'] ?? '').toString().trim();
                           }
                         }
 
@@ -5214,10 +5916,15 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                         final Set<String> sentRecipients = {};
 
                         // 1. Notifikasi ke pemilik postingan (jika orang lain yang berkomentar)
-                        if (targetOwnerId.isNotEmpty && targetOwnerId != widget.currentUserId) {
+                        if (targetOwnerId.isNotEmpty &&
+                            targetOwnerId != widget.currentUserId) {
                           final bool isOwnerTagged = text.contains('@') &&
-                              ((targetOwnerName.isNotEmpty && text.toLowerCase().contains('@${targetOwnerName.toLowerCase()}')) ||
-                               (replyTarget != null && replyTarget.toLowerCase() == targetOwnerName.toLowerCase()));
+                              ((targetOwnerName.isNotEmpty &&
+                                      text.toLowerCase().contains(
+                                          '@${targetOwnerName.toLowerCase()}')) ||
+                                  (replyTarget != null &&
+                                      replyTarget.toLowerCase() ==
+                                          targetOwnerName.toLowerCase()));
 
                           notifs.add({
                             'recipient_id': targetOwnerId,
@@ -5233,7 +5940,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                         }
 
                         // 2. Deteksi mention @Nama atau reply ke orang lain
-                        if (text.contains('@') || (replyTarget != null && replyTarget.isNotEmpty)) {
+                        if (text.contains('@') ||
+                            (replyTarget != null && replyTarget.isNotEmpty)) {
                           // Prioritas A: Cek riwayat komentar postingan ini
                           final commentsRes = await client
                               .from('feed_comments')
@@ -5242,16 +5950,23 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                               .limit(50);
 
                           for (final c in (commentsRes as List)) {
-                            final cId = (c['author_id'] ?? '').toString().trim();
-                            final cName = (c['author_name'] ?? '').toString().trim();
+                            final cId =
+                                (c['author_id'] ?? '').toString().trim();
+                            final cName =
+                                (c['author_name'] ?? '').toString().trim();
 
                             if (cId.isNotEmpty &&
                                 cId != widget.currentUserId &&
                                 !sentRecipients.contains(cId)) {
                               bool isMentioned = false;
-                              if (replyTarget != null && replyTarget.toLowerCase() == cName.toLowerCase()) {
+                              if (replyTarget != null &&
+                                  replyTarget.toLowerCase() ==
+                                      cName.toLowerCase()) {
                                 isMentioned = true;
-                              } else if (cName.isNotEmpty && text.toLowerCase().contains('@${cName.toLowerCase()}')) {
+                              } else if (cName.isNotEmpty &&
+                                  text
+                                      .toLowerCase()
+                                      .contains('@${cName.toLowerCase()}')) {
                                 isMentioned = true;
                               }
 
@@ -5264,7 +5979,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                   'post_id': widget.postId.toString(),
                                   'comment': text,
                                   'is_read': false,
-                                  'created_at': DateTime.now().toIso8601String(),
+                                  'created_at':
+                                      DateTime.now().toIso8601String(),
                                 });
                                 sentRecipients.add(cId);
                               }
@@ -5281,14 +5997,18 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                   .limit(100);
 
                               for (final prof in (profilesRes as List)) {
-                                final pId = (prof['npm'] ?? '').toString().trim();
-                                final pName = (prof['name'] ?? '').toString().trim();
+                                final pId =
+                                    (prof['npm'] ?? '').toString().trim();
+                                final pName =
+                                    (prof['name'] ?? '').toString().trim();
 
                                 if (pId.isNotEmpty &&
                                     pId != widget.currentUserId &&
                                     !sentRecipients.contains(pId) &&
                                     pName.isNotEmpty &&
-                                    text.toLowerCase().contains('@${pName.toLowerCase()}')) {
+                                    text
+                                        .toLowerCase()
+                                        .contains('@${pName.toLowerCase()}')) {
                                   notifs.add({
                                     'recipient_id': pId,
                                     'sender_id': widget.currentUserId,
@@ -5297,7 +6017,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                                     'post_id': widget.postId.toString(),
                                     'comment': text,
                                     'is_read': false,
-                                    'created_at': DateTime.now().toIso8601String(),
+                                    'created_at':
+                                        DateTime.now().toIso8601String(),
                                   });
                                   sentRecipients.add(pId);
                                 }
@@ -5307,9 +6028,11 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                         }
 
                         if (notifs.isNotEmpty) {
-                          debugPrint('🚀 [NOTIFIKASI] Mengirim ${notifs.length} data: $notifs');
+                          debugPrint(
+                              '🚀 [NOTIFIKASI] Mengirim ${notifs.length} data: $notifs');
                           await client.from('notifications').insert(notifs);
-                          debugPrint('🎉 [NOTIFIKASI BERHASIL DISIMPAN KE SUPABASE]');
+                          debugPrint(
+                              '🎉 [NOTIFIKASI BERHASIL DISIMPAN KE SUPABASE]');
                         }
                       } catch (err, stack) {
                         debugPrint('❌ [NOTIFIKASI GAGAL]: $err');
@@ -5326,7 +6049,8 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
                       color: FeedPalette.accentSolid,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(Icons.send_rounded, color: Colors.white, size: 16),
+                    child: const Icon(Icons.send_rounded,
+                        color: Colors.white, size: 16),
                   ),
                 ),
               ],
@@ -5336,7 +6060,6 @@ class _FullCommentSheetState extends State<FullCommentSheet> {
       ),
     );
   }
-
 }
 
 class DedicatedVideoPage extends StatefulWidget {
@@ -5387,31 +6110,37 @@ class _DedicatedVideoPageState extends State<DedicatedVideoPage> {
     // feedScoped: halaman ini di-push, jadi ia tidak mewarisi tema linimasa.
     // Tanpa pembungkus ini latar Scaffold-nya putih (tema aplikasi) dan kolom
     // komentar di bawahnya tampak sebagai panel gelap di atas halaman putih.
-    return feedScoped(context, Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF0D47A1),
-        foregroundColor: Colors.white,
-        title: Text(widget.postData['author_name'] ?? 'Video YouTube'),
-      ),
-      body: Column(
-        children: [
-          AspectRatio(aspectRatio: 16 / 9, child: YoutubePlayer(controller: _controller)),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: SmartVideoTitleDisplay(content: widget.postData['content'] ?? '', videoId: widget.videoId),
+    return feedScoped(
+        context,
+        Scaffold(
+          appBar: AppBar(
+            backgroundColor: const Color(0xFF0D47A1),
+            foregroundColor: Colors.white,
+            title: Text(widget.postData['author_name'] ?? 'Video YouTube'),
           ),
-          const Divider(),
-          Expanded(
-            child: FullCommentSheet(
-              postId: widget.postId,
-              currentUserId: widget.currentUserId,
-              currentUserName: widget.currentUserName,
-              currentUserRole: widget.currentUserRole,
-            ),
+          body: Column(
+            children: [
+              AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: YoutubePlayer(controller: _controller)),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: SmartVideoTitleDisplay(
+                    content: widget.postData['content'] ?? '',
+                    videoId: widget.videoId),
+              ),
+              const Divider(),
+              Expanded(
+                child: FullCommentSheet(
+                  postId: widget.postId,
+                  currentUserId: widget.currentUserId,
+                  currentUserName: widget.currentUserName,
+                  currentUserRole: widget.currentUserRole,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-    ));
+        ));
   }
 }
 
@@ -5453,30 +6182,34 @@ class _DedicatedTiktokPageState extends State<DedicatedTiktokPage> {
   @override
   Widget build(BuildContext context) {
     // feedScoped — alasan yang sama dengan DedicatedVideoPage.
-    return feedScoped(context, Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: const Text('Video TikTok'),
-      ),
-      body: Column(
-        children: [
-          SizedBox(
-            height: 300,
-            child: _webViewController != null ? WebViewWidget(controller: _webViewController!) : const SizedBox(),
+    return feedScoped(
+        context,
+        Scaffold(
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            foregroundColor: Colors.white,
+            title: const Text('Video TikTok'),
           ),
-          const Divider(),
-          Expanded(
-            child: FullCommentSheet(
-              postId: widget.postId,
-              currentUserId: widget.currentUserId,
-              currentUserName: widget.currentUserName,
-              currentUserRole: widget.currentUserRole,
-            ),
+          body: Column(
+            children: [
+              SizedBox(
+                height: 300,
+                child: _webViewController != null
+                    ? WebViewWidget(controller: _webViewController!)
+                    : const SizedBox(),
+              ),
+              const Divider(),
+              Expanded(
+                child: FullCommentSheet(
+                  postId: widget.postId,
+                  currentUserId: widget.currentUserId,
+                  currentUserName: widget.currentUserName,
+                  currentUserRole: widget.currentUserRole,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-    ));
+        ));
   }
 }
 

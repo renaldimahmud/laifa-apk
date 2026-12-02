@@ -12,7 +12,7 @@
 // 3. Hanya tautan http/https yang dianggap aman dibuka.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/models/ppkpt_report.dart';
+import 'package:laifa/models/ppkpt_report.dart';
 
 Map<String, dynamic> baris({
   dynamic id = 7,

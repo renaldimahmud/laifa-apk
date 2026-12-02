@@ -16,7 +16,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/sticker_rules.dart';
+import 'package:laifa/utils/sticker_rules.dart';
 
 /// Kepala berkas yang sungguhan, bukan karangan: satu-satunya cara menebak
 /// jenis gambar adalah membaca beberapa byte pertamanya.

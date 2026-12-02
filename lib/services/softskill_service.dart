@@ -8,15 +8,18 @@
 //
 // Kontrak aksi GAS ada di komentar `ApiConstants.gasSoftskillUrl`.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../constants/api_constants.dart';
 import '../models/softskill.dart';
 import '../utils/prodi_rules.dart';
+import '../utils/softskill_katalog.dart';
 
 class SoftskillException implements Exception {
   final String pesan;
@@ -53,6 +56,7 @@ class SoftskillService extends ChangeNotifier {
 
   static const String _kunciDemo = 'softskill_demo_v1';
   static const String _kunciSeedFiksi = 'softskill_demo_seed_fiksi_v1';
+  static const String _kunciBobotDemo = 'softskill_demo_bobot_v1';
 
   List<MasterKegiatan> _master = [];
   List<TransaksiSoftskill> _riwayat = [];
@@ -107,8 +111,9 @@ class SoftskillService extends ChangeNotifier {
 
     try {
       if (modeDemo) {
-        _master = List<MasterKegiatan>.of(_demoMaster);
-        _syarat = SyaratSoftskill.bawaan;
+        final prefs = await SharedPreferences.getInstance();
+        _master = await _masterDemo(prefs);
+        _syarat = SyaratSoftskill.untukProdi(prodi);
         final semua = await _muatDemo(npm: npm, nama: nama, prodi: prodi);
         _riwayat = semua.where((t) => t.mahasiswaNpm == npm).toList()
           ..sort(_urutTerbaru);
@@ -119,7 +124,7 @@ class SoftskillService extends ChangeNotifier {
           'npm': npm,
         });
         _master = _bacaMaster(masterData);
-        _syarat = _bacaSyarat(masterData);
+        _syarat = _bacaSyarat(masterData, prodi);
         final riwayatData = await _kirim('softskill_riwayat', {
           'npm': npm,
           'prodi': prodi,
@@ -134,12 +139,16 @@ class SoftskillService extends ChangeNotifier {
     }
   }
 
-  Future<void> muatMaster({String? prodi, String? npm}) async {
+  Future<void> muatMaster({
+    String? prodi,
+    String? npm,
+    bool semua = false,
+  }) async {
     if (modeDemo) {
-      if (_master.isEmpty) {
-        _master = List<MasterKegiatan>.of(_demoMaster);
-        notifyListeners();
-      }
+      final prefs = await SharedPreferences.getInstance();
+      _master = await _masterDemo(prefs);
+      _syarat = SyaratSoftskill.untukProdi(prodi ?? '');
+      notifyListeners();
       return;
     }
 
@@ -147,13 +156,45 @@ class SoftskillService extends ChangeNotifier {
       final data = await _kirim('softskill_master', {
         'prodi': prodi ?? '',
         'npm': npm ?? '',
+        'semua': semua,
       });
       _master = _bacaMaster(data);
-      _syarat = _bacaSyarat(data);
+      _syarat = _bacaSyarat(data, prodi ?? '');
       notifyListeners();
     } catch (e) {
       _galat = _pesanRingkas(e);
       notifyListeners();
+    }
+  }
+
+  /// Mengambil ulang HANYA riwayat, tanpa master kegiatan.
+  ///
+  /// Dipakai dashboard yang sudah terbuka ketika dosen menyetujui pengajuan:
+  /// total poin bertambah dalam beberapa detik tanpa perlu menutup layar dan
+  /// tanpa mengunduh ulang 52 kegiatan.
+  Future<void> muatRiwayatSaja({
+    required String npm,
+    String? prodi,
+  }) async {
+    if (modeDemo) {
+      final prefs = await SharedPreferences.getInstance();
+      final semua = await _bacaDemo(prefs);
+      _riwayat = semua.where((t) => t.mahasiswaNpm == npm).toList()
+        ..sort(_urutTerbaru);
+      notifyListeners();
+      return;
+    }
+
+    try {
+      final data = await _kirim('softskill_riwayat', {
+        'npm': npm,
+        'prodi': prodi ?? '',
+      });
+      _riwayat = _bacaTransaksi(data);
+      notifyListeners();
+    } catch (e) {
+      // Kegagalan penyegaran latar tidak boleh menutupi data yang sudah ada.
+      debugPrint('⚠️ Penyegaran riwayat softskill gagal: $e');
     }
   }
 
@@ -200,20 +241,39 @@ class SoftskillService extends ChangeNotifier {
   /// biasanya hanya memuat pengajuan terbaru, bukan seluruh riwayat yang
   /// disetujui. Bila GAS belum menyediakan aksi itu, hitungan lokal dipakai
   /// sebagai cadangan.
-  Future<ProgresSoftskill> progresMahasiswa(String npm) async {
+  Future<ProgresSoftskill> progresMahasiswa(
+    String npm, {
+    String? prodi,
+  }) async {
+    // Syarat milik prodi mahasiswa yang sedang dibuka, bukan syarat milik
+    // pengguna yang login. Tanpa ini dashboard dosen memakai angka bawaan 45
+    // untuk mahasiswa S1 yang wajib 60.
+    final syaratLokal = SyaratSoftskill.untukProdi(prodi ?? '');
+
     if (modeDemo) {
       final prefs = await SharedPreferences.getInstance();
       final semua = await _bacaDemo(prefs);
       return ProgresSoftskill.hitung(
         semua.where((t) => t.mahasiswaNpm == npm),
-        syarat: _syarat,
+        syarat: syaratLokal,
       );
     }
 
     try {
-      final data = await _kirim('softskill_progres', {'npm': npm});
+      final data = await _kirim('softskill_progres', {
+        'npm': npm,
+        'prodi': prodi ?? '',
+      });
+      final syaratServer = (data is Map && data.containsKey('syarat'))
+          ? SyaratSoftskill.dariJson(data['syarat'])
+              .denganTotalMinimal(prodi ?? '')
+          : syaratLokal;
+
       if (data is List) {
-        return ProgresSoftskill.hitung(_bacaTransaksi(data), syarat: _syarat);
+        return ProgresSoftskill.hitung(
+          _bacaTransaksi(data),
+          syarat: syaratServer,
+        );
       }
       if (data is Map) {
         final peta = data['poin'] is Map
@@ -224,13 +284,16 @@ class SoftskillService extends ChangeNotifier {
           tridarma: ambil('tridarma'),
           organisasi: ambil('organisasi'),
           tasawuf: ambil('tasawuf'),
-          syarat: _syarat,
+          syarat: syaratServer,
         );
       }
     } catch (e) {
       debugPrint('⚠️ softskill_progres gagal, memakai data lokal: $e');
     }
-    return progresUntuk(npm);
+    return ProgresSoftskill.hitung(
+      _riwayat.where((t) => t.mahasiswaNpm == npm),
+      syarat: syaratLokal,
+    );
   }
 
   // ==========================================================================
@@ -488,12 +551,142 @@ class SoftskillService extends ChangeNotifier {
       final t = _bacaSatuTransaksi(data);
       if (t != null) _gantiLokal(t);
       notifyListeners();
+
+      // Notifikasi tidak boleh menahan atau menggagalkan verifikasi: kalau
+      // Supabase sedang tidak bisa dihubungi, keputusan di GAS tetap sah.
+      unawaited(
+        _beritahuMahasiswa(
+          transaksi: t ?? transaksi,
+          aksi: aksi,
+          poin: aksi == SoftskillStatus.disetujui
+              ? (poin ?? transaksi.poinDiajukan)
+              : null,
+          catatan: catatan,
+          verifikatorNpm: verifikatorNpm,
+          verifikatorNama: verifikatorNama,
+        ),
+      );
+
       return SoftskillHasil.sukses(
         _pesanVerifikasi(aksi, t ?? transaksi),
         transaksi: t,
       );
     } catch (e) {
       return SoftskillHasil.gagal(_pesanRingkas(e));
+    }
+  }
+
+  /// Hak prerogatif super admin: mengubah bobot MAK sebuah kegiatan.
+  ///
+  /// Yang berubah hanya master untuk pengajuan BERIKUTNYA. Transaksi yang
+  /// sudah diputus tetap memakai poin final yang tercatat — mengubah riwayat
+  /// akan membuat poin mahasiswa berubah diam-diam.
+  Future<SoftskillHasil> ubahBobot({
+    required String kegiatanId,
+    required int poin,
+    required String superAdminNama,
+    required String superAdminNpm,
+  }) async {
+    if (poin < kPoinMinSoftskill || poin > kPoinMaksSoftskill) {
+      return SoftskillHasil.gagal(
+        'Bobot MAK harus antara $kPoinMinSoftskill dan $kPoinMaksSoftskill.',
+      );
+    }
+    final id = kegiatanId.trim();
+    if (id.isEmpty) return SoftskillHasil.gagal('Kegiatan tidak dikenal.');
+
+    if (modeDemo) {
+      final prefs = await SharedPreferences.getInstance();
+      final peta = _bacaBobotDemo(prefs);
+      peta[id] = poin;
+      await prefs.setString(_kunciBobotDemo, jsonEncode(peta));
+      _master = await _masterDemo(prefs);
+      notifyListeners();
+      return SoftskillHasil.sukses(
+        'Bobot MAK diperbarui menjadi $poin poin (mode demo).',
+      );
+    }
+
+    try {
+      final data = await _kirim('admin_softskill_ubah_bobot', {
+        'kegiatan_id': id,
+        'poin': poin,
+        'super_admin_nama': superAdminNama,
+        'super_admin_npm': superAdminNpm,
+      });
+      final daftar = _bacaMaster(data);
+      if (daftar.isNotEmpty) {
+        _master = daftar;
+      } else {
+        _master = [
+          for (final k in _master) k.id == id ? k.copyWith(poin: poin) : k,
+        ];
+      }
+      notifyListeners();
+      return SoftskillHasil.sukses('Bobot MAK diperbarui menjadi $poin poin.');
+    } catch (e) {
+      return SoftskillHasil.gagal(_pesanRingkas(e));
+    }
+  }
+
+  /// Mengirim pengingat softskill ke banyak mahasiswa sekaligus.
+  ///
+  /// [pesanPerNpm] sudah dipersonalisasi pemanggil (nama, poin saat ini, dan
+  /// target prodi berbeda tiap mahasiswa). Notifikasi masuk ke tabel yang sama
+  /// dengan hasil review, sehingga muncul di lonceng, Warta & Notifikasi, dan
+  /// balon Android — tanpa membuka chat privat.
+  Future<SoftskillHasil> kirimPengingat({
+    required Map<String, String> pesanPerNpm,
+    required String pengirimNpm,
+    required String pengirimNama,
+  }) async {
+    final bersih = <MapEntry<String, String>>[];
+    pesanPerNpm.forEach((npm, pesan) {
+      final n = npm.trim();
+      final p = pesan.trim();
+      if (n.isNotEmpty && p.isNotEmpty) bersih.add(MapEntry(n, p));
+    });
+    if (bersih.isEmpty) {
+      return SoftskillHasil.gagal('Tidak ada mahasiswa yang dipilih.');
+    }
+
+    if (modeDemo) {
+      return SoftskillHasil.sukses(
+        'Mode demo: pengingat untuk ${bersih.length} mahasiswa tidak dikirim '
+        'ke server.',
+      );
+    }
+
+    final sekarang = DateTime.now().toIso8601String();
+    final baris = [
+      for (final e in bersih)
+        {
+          'recipient_id': e.key,
+          'sender_id': pengirimNpm,
+          'sender_name': pengirimNama,
+          'type': 'softskill_pengingat',
+          'comment': e.value,
+          'is_read': false,
+          'created_at': sekarang,
+        },
+    ];
+
+    try {
+      // PostgREST nyaman dengan batch kecil; pecah supaya satu pengingat massal
+      // tidak menjadi satu permintaan raksasa yang mudah timeout.
+      for (var i = 0; i < baris.length; i += 200) {
+        final akhir = (i + 200 < baris.length) ? i + 200 : baris.length;
+        await Supabase.instance.client
+            .from('notifications')
+            .insert(baris.sublist(i, akhir));
+      }
+      return SoftskillHasil.sukses(
+        'Pengingat terkirim ke ${baris.length} mahasiswa.',
+      );
+    } catch (e) {
+      return SoftskillHasil.gagal(
+        'Pengingat gagal dikirim: ${_pesanRingkas(e)}',
+      );
     }
   }
 
@@ -507,6 +700,7 @@ class SoftskillService extends ChangeNotifier {
     if (!modeDemo) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kunciDemo);
+    await prefs.remove(_kunciBobotDemo);
     for (final kunci in prefs.getKeys().toList()) {
       if (kunci.startsWith('softskill_demo_seed_')) {
         await prefs.remove(kunci);
@@ -552,9 +746,7 @@ class SoftskillService extends ChangeNotifier {
       if (response.statusCode == 301 || response.statusCode == 302) {
         final location = response.headers['location'];
         if (location != null && location.isNotEmpty) {
-          response = await client
-              .get(Uri.parse(location))
-              .timeout(batasWaktu);
+          response = await client.get(Uri.parse(location)).timeout(batasWaktu);
         }
       }
 
@@ -604,14 +796,15 @@ class SoftskillService extends ChangeNotifier {
         .toList(growable: false);
   }
 
-  SyaratSoftskill _bacaSyarat(dynamic data) {
+  SyaratSoftskill _bacaSyarat(dynamic data, String prodi) {
+    final bawaanProdi = SyaratSoftskill.untukProdi(prodi);
     if (data is Map && data.containsKey('syarat')) {
-      return SyaratSoftskill.dariJson(data['syarat']);
+      return SyaratSoftskill.dariJson(data['syarat']).denganTotalMinimal(prodi);
     }
     if (data is Map && data.containsKey('min_poin')) {
-      return SyaratSoftskill.dariJson(data);
+      return SyaratSoftskill.dariJson(data).denganTotalMinimal(prodi);
     }
-    return SyaratSoftskill.bawaan;
+    return bawaanProdi;
   }
 
   List<TransaksiSoftskill> _bacaTransaksi(dynamic data) {
@@ -657,97 +850,36 @@ class SoftskillService extends ChangeNotifier {
   // DATA DEMO
   // ==========================================================================
 
-  static const List<MasterKegiatan> _demoMaster = <MasterKegiatan>[
-    // Tridarma PT
-    MasterKegiatan(
-      id: 'demo-m1',
-      kategori: SoftskillKategori.tridarma,
-      nama: 'Seminar Nasional Keuangan & Perbankan',
-      penyelenggara: 'STIE Latifah Mubarokiyah',
-      poin: 10,
-    ),
-    MasterKegiatan(
-      id: 'demo-m2',
-      kategori: SoftskillKategori.tridarma,
-      nama: 'Workshop Metodologi Riset',
-      penyelenggara: 'LPPM STIELM',
-      poin: 8,
-    ),
-    MasterKegiatan(
-      id: 'demo-m3',
-      kategori: SoftskillKategori.tridarma,
-      nama: 'Pengabdian Masyarakat',
-      penyelenggara: 'LPPM STIELM',
-      poin: 15,
-    ),
-    MasterKegiatan(
-      id: 'demo-m4',
-      kategori: SoftskillKategori.tridarma,
-      nama: 'Magang / Praktik Kerja Lapangan',
-      penyelenggara: 'Mitra Industri',
-      poin: 10,
-    ),
+  /// Master untuk mode demo: katalog resmi, ditimpa bobot yang pernah diubah
+  /// super admin di HP ini. Katalog sendiri tetap `const` dan tidak berubah.
+  Future<List<MasterKegiatan>> _masterDemo(SharedPreferences prefs) async {
+    final bobot = _bacaBobotDemo(prefs);
+    if (bobot.isEmpty) return List<MasterKegiatan>.of(katalogSoftskillResmi);
+    return [
+      for (final k in katalogSoftskillResmi)
+        bobot.containsKey(k.id) ? k.copyWith(poin: bobot[k.id]) : k,
+    ];
+  }
 
-    // Organisasi Kemahasiswaan
-    MasterKegiatan(
-      id: 'demo-m5',
-      kategori: SoftskillKategori.organisasi,
-      nama: 'Pengurus Himpunan Mahasiswa',
-      penyelenggara: 'HIMA',
-      poin: 15,
-    ),
-    MasterKegiatan(
-      id: 'demo-m6',
-      kategori: SoftskillKategori.organisasi,
-      nama: 'Panitia Kegiatan Kampus',
-      penyelenggara: 'Kemahasiswaan',
-      poin: 8,
-    ),
-    MasterKegiatan(
-      id: 'demo-m7',
-      kategori: SoftskillKategori.organisasi,
-      nama: 'Anggota Unit Kegiatan Mahasiswa',
-      penyelenggara: 'UKM',
-      poin: 5,
-    ),
-    MasterKegiatan(
-      id: 'demo-m8',
-      kategori: SoftskillKategori.organisasi,
-      nama: 'Rapat Anggota Tahunan',
-      penyelenggara: 'HIMA',
-      poin: 2,
-    ),
-
-    // Pendidikan Tasawuf
-    MasterKegiatan(
-      id: 'demo-m9',
-      kategori: SoftskillKategori.tasawuf,
-      nama: 'Pelatihan Tasawuf Angkatan',
-      penyelenggara: 'PPKPT',
-      poin: 20,
-    ),
-    MasterKegiatan(
-      id: 'demo-m10',
-      kategori: SoftskillKategori.tasawuf,
-      nama: 'Kajian Rutin Tasawuf',
-      penyelenggara: 'PPKPT',
-      poin: 5,
-    ),
-    MasterKegiatan(
-      id: 'demo-m11',
-      kategori: SoftskillKategori.tasawuf,
-      nama: 'Retreat Spiritual',
-      penyelenggara: 'PPKPT',
-      poin: 10,
-    ),
-    MasterKegiatan(
-      id: 'demo-m12',
-      kategori: SoftskillKategori.tasawuf,
-      nama: 'Khataman Al-Qur\'an',
-      penyelenggara: 'PPKPT',
-      poin: 5,
-    ),
-  ];
+  Map<String, int> _bacaBobotDemo(SharedPreferences prefs) {
+    final mentah = prefs.getString(_kunciBobotDemo);
+    if (mentah == null || mentah.trim().isEmpty) return <String, int>{};
+    try {
+      final data = jsonDecode(mentah);
+      if (data is! Map) return <String, int>{};
+      final hasil = <String, int>{};
+      data.forEach((kunci, nilai) {
+        final n = int.tryParse('${nilai ?? ''}'.trim());
+        if (kunci.toString().trim().isNotEmpty && n != null && n > 0) {
+          hasil[kunci.toString()] = n;
+        }
+      });
+      return hasil;
+    } catch (e) {
+      debugPrint('⚠️ Simpanan bobot demo rusak, diabaikan: $e');
+      return <String, int>{};
+    }
+  }
 
   Future<List<TransaksiSoftskill>> _muatDemo({
     required String npm,
@@ -773,104 +905,99 @@ class SoftskillService extends ChangeNotifier {
     final prodiTampil = prodi.trim().isEmpty ? kJudulKp : prodi.trim();
     final sekarang = DateTime.now();
 
-    semua.addAll([
-      TransaksiSoftskill(
-        id: 'demo-$npm-1',
+    MasterKegiatan cari(String id) =>
+        katalogSoftskillResmi.firstWhere((k) => k.id == id);
+
+    TransaksiSoftskill buat({
+      required String id,
+      required MasterKegiatan kegiatan,
+      required SoftskillStatus status,
+      required int semester,
+      required String tahun,
+      required int hariLalu,
+      String? buktiNama,
+      String? catatanMahasiswa,
+      String? catatanVerifikator,
+      String? verifikator,
+    }) {
+      return TransaksiSoftskill(
+        id: id,
         mahasiswaNpm: npm,
         mahasiswaNama: nama,
         prodi: prodiTampil,
-        kegiatanId: 'demo-m1',
-        kategori: SoftskillKategori.tridarma,
-        namaKegiatan: 'Seminar Nasional Keuangan & Perbankan',
-        poinDiajukan: 10,
-        poinFinal: 10,
+        kegiatanId: kegiatan.id,
+        kategori: kegiatan.kategori,
+        namaKegiatan: kegiatan.nama,
+        poinDiajukan: kegiatan.poin,
+        poinFinal: status == SoftskillStatus.disetujui ? kegiatan.poin : null,
+        status: status,
+        semester: semester,
+        tahunAkademik: tahun,
+        tanggalKegiatan: sekarang.subtract(Duration(days: hariLalu + 2)),
+        buktiNama: buktiNama,
+        catatanMahasiswa: catatanMahasiswa,
+        catatanVerifikator: catatanVerifikator,
+        verifikatorNama: verifikator,
+        createdAt: sekarang.subtract(Duration(days: hariLalu)),
+        updatedAt: sekarang.subtract(Duration(days: hariLalu)),
+      );
+    }
+
+    semua.addAll([
+      buat(
+        id: 'demo-$npm-1',
+        kegiatan: cari('TRD-MKL-NAS'),
         status: SoftskillStatus.disetujui,
         semester: 5,
-        tahunAkademik: '2025/2026',
-        tanggalKegiatan: sekarang.subtract(const Duration(days: 42)),
+        tahun: '2025/2026',
+        hariLalu: 40,
         buktiNama: 'sertifikat-seminar.pdf',
         catatanMahasiswa: 'Sertifikat terlampir.',
         catatanVerifikator: 'Sesuai dengan daftar peserta.',
-        verifikatorNama: 'Dr. Ahmad Syarif',
-        createdAt: sekarang.subtract(const Duration(days: 40)),
-        updatedAt: sekarang.subtract(const Duration(days: 38)),
+        verifikator: 'Dr. Ahmad Syarif',
       ),
-      TransaksiSoftskill(
+      buat(
         id: 'demo-$npm-2',
-        mahasiswaNpm: npm,
-        mahasiswaNama: nama,
-        prodi: prodiTampil,
-        kegiatanId: 'demo-m5',
-        kategori: SoftskillKategori.organisasi,
-        namaKegiatan: 'Pengurus Himpunan Mahasiswa',
-        poinDiajukan: 15,
-        poinFinal: 15,
+        kegiatan: cari('ORG-ANGGOTA-KETUA'),
         status: SoftskillStatus.disetujui,
         semester: 5,
-        tahunAkademik: '2025/2026',
-        tanggalKegiatan: sekarang.subtract(const Duration(days: 80)),
+        tahun: '2025/2026',
+        hariLalu: 78,
         buktiNama: 'sk-hima.pdf',
         catatanVerifikator: 'SK pengurus sah.',
-        verifikatorNama: 'Dr. Ahmad Syarif',
-        createdAt: sekarang.subtract(const Duration(days: 78)),
-        updatedAt: sekarang.subtract(const Duration(days: 75)),
+        verifikator: 'Dr. Ahmad Syarif',
       ),
-      TransaksiSoftskill(
+      buat(
         id: 'demo-$npm-3',
-        mahasiswaNpm: npm,
-        mahasiswaNama: nama,
-        prodi: prodiTampil,
-        kegiatanId: 'demo-m11',
-        kategori: SoftskillKategori.tasawuf,
-        namaKegiatan: 'Retreat Spiritual',
-        poinDiajukan: 10,
-        poinFinal: 10,
+        kegiatan: cari('TSW-MANAKIBAN-MANQOBAH'),
         status: SoftskillStatus.disetujui,
         semester: 4,
-        tahunAkademik: '2025/2026',
-        tanggalKegiatan: sekarang.subtract(const Duration(days: 120)),
-        buktiNama: 'sertifikat-retreat.pdf',
-        verifikatorNama: 'Ust. Hasan Basri',
-        createdAt: sekarang.subtract(const Duration(days: 118)),
-        updatedAt: sekarang.subtract(const Duration(days: 115)),
+        tahun: '2025/2026',
+        hariLalu: 118,
+        buktiNama: 'sertifikat-manakiban.pdf',
+        verifikator: 'Ust. Hasan Basri',
       ),
-      TransaksiSoftskill(
+      buat(
         id: 'demo-$npm-4',
-        mahasiswaNpm: npm,
-        mahasiswaNama: nama,
-        prodi: prodiTampil,
-        kegiatanId: 'demo-m9',
-        kategori: SoftskillKategori.tasawuf,
-        namaKegiatan: 'Pelatihan Tasawuf Angkatan',
-        poinDiajukan: 20,
+        kegiatan: cari('TSW-MANAKIBAN-TANBIH'),
         status: SoftskillStatus.menunggu,
         semester: 5,
-        tahunAkademik: '2026/2027',
-        tanggalKegiatan: sekarang.subtract(const Duration(days: 6)),
-        buktiNama: 'sertifikat-pelatihan-tasawuf.pdf',
-        catatanMahasiswa: 'Kegiatan wajib angkatan.',
-        createdAt: sekarang.subtract(const Duration(days: 5)),
-        updatedAt: sekarang.subtract(const Duration(days: 5)),
+        tahun: '2026/2027',
+        hariLalu: 5,
+        buktiNama: 'sertifikat-tanbih.pdf',
+        catatanMahasiswa: 'Kegiatan rutin PPKPT.',
       ),
-      TransaksiSoftskill(
+      buat(
         id: 'demo-$npm-5',
-        mahasiswaNpm: npm,
-        mahasiswaNama: nama,
-        prodi: prodiTampil,
-        kegiatanId: 'demo-m6',
-        kategori: SoftskillKategori.organisasi,
-        namaKegiatan: 'Panitia Kegiatan Kampus',
-        poinDiajukan: 8,
+        kegiatan: cari('ORG-KEG-@@@-KETUA'),
         status: SoftskillStatus.ditolak,
         semester: 5,
-        tahunAkademik: '2025/2026',
-        tanggalKegiatan: sekarang.subtract(const Duration(days: 60)),
+        tahun: '2025/2026',
+        hariLalu: 58,
         buktiNama: 'surat-tugas-panitia.pdf',
         catatanVerifikator:
             'Surat tugas tidak mencantumkan nama mahasiswa. Mohon ajukan dengan bukti yang benar.',
-        verifikatorNama: 'Dr. Ahmad Syarif',
-        createdAt: sekarang.subtract(const Duration(days: 58)),
-        updatedAt: sekarang.subtract(const Duration(days: 55)),
+        verifikator: 'Dr. Ahmad Syarif',
       ),
     ]);
 
@@ -922,7 +1049,8 @@ class SoftskillService extends ChangeNotifier {
       );
     }
 
-    MasterKegiatan cari(String id) => _demoMaster.firstWhere((k) => k.id == id);
+    MasterKegiatan cari(String id) =>
+        katalogSoftskillResmi.firstWhere((k) => k.id == id);
 
     semua.addAll([
       // Ahmad Fauzi — pengajuan yang menunggu.
@@ -932,9 +1060,9 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Ahmad Fauzi',
         prodi: kJudulKp,
         semester: 6,
-        kegiatan: cari('demo-m2'),
+        kegiatan: cari('TRD-PESERTA-ILMIAH'),
         status: SoftskillStatus.disetujui,
-        poinFinal: 8,
+        poinFinal: 5,
         catatanVerifikator: 'Sertifikat sah.',
         verifikator: 'Dr. Ahmad Syarif',
         hariLalu: 50,
@@ -945,9 +1073,9 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Ahmad Fauzi',
         prodi: kJudulKp,
         semester: 6,
-        kegiatan: cari('demo-m6'),
+        kegiatan: cari('ORG-KEG-@@@-KETUA'),
         status: SoftskillStatus.disetujui,
-        poinFinal: 8,
+        poinFinal: 3,
         verifikator: 'Dr. Ahmad Syarif',
         hariLalu: 45,
       ),
@@ -957,9 +1085,9 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Ahmad Fauzi',
         prodi: kJudulKp,
         semester: 6,
-        kegiatan: cari('demo-m10'),
+        kegiatan: cari('TSW-MANAKIBAN-TANBIH'),
         status: SoftskillStatus.disetujui,
-        poinFinal: 5,
+        poinFinal: 4,
         verifikator: 'Ust. Hasan Basri',
         hariLalu: 40,
       ),
@@ -969,21 +1097,21 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Ahmad Fauzi',
         prodi: kJudulKp,
         semester: 6,
-        kegiatan: cari('demo-m1'),
+        kegiatan: cari('TRD-MKL-NAS'),
         status: SoftskillStatus.menunggu,
         hariLalu: 2,
       ),
 
-      // Siti Aminah — pengajuan Tasawuf 20 poin.
+      // Siti Aminah — pengajuan Tridarma dan Tasawuf.
       buat(
         id: 'demo-fiksi-s1',
         npm: '20230045',
         nama: 'Siti Aminah',
         prodi: kJudulKp,
         semester: 6,
-        kegiatan: cari('demo-m1'),
+        kegiatan: cari('TRD-MKL-INT'),
         status: SoftskillStatus.disetujui,
-        poinFinal: 10,
+        poinFinal: 9,
         verifikator: 'Dr. Ahmad Syarif',
         hariLalu: 60,
       ),
@@ -993,9 +1121,9 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Siti Aminah',
         prodi: kJudulKp,
         semester: 6,
-        kegiatan: cari('demo-m5'),
+        kegiatan: cari('ORG-ANGGOTA-KETUA'),
         status: SoftskillStatus.disetujui,
-        poinFinal: 15,
+        poinFinal: 7,
         verifikator: 'Dr. Ahmad Syarif',
         hariLalu: 55,
       ),
@@ -1005,9 +1133,9 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Siti Aminah',
         prodi: kJudulKp,
         semester: 6,
-        kegiatan: cari('demo-m10'),
+        kegiatan: cari('TSW-MANAKIBAN-TAWASUL'),
         status: SoftskillStatus.disetujui,
-        poinFinal: 5,
+        poinFinal: 4,
         verifikator: 'Ust. Hasan Basri',
         hariLalu: 35,
       ),
@@ -1017,7 +1145,7 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Siti Aminah',
         prodi: kJudulKp,
         semester: 6,
-        kegiatan: cari('demo-m9'),
+        kegiatan: cari('TSW-MANAKIBAN-QURAN'),
         status: SoftskillStatus.menunggu,
         hariLalu: 1,
       ),
@@ -1029,9 +1157,9 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Rizky Pratama',
         prodi: kJudulS1,
         semester: 7,
-        kegiatan: cari('demo-m1'),
+        kegiatan: cari('TRD-MKL-INT'),
         status: SoftskillStatus.disetujui,
-        poinFinal: 10,
+        poinFinal: 9,
         verifikator: 'Dr. Ahmad Syarif',
         hariLalu: 70,
       ),
@@ -1041,9 +1169,9 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Rizky Pratama',
         prodi: kJudulS1,
         semester: 7,
-        kegiatan: cari('demo-m6'),
+        kegiatan: cari('ORG-KEG-@@@-KETUA'),
         status: SoftskillStatus.disetujui,
-        poinFinal: 8,
+        poinFinal: 3,
         verifikator: 'Dr. Ahmad Syarif',
         hariLalu: 65,
       ),
@@ -1053,9 +1181,9 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Rizky Pratama',
         prodi: kJudulS1,
         semester: 7,
-        kegiatan: cari('demo-m11'),
+        kegiatan: cari('TSW-MANAKIBAN-MANQOBAH'),
         status: SoftskillStatus.disetujui,
-        poinFinal: 10,
+        poinFinal: 4,
         verifikator: 'Ust. Hasan Basri',
         hariLalu: 60,
       ),
@@ -1065,7 +1193,7 @@ class SoftskillService extends ChangeNotifier {
         nama: 'Rizky Pratama',
         prodi: kJudulS1,
         semester: 7,
-        kegiatan: cari('demo-m5'),
+        kegiatan: cari('ORG-ANGGOTA-KETUA'),
         status: SoftskillStatus.menunggu,
         hariLalu: 3,
       ),
@@ -1141,6 +1269,11 @@ class SoftskillService extends ChangeNotifier {
     bool punyaBuktiLama = false,
   }) {
     if (!kegiatan.aktif) return 'Kegiatan ini sudah tidak aktif.';
+    if (kegiatan.poin < kPoinMinSoftskill ||
+        kegiatan.poin > kPoinMaksSoftskill) {
+      return 'Bobot kegiatan di luar batas MAK '
+          '($kPoinMinSoftskill–$kPoinMaksSoftskill poin).';
+    }
     final hariIni = DateTime.now();
     final batas = DateTime(hariIni.year, hariIni.month, hariIni.day);
     final tanggal = DateTime(
@@ -1161,6 +1294,60 @@ class SoftskillService extends ChangeNotifier {
       return 'Bukti kegiatan wajib dilampirkan.';
     }
     return null;
+  }
+
+  /// Menyimpan hasil review ke tabel `notifications` milik mahasiswa.
+  ///
+  /// Tabel yang sama dipakai linimasa, jadi lonceng, drawer, dan balon
+  /// notifikasi Android langsung menampilkannya tanpa jalur baru. Kolom
+  /// `post_id` diisi UUID kosong: kolomnya dipakai untuk id kiriman, sedangkan
+  /// notifikasi softskill tidak punya kiriman — nilai ini diabaikan oleh
+  /// aplikasi karena `type`-nya diawali `softskill_`.
+  Future<void> _beritahuMahasiswa({
+    required TransaksiSoftskill transaksi,
+    required SoftskillStatus aksi,
+    required int? poin,
+    required String? catatan,
+    required String verifikatorNpm,
+    required String verifikatorNama,
+  }) async {
+    if (modeDemo) return;
+
+    final pesan = pesanReviewSoftskill(
+      namaKegiatan: transaksi.namaKegiatan,
+      status: aksi,
+      poin: poin ?? transaksi.poinDiajukan,
+      catatan: catatan,
+    );
+
+    final dasar = <String, dynamic>{
+      'recipient_id': transaksi.mahasiswaNpm,
+      'sender_id': verifikatorNpm,
+      'sender_name': verifikatorNama,
+      'type': 'softskill_${aksi.kode}',
+      'comment': pesan,
+      'is_read': false,
+      'created_at': DateTime.now().toIso8601String(),
+    };
+
+    // `post_id` milik tabel notifikasi linimasa, sedangkan softskill tidak
+    // punya kiriman. Skema tabelnya tidak ikut di repo, jadi dicoba berurutan:
+    // tanpa kolom (bila nullable), UUID kosong (bila bertipe uuid), lalu teks
+    // kosong (bila bertipe teks dan wajib diisi). Yang pertama berhasil dipakai.
+    final variasi = <Map<String, dynamic>>[
+      dasar,
+      {...dasar, 'post_id': '00000000-0000-0000-0000-000000000000'},
+      {...dasar, 'post_id': ''},
+    ];
+
+    for (final baris in variasi) {
+      try {
+        await Supabase.instance.client.from('notifications').insert(baris);
+        return;
+      } catch (e) {
+        debugPrint('⚠️ Notifikasi hasil review softskill gagal dikirim: $e');
+      }
+    }
   }
 
   String _pesanVerifikasi(SoftskillStatus aksi, TransaksiSoftskill t) {

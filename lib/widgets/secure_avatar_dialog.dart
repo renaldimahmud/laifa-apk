@@ -25,7 +25,7 @@ class SecureAvatarDialog extends StatefulWidget {
     this.dark = false,
   });
 
-  static const MethodChannel _securityChannel = MethodChannel('perpus_stielm/security');
+  static const MethodChannel _securityChannel = MethodChannel('id.laifa.app/security');
 
   static Future<void> enableSecurity() async {
     try {

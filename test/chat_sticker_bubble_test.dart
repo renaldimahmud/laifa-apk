@@ -11,8 +11,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/sticker_rules.dart';
-import 'package:perpus_stielm/widgets/chat_sticker_bubble.dart';
+import 'package:laifa/utils/sticker_rules.dart';
+import 'package:laifa/widgets/chat_sticker_bubble.dart';
 
 const String kUrlStiker = 'https://contoh.test/stickers/kucing.webp';
 

@@ -9,7 +9,7 @@ class ContactAdminDialog extends StatelessWidget {
   Future<void> _launchWhatsApp(BuildContext context) async {
     const phoneNumber = "6282115245732";
     final message = Uri.encodeComponent(
-      "Halo Pak Ujang, saya mahasiswa STIE Latifah Mubarokiyah, ingin berkonsultasi perihal layanan perpustakaan. Terima kasih.",
+      "Halo Pak Ujang, saya mahasiswa LAIFA, ingin berkonsultasi perihal layanan perpustakaan. Terima kasih.",
     );
     final waUri = Uri.parse("https://wa.me/$phoneNumber?text=$message");
 
@@ -31,8 +31,8 @@ class ContactAdminDialog extends StatelessWidget {
   // Peluncur Email otomatis lengkap dengan Subjek dan Isi Pesan tanpa tanda +
   Future<void> _launchEmail(BuildContext context) async {
     const recipient = 'ujangmulyanto99@gmail.com';
-    final subject = Uri.encodeComponent('Tanya Layanan Perpustakaan STIE Latifah Mubarokiyah').replaceAll('+', '%20');
-    final body = Uri.encodeComponent("Halo Pak Ujang,\n\nSaya mahasiswa STIE Latifah Mubarokiyah ingin menanyakan perihal perpustakaan:\n\nTerima kasih.").replaceAll('+', '%20');
+    final subject = Uri.encodeComponent('Tanya Layanan Perpustakaan LAIFA').replaceAll('+', '%20');
+    final body = Uri.encodeComponent("Halo Pak Ujang,\n\nSaya mahasiswa LAIFA ingin menanyakan perihal perpustakaan:\n\nTerima kasih.").replaceAll('+', '%20');
     
     final emailUri = Uri.parse('mailto:$recipient?subject=$subject&body=$body');
 
@@ -169,7 +169,7 @@ class ContactAdminDialog extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Koordinator Perpustakaan STIE Latifah Mubarokiyah',
+                      'Koordinator Perpustakaan LAIFA',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 11.5,

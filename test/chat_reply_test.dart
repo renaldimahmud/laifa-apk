@@ -13,7 +13,7 @@
 // saja, karena `content` memang berisi "lat,lng" pada pesan lokasi.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/chat_reply.dart';
+import 'package:laifa/utils/chat_reply.dart';
 
 void main() {
   group('pratinjauKutipan', () {

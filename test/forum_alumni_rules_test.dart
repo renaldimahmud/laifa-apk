@@ -11,14 +11,14 @@
 // (_mainGroups di feed_screen.dart dan kolom teks feed_posts."group").
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/screens/feed_screen.dart';
+import 'package:laifa/screens/feed_screen.dart';
 
 void main() {
   group('Pil kategori', () {
     test('Forum Alumni punya pilnya sendiri, persis lima dan berurutan', () {
       expect(subCategoriesFor(kForumAlumniGroup), <String>[
         'Semua',
-        'Berita STIELM',
+        'Berita LAIFA',
         'Silaturahmi',
         'Info Bisnis',
         'Lowongan Kerja',

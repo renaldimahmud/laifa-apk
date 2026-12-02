@@ -13,8 +13,8 @@
 //    uniknya belum sempat terpasang.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/models/chat_poll.dart';
-import 'package:perpus_stielm/utils/poll_tally.dart';
+import 'package:laifa/models/chat_poll.dart';
+import 'package:laifa/utils/poll_tally.dart';
 
 ChatPoll survei({List<String> opsi = const ['Jam 07:00', 'Jam 08:00'], bool allowText = false}) {
   return ChatPoll(

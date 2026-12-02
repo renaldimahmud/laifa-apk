@@ -14,9 +14,9 @@
 //    membandingkan waktunya berarti lencana merah yang salah angka.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/models/chat_group.dart';
-import 'package:perpus_stielm/services/chat_group_service.dart';
-import 'package:perpus_stielm/services/chat_service.dart';
+import 'package:laifa/models/chat_group.dart';
+import 'package:laifa/services/chat_group_service.dart';
+import 'package:laifa/services/chat_service.dart';
 
 /// Baris pesan grup: `receiver_npm` sengaja null.
 Map<String, dynamic> groupMessage({

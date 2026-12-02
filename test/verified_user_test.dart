@@ -10,7 +10,7 @@
 // Nilai npm di bawah disalin dari isi tabel yang sebenarnya.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/services/chat_service.dart';
+import 'package:laifa/services/chat_service.dart';
 
 void main() {
   test('NPM mahasiswa 7 digit tidak dapat centang', () {

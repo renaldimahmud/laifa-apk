@@ -820,7 +820,7 @@ String _alumniLabel(Member member) {
   final lulus = member.tahunLulus?.trim() ?? '';
   if (angkatan.isNotEmpty) parts.add('Angkatan $angkatan');
   if (lulus.isNotEmpty) parts.add('Lulus $lulus');
-  return parts.isEmpty ? 'Alumni STIELM' : 'Alumni • ${parts.join(' • ')}';
+  return parts.isEmpty ? 'Alumni LAIFA' : 'Alumni • ${parts.join(' • ')}';
 }
 
 /// Bagian "Status Alumni" di dalam lembar detail anggota.
@@ -917,7 +917,7 @@ class _AlumniSectionState extends State<_AlumniSection> {
           value: _alumni,
           activeThumbColor: const Color(0xFF0EA5E9),
           title: const Text(
-            'Alumni STIELM',
+            'Alumni LAIFA',
             style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
           ),
           onChanged: _isSaving

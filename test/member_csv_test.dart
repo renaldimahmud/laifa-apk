@@ -21,8 +21,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/member_csv.dart';
-import 'package:perpus_stielm/utils/prodi_rules.dart';
+import 'package:laifa/utils/member_csv.dart';
+import 'package:laifa/utils/prodi_rules.dart';
 
 void main() {
   group('Bentuk berkas yang aneh tetapi sah', () {

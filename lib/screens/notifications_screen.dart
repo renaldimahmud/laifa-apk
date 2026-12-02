@@ -6,14 +6,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/auth_service.dart';
 import '../services/book_service.dart';
+import '../services/update_service.dart';
 import 'book_detail_screen.dart';
 import 'feed_screen.dart';
+import 'softskill/softskill_screen.dart';
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
 
   static const String githubReleasesUrl =
-      'https://github.com/renaldimahmud/perpus-stielm-apk/releases/latest/download/app-release.apk';
+      'https://github.com/renaldimahmud/laifa-apk/releases';
 
   String _normalizeCoverUrl(String? url) {
     if (url == null) return '';
@@ -86,7 +88,8 @@ class NotificationsScreen extends StatelessWidget {
         elevation: 0,
         title: const Text(
           'Warta & Notifikasi',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, letterSpacing: 0.2),
+          style: TextStyle(
+              fontWeight: FontWeight.w800, fontSize: 18, letterSpacing: 0.2),
         ),
         backgroundColor: const Color(0xFF0D47A1),
         foregroundColor: Colors.white,
@@ -96,7 +99,8 @@ class NotificationsScreen extends StatelessWidget {
         children: [
           _buildGitHubReleaseCard(context),
           const SizedBox(height: 24),
-          _buildSectionHeader('KOLEKSI BUKU TERBARU', Icons.auto_stories_rounded),
+          _buildSectionHeader(
+              'KOLEKSI BUKU TERBARU', Icons.auto_stories_rounded),
           const SizedBox(height: 10),
           if (newArrivals.isEmpty)
             Container(
@@ -109,7 +113,10 @@ class NotificationsScreen extends StatelessWidget {
               child: const Center(
                 child: Text(
                   'Belum ada buku baru yang ditambahkan.',
-                  style: TextStyle(color: Color(0xFF64748B), fontSize: 13, fontWeight: FontWeight.w500),
+                  style: TextStyle(
+                      color: Color(0xFF64748B),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500),
                 ),
               ),
             )
@@ -127,7 +134,10 @@ class NotificationsScreen extends StatelessWidget {
               ),
             ),
           const SizedBox(height: 28),
-          _buildSectionHeader('INTERAKSI & MENTION SAYA', Icons.alternate_email_rounded),
+          _buildSectionHeader(
+            'INTERAKSI & HASIL REVIEW SAYA',
+            Icons.alternate_email_rounded,
+          ),
           const SizedBox(height: 10),
           FutureBuilder<SharedPreferences>(
             future: SharedPreferences.getInstance(),
@@ -159,7 +169,8 @@ class NotificationsScreen extends StatelessWidget {
                   child: const Center(
                     child: Text(
                       'Silakan masuk dengan akun perpustakaan untuk melihat notifikasi Anda.',
-                      style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
+                      style:
+                          TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
                     ),
                   ),
                 );
@@ -172,10 +183,13 @@ class NotificationsScreen extends StatelessWidget {
                     .eq('recipient_id', myId)
                     .order('created_at', ascending: false),
                 builder: (context, notifSnap) {
-                  if (notifSnap.connectionState == ConnectionState.waiting && !notifSnap.hasData) {
+                  if (notifSnap.connectionState == ConnectionState.waiting &&
+                      !notifSnap.hasData) {
                     return const Padding(
                       padding: EdgeInsets.symmetric(vertical: 20),
-                      child: Center(child: CircularProgressIndicator(color: Color(0xFF0D47A1), strokeWidth: 2)),
+                      child: Center(
+                          child: CircularProgressIndicator(
+                              color: Color(0xFF0D47A1), strokeWidth: 2)),
                     );
                   }
 
@@ -191,8 +205,12 @@ class NotificationsScreen extends StatelessWidget {
                       ),
                       child: const Center(
                         child: Text(
-                          'Belum ada interaksi atau sebutan untuk Anda di linimasa.',
-                          style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5, fontWeight: FontWeight.w500),
+                          'Belum ada interaksi, sebutan, atau hasil review '
+                          'softskill untuk Anda.',
+                          style: TextStyle(
+                              color: Color(0xFF64748B),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500),
                         ),
                       ),
                     );
@@ -201,45 +219,65 @@ class NotificationsScreen extends StatelessWidget {
                   return Column(
                     children: docs.take(15).map((data) {
                       final notifId = data['id'];
-                      final sender = (data['sender_name'] ?? 'Seseorang').toString();
+                      final sender =
+                          (data['sender_name'] ?? 'Seseorang').toString();
                       final comment = (data['comment'] ?? '').toString();
                       final postId = (data['post_id'] ?? '').toString();
                       final type = (data['type'] ?? 'comment').toString();
                       final isRead = data['is_read'] == true;
                       final timeStr = _formatTimeAgo(data['created_at']);
 
+                      final isSoftskill = _adalahSoftskill(type);
                       final isComment = type == 'comment';
-                      final titleText = isComment
-                          ? '$sender mengomentari postingan Anda'
-                          : '$sender menyebut Anda dalam komentar';
+                      final titleText = isSoftskill
+                          ? _judulSoftskill(type, sender)
+                          : isComment
+                              ? '$sender mengomentari postingan Anda'
+                              : '$sender menyebut Anda dalam komentar';
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         decoration: BoxDecoration(
-                          color: isRead ? Colors.white : const Color(0xFFF0FDF4),
+                          color:
+                              isRead ? Colors.white : const Color(0xFFF0FDF4),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: isRead ? const Color(0xFFE2E8F0) : const Color(0xFF86EFAC),
+                            color: isRead
+                                ? const Color(0xFFE2E8F0)
+                                : const Color(0xFF86EFAC),
                             width: isRead ? 1 : 1.2,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: isRead ? 0.02 : 0.04),
+                              color: Colors.black
+                                  .withValues(alpha: isRead ? 0.02 : 0.04),
                               blurRadius: 6,
                               offset: const Offset(0, 2),
                             ),
                           ],
                         ),
                         child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 4),
                           onTap: () async {
                             if (!isRead && notifId != null) {
                               try {
                                 await Supabase.instance.client
                                     .from('notifications')
-                                    .update({'is_read': true})
-                                    .eq('id', notifId);
+                                    .update({'is_read': true}).eq(
+                                        'id', notifId);
                               } catch (_) {}
+                            }
+
+                            if (isSoftskill) {
+                              if (!context.mounted) return;
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const SoftskillScreen(),
+                                ),
+                              );
+                              return;
                             }
 
                             if (postId.isNotEmpty && context.mounted) {
@@ -260,10 +298,22 @@ class NotificationsScreen extends StatelessWidget {
                             clipBehavior: Clip.none,
                             children: [
                               CircleAvatar(
-                                backgroundColor: isComment ? const Color(0xFFEFF6FF) : const Color(0xFFECFDF5),
+                                backgroundColor: isSoftskill
+                                    ? const Color(0xFFFFFBEB)
+                                    : isComment
+                                        ? const Color(0xFFEFF6FF)
+                                        : const Color(0xFFECFDF5),
                                 child: Icon(
-                                  isComment ? Icons.chat_bubble_outline_rounded : Icons.alternate_email_rounded,
-                                  color: isComment ? const Color(0xFF1D4ED8) : const Color(0xFF059669),
+                                  isSoftskill
+                                      ? Icons.workspace_premium_rounded
+                                      : isComment
+                                          ? Icons.chat_bubble_outline_rounded
+                                          : Icons.alternate_email_rounded,
+                                  color: isSoftskill
+                                      ? const Color(0xFFB45309)
+                                      : isComment
+                                          ? const Color(0xFF1D4ED8)
+                                          : const Color(0xFF059669),
                                   size: 20,
                                 ),
                               ),
@@ -277,7 +327,8 @@ class NotificationsScreen extends StatelessWidget {
                                     decoration: BoxDecoration(
                                       color: Colors.redAccent,
                                       shape: BoxShape.circle,
-                                      border: Border.all(color: Colors.white, width: 1.5),
+                                      border: Border.all(
+                                          color: Colors.white, width: 1.5),
                                     ),
                                   ),
                                 ),
@@ -289,7 +340,9 @@ class NotificationsScreen extends StatelessWidget {
                                 child: Text(
                                   titleText,
                                   style: TextStyle(
-                                    fontWeight: isRead ? FontWeight.w600 : FontWeight.w800,
+                                    fontWeight: isRead
+                                        ? FontWeight.w600
+                                        : FontWeight.w800,
                                     fontSize: 13,
                                     color: const Color(0xFF0F172A),
                                   ),
@@ -297,7 +350,8 @@ class NotificationsScreen extends StatelessWidget {
                               ),
                               if (!isRead)
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFDCFCE7),
                                     borderRadius: BorderRadius.circular(6),
@@ -322,17 +376,24 @@ class NotificationsScreen extends StatelessWidget {
                                   comment,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.3),
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF475569),
+                                      height: 1.3),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
                                   timeStr,
-                                  style: TextStyle(fontSize: 10.5, color: Colors.grey.shade500, fontWeight: FontWeight.w500),
+                                  style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: Colors.grey.shade500,
+                                      fontWeight: FontWeight.w500),
                                 ),
                               ],
                             ),
                           ),
-                          trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8), size: 18),
+                          trailing: const Icon(Icons.chevron_right_rounded,
+                              color: Color(0xFF94A3B8), size: 18),
                         ),
                       );
                     }).toList(),
@@ -342,14 +403,16 @@ class NotificationsScreen extends StatelessWidget {
             },
           ),
           const SizedBox(height: 24),
-          _buildSectionHeader('PEMBERITAHUAN RESMI', Icons.notifications_active_rounded),
+          _buildSectionHeader(
+              'PEMBERITAHUAN RESMI', Icons.notifications_active_rounded),
           const SizedBox(height: 10),
           _buildNotificationTile(
             icon: Icons.qr_code_scanner_rounded,
             iconColor: const Color(0xFF0D47A1),
             iconBg: const Color(0xFFE0F2FE),
             title: 'Presensi Digital Mahasiswa Aktif',
-            desc: 'Scan QR presensi pengunjung secara mandiri saat berkunjung ke ruang perpustakaan kampus.',
+            desc:
+                'Scan QR presensi pengunjung secara mandiri saat berkunjung ke ruang perpustakaan kampus.',
             time: 'Informasi Resmi',
           ),
           const SizedBox(height: 10),
@@ -357,8 +420,9 @@ class NotificationsScreen extends StatelessWidget {
             icon: Icons.translate_rounded,
             iconColor: const Color(0xFF16A34A),
             iconBg: const Color(0xFFDCFCE7),
-            title: 'Fitur STIELM Translator',
-            desc: 'Fitur terjemahan instan langsung di pembaca e-book untuk menerjemahkan istilah referensi perkuliahan.',
+            title: 'Fitur LAIFA Translator',
+            desc:
+                'Fitur terjemahan instan langsung di pembaca e-book untuk menerjemahkan istilah referensi perkuliahan.',
             time: 'Fitur Unggulan',
           ),
           const SizedBox(height: 20),
@@ -397,7 +461,8 @@ class NotificationsScreen extends StatelessWidget {
                     color: Colors.white.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.code_rounded, color: Colors.white, size: 22),
+                  child: const Icon(Icons.code_rounded,
+                      color: Colors.white, size: 22),
                 ),
                 const SizedBox(width: 12),
                 const Expanded(
@@ -420,13 +485,14 @@ class NotificationsScreen extends StatelessWidget {
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: const Color(0xFF22C55E),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Text(
-                    'Manual Update',
+                    'Cek Versi',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 10,
@@ -445,18 +511,19 @@ class NotificationsScreen extends StatelessWidget {
                 border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
               ),
               child: const Text(
-                'Jika ada pembaruan fitur atau perbaikan sistem, file APK rilis versi terbaru akan dibagikan dan dapat diunduh langsung melalui repositori GitHub resmi STIELM.',
-                style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.4),
+                'Notifikasi versi baru muncul otomatis saat aplikasi dibuka. Ketuk notifikasinya untuk langsung membuka halaman unduhan, atau periksa sekarang.',
+                style: TextStyle(
+                    color: Colors.white70, fontSize: 11.5, height: 1.4),
               ),
             ),
             const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: () => _launchGitHubReleases(context),
-                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                onPressed: () => UpdateService.checkManually(context),
+                icon: const Icon(Icons.system_update_rounded, size: 16),
                 label: const Text(
-                  'Lihat Rilis di GitHub',
+                  'Periksa Pembaruan',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -464,8 +531,19 @@ class NotificationsScreen extends StatelessWidget {
                   foregroundColor: const Color(0xFF0F172A),
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(vertical: 11),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
                 ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextButton.icon(
+              onPressed: () => _launchGitHubReleases(context),
+              icon: const Icon(Icons.open_in_new_rounded,
+                  size: 15, color: Colors.white70),
+              label: const Text(
+                'Buka halaman rilis GitHub',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
             ),
           ],
@@ -484,7 +562,8 @@ class NotificationsScreen extends StatelessWidget {
         onTap: () {
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => BookDetailScreen(book: book)),
+            MaterialPageRoute(
+                builder: (context) => BookDetailScreen(book: book)),
           );
         },
         borderRadius: BorderRadius.circular(16),
@@ -516,8 +595,10 @@ class NotificationsScreen extends StatelessWidget {
                       ? NetImage(
                           imageUrl: directCover,
                           fit: BoxFit.cover,
-                          placeholder: (_, __) => _buildFallbackCover(book.title),
-                          errorWidget: (_, __, ___) => _buildFallbackCover(book.title),
+                          placeholder: (_, __) =>
+                              _buildFallbackCover(book.title),
+                          errorWidget: (_, __, ___) =>
+                              _buildFallbackCover(book.title),
                         )
                       : _buildFallbackCover(book.title),
                 ),
@@ -536,7 +617,9 @@ class NotificationsScreen extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                book.author.toString().trim().isNotEmpty ? book.author : 'Penulis',
+                book.author.toString().trim().isNotEmpty
+                    ? book.author
+                    : 'Penulis',
                 style: TextStyle(
                   fontSize: 10.5,
                   color: Colors.grey.shade600,
@@ -568,9 +651,14 @@ class NotificationsScreen extends StatelessWidget {
           const Icon(Icons.book_rounded, color: Color(0xFF38BDF8), size: 24),
           const SizedBox(height: 4),
           Text(
-            title.isNotEmpty ? (title.length > 12 ? '${title.substring(0, 12)}..' : title) : 'Buku Baru',
+            title.isNotEmpty
+                ? (title.length > 12 ? '${title.substring(0, 12)}..' : title)
+                : 'Buku Baru',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white70, fontSize: 8, fontWeight: FontWeight.bold),
+            style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 8,
+                fontWeight: FontWeight.bold),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -674,4 +762,18 @@ class NotificationsScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Tipe notifikasi hasil review softskill: `softskill_disetujui`,
+/// `softskill_revisi`, atau `softskill_ditolak`.
+bool _adalahSoftskill(String tipe) =>
+    tipe.trim().toLowerCase().startsWith('softskill');
+
+String _judulSoftskill(String tipe, String sender) {
+  final t = tipe.toLowerCase();
+  if (t.contains('setuju')) return '✅ $sender menyetujui pengajuan softskill';
+  if (t.contains('revisi')) return '📝 $sender meminta revisi softskill';
+  if (t.contains('tolak')) return '❌ $sender menolak pengajuan softskill';
+  if (t.contains('ingat')) return '⏰ Pengingat softskill dari $sender';
+  return '📋 Hasil review softskill dari $sender';
 }

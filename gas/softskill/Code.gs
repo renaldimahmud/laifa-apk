@@ -38,18 +38,28 @@
  *     * Status verifikasi divalidasi ulang di server (hanya dari "menunggu").
  *     * Isi properti skrip SOFTSKILL_ADMIN_NPM (dipisah koma) untuk membatasi
  *       siapa yang boleh memanggil aksi admin. Contoh: "1987654321,admin".
+ *     * Isi SOFTSKILL_SUPER_ADMIN (nama atau NPM, dipisah koma) untuk
+ *       membatasi hak prerogatif ubah bobot MAK. Bila kosong, nama bawaan
+ *       "Bambang Kurnia Nugraha" yang berlaku.
  *   Bila properti itu kosong, semua pemanggil aksi admin diterima — isilah
  *   segera setelah pemasangan.
  * =============================================================================
  */
 
 const CFG = {
-  VERSI: '1.0.0',
+  VERSI: '1.1.0',
   ZONA: 'Asia/Jakarta',
 
   PROP_SPREADSHEET: 'SOFTSKILL_SPREADSHEET_ID',
   PROP_FOLDER: 'SOFTSKILL_FOLDER_ID',
   PROP_ADMIN_NPM: 'SOFTSKILL_ADMIN_NPM',
+  PROP_SUPER_ADMIN: 'SOFTSKILL_SUPER_ADMIN',
+  PROP_KATALOG_VERSI: 'SOFTSKILL_KATALOG_VERSI',
+  KATALOG_VERSI: '3',
+
+  // Batas bobot MAK sesuai Parameter Soft Skills (tertinggi 10).
+  POIN_MIN: 1,
+  POIN_MAKS: 10,
 
   SHEET_MASTER: 'MasterKegiatan',
   SHEET_PENGAJUAN: 'Pengajuan',
@@ -111,13 +121,115 @@ const HEADER_LOG = [
   'verifikator_nama',
 ];
 
-/** Syarat bawaan bila sheet Syarat kosong/rusak — sama dengan aplikasi. */
+/** Syarat bawaan bila sheet Syarat kosong/rusak — sama dengan aplikasi (KP). */
 const SYARAT_BAWAAN = {
   tridarma: 10,
   organisasi: 15,
   tasawuf: 20,
   total: 45,
 };
+
+/**
+ * Total minimal per program studi. S1 wajib 60 poin, KP/D3 45. Angka ini
+ * menjadi lantai: baris Syarat yang lebih rendah dinaikkan, yang lebih tinggi
+ * dibiarkan.
+ */
+const TOTAL_MINIMAL_PRODI = {
+  manajemens1: 60,
+  s1: 60,
+  kpd3: 45,
+  kp: 45,
+  d3: 45,
+  manajemens2: 45,
+};
+
+/**
+ * Parameter Soft Skills Mahasiswa STIE Latifah Mubarokiyah.
+ * Urutan kolom sama dengan HEADER_MASTER.
+ *
+ * Nama kegiatan memuat kelompok dan tingkatnya karena formulir hanya punya
+ * satu dropdown per kategori. Sumber yang sama di aplikasi:
+ * lib/utils/softskill_katalog.dart.
+ */
+const KATALOG_MASTER = [
+  // 1. Tridarma Perguruan Tinggi — Penyaji Makalah
+  ['TRD-MKL-INT', 'tridarma', 'Penyaji Makalah dalam Pertemuan Ilmiah — Internasional', '', 9, true, false, '', true],
+  ['TRD-MKL-NAS', 'tridarma', 'Penyaji Makalah dalam Pertemuan Ilmiah — Nasional', '', 7, true, false, '', true],
+  ['TRD-MKL-REG', 'tridarma', 'Penyaji Makalah dalam Pertemuan Ilmiah — Regional', '', 5, true, false, '', true],
+  ['TRD-MKL-INTL', 'tridarma', 'Penyaji Makalah dalam Pertemuan Ilmiah — Internal STIE-LM', '', 4, true, false, '', true],
+  // Publikasi Ilmiah dalam Jurnal Ilmiah
+  ['TRD-PUB-INT', 'tridarma', 'Publikasi Ilmiah dalam Jurnal Ilmiah — Internasional', '', 8, true, false, '', true],
+  ['TRD-PUB-NAS', 'tridarma', 'Publikasi Ilmiah dalam Jurnal Ilmiah — Nasional', '', 6, true, false, '', true],
+  ['TRD-PUB-REG', 'tridarma', 'Publikasi Ilmiah dalam Jurnal Ilmiah — Regional', '', 4, true, false, '', true],
+  ['TRD-PUB-INTL', 'tridarma', 'Publikasi Ilmiah dalam Jurnal Ilmiah — Internal STIE-LM', '', 3, true, false, '', true],
+  // Menulis Artikel
+  ['TRD-ART-INT', 'tridarma', 'Menulis Artikel — Internasional', '', 8, true, true, '', true],
+  ['TRD-ART-NAS', 'tridarma', 'Menulis Artikel — Nasional', '', 6, true, true, '', true],
+  ['TRD-ART-REG', 'tridarma', 'Menulis Artikel — Regional', '', 4, true, true, '', true],
+  ['TRD-ART-KAMPUS', 'tridarma', 'Menulis Artikel — Kampus STIE-LM', '', 2, true, true, '', true],
+  // Keikutsertaan Aktif sebagai Peserta
+  ['TRD-PESERTA-ILMIAH', 'tridarma', 'Keikutsertaan Aktif sebagai Peserta — Pertemuan Ilmiah / Minat Bakat', '', 5, true, true, '', true],
+  ['TRD-PESERTA-PENGMAS', 'tridarma', 'Keikutsertaan Aktif sebagai Peserta — Pengabdian Masyarakat', '', 4, true, true, '', true],
+  ['TRD-PESERTA-KKN', 'tridarma', 'Keikutsertaan Aktif sebagai Peserta — Melaksanakan KKN / PKL', '', 3, true, false, '', true],
+  ['TRD-PESERTA-HARNAS', 'tridarma', 'Keikutsertaan Aktif sebagai Peserta — Peringatan Hari Besar Nasional', '', 2, true, true, '', true],
+  // Kompetisi Bidang Ilmiah / Minat Bakat
+  ['TRD-KOMP-INT', 'tridarma', 'Kompetisi Bidang Ilmiah / Minat Bakat — Prestasi Internasional', '', 10, true, false, '', true],
+  ['TRD-KOMP-NAS', 'tridarma', 'Kompetisi Bidang Ilmiah / Minat Bakat — Prestasi Nasional', '', 7, true, false, '', true],
+  ['TRD-KOMP-REG', 'tridarma', 'Kompetisi Bidang Ilmiah / Minat Bakat — Prestasi Regional', '', 5, true, false, '', true],
+  ['TRD-KOMP-DAERAH', 'tridarma', 'Kompetisi Bidang Ilmiah / Minat Bakat — Prestasi Daerah (Kabupaten / Kecamatan / Desa)', '', 3, true, false, '', true],
+  ['TRD-KOMP-INTERNAL', 'tridarma', 'Kompetisi Bidang Ilmiah / Minat Bakat — Prestasi Internal STIE-LM', '', 2, true, false, '', true],
+  ['TRD-KOMP-PESERTA', 'tridarma', 'Kompetisi Bidang Ilmiah / Minat Bakat — Peserta', '', 1, true, true, '', true],
+  // Magang
+  ['TRD-MAGANG-COOP', 'tridarma', 'Magang — Coop Magang', '', 3, true, false, '', true],
+  // Proyek Riset
+  ['TRD-RISET-INST', 'tridarma', 'Proyek Riset — Proyek Riset Institusi', '', 5, true, false, '', true],
+  ['TRD-RISET-NONINST', 'tridarma', 'Proyek Riset — Proyek Riset Non-Institusi', '', 3, true, false, '', true],
+  // Status Bekerja
+  ['TRD-KERJA-TETAP', 'tridarma', 'Status Bekerja — Status Pekerja Tetap', '', 5, true, false, '', true],
+  ['TRD-KERJA-PARTTIME', 'tridarma', 'Status Bekerja — Part Time', '', 3, true, false, '', true],
+
+  // 2. Organisasi Kemahasiswaan — Keanggotaan
+  ['ORG-ANGGOTA-KETUA', 'organisasi', 'Keanggotaan Organisasi Kemahasiswaan (BPM / SENAT / BEM / UKM) — Ketua', '', 7, true, false, '', true],
+  ['ORG-ANGGOTA-SEKBEN', 'organisasi', 'Keanggotaan Organisasi Kemahasiswaan (BPM / SENAT / BEM / UKM) — Sekretaris / Bendahara / Kepala Bidang', '', 5, true, false, '', true],
+  ['ORG-ANGGOTA-STAF', 'organisasi', 'Keanggotaan Organisasi Kemahasiswaan (BPM / SENAT / BEM / UKM) — Staf / Anggota', '', 3, true, false, '', true],
+  // Panitia / Peserta Tingkat STIE-LM
+  ['ORG-KEG-STIELM-PEMATERI', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat STIE-LM — Pemateri', '', 3, true, true, '', true],
+  ['ORG-KEG-STIELM-KETUA', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat STIE-LM — Ketua / Juara I', '', 3, true, true, '', true],
+  ['ORG-KEG-STIELM-MODERATOR', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat STIE-LM — Moderator', '', 2, true, true, '', true],
+  ['ORG-KEG-STIELM-SEKBEN', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat STIE-LM — Sekretaris / Bendahara / Kepala Bidang / Juara II / Juara III', '', 2, true, true, '', true],
+  ['ORG-KEG-STIELM-STAF', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat STIE-LM — Staf / Anggota / Peserta', '', 1, true, true, '', true],
+  // Panitia / Peserta Tingkat Provinsi
+  ['ORG-KEG-PROV-KETUA', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat Provinsi — Ketua / Juara I', '', 4, true, true, '', true],
+  ['ORG-KEG-PROV-SEKBEN', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat Provinsi — Sekretaris / Bendahara / Kepala Bidang / Juara II / Juara III', '', 3, true, true, '', true],
+  ['ORG-KEG-PROV-STAF', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat Provinsi — Staf / Anggota', '', 2, true, true, '', true],
+  // Panitia / Peserta Tingkat Nasional
+  ['ORG-KEG-NAS-KETUA', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat Nasional — Ketua / Juara I', '', 5, true, true, '', true],
+  ['ORG-KEG-NAS-SEKBEN', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat Nasional — Sekretaris / Bendahara / Kepala Bidang / Juara II / Juara III', '', 4, true, true, '', true],
+  ['ORG-KEG-NAS-STAF', 'organisasi', 'Panitia / Peserta Kegiatan Tingkat Nasional — Staf / Anggota', '', 3, true, true, '', true],
+  // Keikutsertaan Pelatihan
+  ['ORG-LD-KEPEMIMPINAN', 'organisasi', 'Keikutsertaan Pelatihan — LD Kepemimpinan', '', 4, true, true, '', true],
+  ['ORG-LD-ORGANISASI', 'organisasi', 'Keikutsertaan Pelatihan — LD Organisasi', '', 2, true, true, '', true],
+  ['ORG-LD-EMOSIONAL', 'organisasi', 'Keikutsertaan Pelatihan — LD Emosional', '', 2, true, true, '', true],
+  ['ORG-LD-ADMINISTRASI', 'organisasi', 'Keikutsertaan Pelatihan — LD Administrasi', '', 2, true, true, '', true],
+  // Mempromosikan STIE-LM
+  ['ORG-PROMOSI-SMA', 'organisasi', 'Mempromosikan STIE-LM — Presentasi di SMA', '', 4, true, true, '', true],
+  ['ORG-PROMOSI-PAMERAN', 'organisasi', 'Mempromosikan STIE-LM — Petugas Pameran', '', 2, true, true, '', true],
+
+  // 3. Pendidikan Tasawuf — Pelaksana Manakiban
+  ['TSW-MANAKIBAN-QURAN', 'tasawuf', "Pelaksana Manakiban — Membaca Al-Qur'an", '', 4, true, true, '', true],
+  ['TSW-MANAKIBAN-TANBIH', 'tasawuf', 'Pelaksana Manakiban — Tanbih', '', 4, true, true, '', true],
+  ['TSW-MANAKIBAN-TAWASUL', 'tasawuf', 'Pelaksana Manakiban — Tawasul', '', 4, true, true, '', true],
+  ['TSW-MANAKIBAN-MANQOBAH', 'tasawuf', 'Pelaksana Manakiban — Manqobah', '', 4, true, true, '', true],
+  // Peserta Manakiban
+  ['TSW-PESERTA-MANAKIBAN', 'tasawuf', 'Peserta Manakiban', '', 1, true, true, '', true],
+];
+
+/** ID seed lama yang dibuang karena bobotnya melebihi MAK resmi. */
+const KATALOG_LAMA = [
+  'TRD-01', 'TRD-02', 'TRD-03', 'TRD-04',
+  'ORG-01', 'ORG-02', 'ORG-03', 'ORG-04',
+  'TSW-01', 'TSW-02', 'TSW-03', 'TSW-04',
+];
 
 // =============================================================================
 // SETUP — jalankan sekali dari editor Apps Script
@@ -173,7 +285,12 @@ function setupSoftskill() {
     seedSyarat_();
   }
 
-  // 5. Format kolom supaya NPM tidak berubah jadi angka dan tanggal mudah dibaca.
+  // 5. Terapkan katalog resmi (S1 60 poin, KP 45, 52 kegiatan). Untuk
+  //    spreadsheet lama, langkah ini memperbarui di tempat dan membuang seed
+  //    lama yang bobotnya melebihi MAK — pengajuan yang sudah ada tidak hilang.
+  pastikanKatalogTerbaru_();
+
+  // 6. Format kolom supaya NPM tidak berubah jadi angka dan tanggal mudah dibaca.
   formatKolom_();
 
   const hasil = {
@@ -215,33 +332,144 @@ function hapusSheetKosong_(ss) {
 }
 
 function seedMaster_() {
-  const contoh = [
-    ['TRD-01', 'tridarma', 'Seminar Nasional Keuangan & Perbankan', 'STIE Latifah Mubarokiyah', 10, true, false, '', true],
-    ['TRD-02', 'tridarma', 'Workshop Metodologi Riset', 'LPPM STIELM', 8, true, false, '', true],
-    ['TRD-03', 'tridarma', 'Pengabdian Masyarakat', 'LPPM STIELM', 15, true, false, '', true],
-    ['TRD-04', 'tridarma', 'Magang / Praktik Kerja Lapangan', 'Mitra Industri', 10, true, false, '', true],
-    ['ORG-01', 'organisasi', 'Pengurus Himpunan Mahasiswa', 'HIMA', 15, true, false, '', true],
-    ['ORG-02', 'organisasi', 'Panitia Kegiatan Kampus', 'Kemahasiswaan', 8, true, false, '', true],
-    ['ORG-03', 'organisasi', 'Anggota Unit Kegiatan Mahasiswa', 'UKM', 5, true, false, '', true],
-    ['ORG-04', 'organisasi', 'Rapat Anggota Tahunan', 'HIMA', 2, false, true, '', true],
-    ['TSW-01', 'tasawuf', 'Pelatihan Tasawuf Angkatan', 'PPKPT', 20, true, false, '', true],
-    ['TSW-02', 'tasawuf', 'Kajian Rutin Tasawuf', 'PPKPT', 5, false, true, '', true],
-    ['TSW-03', 'tasawuf', 'Retreat Spiritual', 'PPKPT', 10, true, false, '', true],
-    ['TSW-04', 'tasawuf', "Khataman Al-Qur'an", 'PPKPT', 5, false, true, '', true],
-  ];
-  sheet_(CFG.SHEET_MASTER, HEADER_MASTER).getRange(2, 1, contoh.length, HEADER_MASTER.length).setValues(contoh);
+  sheet_(CFG.SHEET_MASTER, HEADER_MASTER)
+    .getRange(2, 1, KATALOG_MASTER.length, HEADER_MASTER.length)
+    .setValues(KATALOG_MASTER);
 }
 
 function seedSyarat_() {
   // Baris pertama (prodi kosong) adalah cadangan untuk prodi yang tidak
-  // tercantum. Baris lain boleh disesuaikan admin.
+  // tercantum. S1 wajib 60 poin; KP/D3 dan S2 45.
   const contoh = [
     ['', 10, 15, 20, 45],
-    ['Manajemen (S1)', 10, 15, 20, 45],
+    ['Manajemen (S1)', 10, 15, 20, 60],
     ['KP (D3)', 10, 15, 20, 45],
     ['Manajemen (S2)', 10, 15, 20, 45],
   ];
   sheet_(CFG.SHEET_SYARAT, HEADER_SYARAT).getRange(2, 1, contoh.length, HEADER_SYARAT.length).setValues(contoh);
+}
+
+/**
+ * Menerapkan katalog resmi ke spreadsheet yang SUDAH berisi data.
+ *
+ * Aman dijalankan berulang: baris dicocokkan lewat `id`, jadi kegiatan yang
+ * sudah ada diperbarui di tempatnya. Seed lama (TRD-01, ORG-01, ...) DIHAPUS
+ * dari master karena bobotnya (10–20) melebihi MAK resmi; transaksi lama tetap
+ * utuh sebab menyimpan nama dan poin finalnya sendiri. Kegiatan tambahan
+ * milik admin tidak disentuh.
+ */
+function terapkanKatalogSoftskill() {
+  return denganKunci_(terapkanKatalogTanpaKunci_);
+}
+
+function terapkanKatalogTanpaKunci_() {
+  // Ditulis dalam SATU setValues supaya migrasi di spreadsheet lama tidak
+  // memakan puluhan detik dan membuat permintaan pertama aplikasi timeout.
+  const shMaster = sheet_(CFG.SHEET_MASTER, HEADER_MASTER);
+  const barisLama = bacaSemua_(CFG.SHEET_MASTER, HEADER_MASTER);
+
+  const katalog = {};
+  KATALOG_MASTER.forEach(function (nilai) {
+    katalog[teks_(nilai[0])] = nilai;
+  });
+  const idLama = {};
+  KATALOG_LAMA.forEach(function (id) {
+    idLama[id] = true;
+  });
+
+  const hasilBaris = [];
+  const sudahAda = {};
+
+  barisLama.forEach(function (r) {
+    const id = teks_(r.id);
+    let nilai;
+    if (katalog[id]) {
+      nilai = katalog[id];
+      sudahAda[id] = true;
+    } else if (idLama[id]) {
+      // Seed lama dibuang dari master. Transaksi lama tetap utuh karena
+      // menyimpan nama dan poin finalnya sendiri; yang dihapus hanya baris
+      // master yang membuat nilai 15/20 (di atas MAK resmi) ikut terbaca.
+      return;
+    } else {
+      // Kegiatan tambahan admin dipertahankan apa adanya.
+      nilai = HEADER_MASTER.map(function (h) {
+        return nilaiSel_(r[h]);
+      });
+    }
+    hasilBaris.push(nilai);
+  });
+
+  let ditambah = 0;
+  KATALOG_MASTER.forEach(function (nilai) {
+    if (sudahAda[teks_(nilai[0])]) return;
+    hasilBaris.push(nilai);
+    ditambah++;
+  });
+
+  if (hasilBaris.length > 0) {
+    shMaster
+      .getRange(2, 1, hasilBaris.length, HEADER_MASTER.length)
+      .setValues(hasilBaris);
+  }
+  // Baris sisa (bila katalog menggantikan lebih banyak baris daripada yang
+  // sekarang ada) dikosongkan agar tidak terbaca sebagai kegiatan ganda.
+  const sisa = shMaster.getLastRow() - (hasilBaris.length + 1);
+  if (sisa > 0) {
+    shMaster
+      .getRange(hasilBaris.length + 2, 1, sisa, HEADER_MASTER.length)
+      .clearContent();
+  }
+
+  // Syarat: naikkan total ke lantai prodi, jangan turunkan nilai lebih tinggi.
+  const shSyarat = sheet_(CFG.SHEET_SYARAT, HEADER_SYARAT);
+  const barisSyarat = bacaSemua_(CFG.SHEET_SYARAT, HEADER_SYARAT);
+  if (barisSyarat.length > 0) {
+    const nilaiSyarat = barisSyarat.map(function (r) {
+      const minimal = minimalProdi_(r.prodi);
+      const total = angka_(r.total);
+      return HEADER_SYARAT.map(function (h) {
+        if (h === 'total' && total > 0 && total < minimal) return minimal;
+        return nilaiSel_(r[h]);
+      });
+    });
+    shSyarat
+      .getRange(2, 1, nilaiSyarat.length, HEADER_SYARAT.length)
+      .setValues(nilaiSyarat);
+  }
+
+  formatKolom_();
+  PropertiesService.getScriptProperties()
+    .setProperty(CFG.PROP_KATALOG_VERSI, CFG.KATALOG_VERSI);
+
+  const hasil = {
+    ditambah: ditambah,
+    diperbarui: KATALOG_MASTER.length - ditambah,
+    totalKatalog: KATALOG_MASTER.length,
+    versi: CFG.KATALOG_VERSI,
+  };
+  Logger.log('=== KATALOG SOFTSKILL DITERAPKAN ===');
+  Logger.log(JSON.stringify(hasil));
+  return hasil;
+}
+
+/** Menjalankan migrasi katalog sekali; pemanggilan berikutnya nyaris gratis. */
+function pastikanKatalogTerbaru_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty(CFG.PROP_KATALOG_VERSI) === CFG.KATALOG_VERSI) return;
+
+  // Cek ulang di dalam kunci supaya dua permintaan pertama tidak menerapkan
+  // katalog bersamaan.
+  denganKunci_(function () {
+    if (
+      PropertiesService.getScriptProperties().getProperty(
+        CFG.PROP_KATALOG_VERSI
+      ) === CFG.KATALOG_VERSI
+    ) {
+      return;
+    }
+    terapkanKatalogTanpaKunci_();
+  });
 }
 
 function formatKolom_() {
@@ -292,6 +520,7 @@ function doPost(e) {
       softskill_revisi: softskillRevisi_,
       admin_softskill_antrian: adminAntrian_,
       admin_softskill_verifikasi: adminVerifikasi_,
+      admin_softskill_ubah_bobot: adminUbahBobot_,
     }[action];
 
     if (!penangan) throw new Error('Aksi tidak dikenal: ' + action);
@@ -346,7 +575,15 @@ function denganKunci_(fn) {
 
 /** Daftar kegiatan aktif + syarat poin untuk prodi pemanggil. */
 function softskillMaster_(p) {
+  // Deploy baru langsung menerapkan katalog resmi pada permintaan pertama,
+  // tanpa perlu menjalankan fungsi manual dari editor.
+  pastikanKatalogTerbaru_();
+
   const prodi = teks_(p.prodi);
+  // Layar super admin meminta `semua` supaya kegiatan khusus prodi pun bisa
+  // diubah bobotnya. Mahasiswa tidak pernah mengirim flag ini.
+  const semua =
+    p.semua === true || ['1', 'true', 'ya'].indexOf(teks_(p.semua).toLowerCase()) >= 0;
   const rows = bacaSemua_(CFG.SHEET_MASTER, HEADER_MASTER);
   const kegiatan = [];
 
@@ -354,7 +591,7 @@ function softskillMaster_(p) {
     const k = keKegiatan_(row);
     if (!k.aktif) return;
     if (!k.id || !k.nama || k.poin <= 0 || !k.kategori) return;
-    if (k.prodi && kunciProdi_(k.prodi) !== kunciProdi_(prodi)) return;
+    if (!semua && k.prodi && kunciProdi_(k.prodi) !== kunciProdi_(prodi)) return;
     kegiatan.push(k);
   });
 
@@ -388,6 +625,9 @@ function softskillProgres_(p) {
   });
 
   hasil.total = hasil.tridarma + hasil.organisasi + hasil.tasawuf;
+  // Ikutkan syarat prodi mahasiswa supaya dashboard dosen memakai angka yang
+  // sama dengan dashboard mahasiswa (S1 60, KP 45).
+  hasil.syarat = syaratUntuk_(teks_(p.prodi));
   return hasil;
 }
 
@@ -589,6 +829,45 @@ function adminVerifikasi_(p) {
   });
 }
 
+/**
+ * Hak prerogatif super admin: mengubah bobot MAK satu kegiatan.
+ *
+ * Hanya master yang berubah. Pengajuan yang sudah diputus tetap memakai
+ * poin_final yang tercatat, sehingga riwayat mahasiswa tidak berubah diam-diam.
+ */
+function adminUbahBobot_(p) {
+  cekSuperAdmin_(p.super_admin_nama, p.super_admin_npm);
+
+  return denganKunci_(function () {
+    const id = wajib_(p.kegiatan_id, 'ID kegiatan');
+    const poin = angka_(p.poin, -1);
+    if (poin < CFG.POIN_MIN || poin > CFG.POIN_MAKS) {
+      throw new Error(
+        'Bobot MAK harus antara ' + CFG.POIN_MIN + ' dan ' + CFG.POIN_MAKS + '.'
+      );
+    }
+
+    const sh = sheet_(CFG.SHEET_MASTER, HEADER_MASTER);
+    const judul = headerAktual_(sh, HEADER_MASTER);
+    const kolomPoin = judul.indexOf('poin');
+    if (kolomPoin < 0) {
+      throw new Error('Kolom poin tidak ditemukan pada sheet MasterKegiatan.');
+    }
+
+    const baris = bacaSemua_(CFG.SHEET_MASTER, HEADER_MASTER).filter(
+      function (r) {
+        return teks_(r.id) === id;
+      }
+    )[0];
+    if (!baris) throw new Error('Kegiatan tidak ditemukan pada master.');
+
+    sh.getRange(baris._baris, kolomPoin + 1).setValue(poin);
+
+    // Balikkan seluruh master supaya dropdown aplikasi langsung ikut berubah.
+    return bacaSemua_(CFG.SHEET_MASTER, HEADER_MASTER).map(keKegiatan_);
+  });
+}
+
 // =============================================================================
 // VALIDASI PENGAJUAN
 // =============================================================================
@@ -618,7 +897,15 @@ function siapkanPengajuan_(p) {
   siap.kegiatan = cariKegiatan_(wajib_(p.kegiatan_id, 'Kegiatan'));
   if (!siap.kegiatan) throw new Error('Kegiatan tidak ditemukan pada master.');
   if (!siap.kegiatan.aktif) throw new Error('Kegiatan ini sudah tidak aktif.');
-  if (siap.kegiatan.poin <= 0) throw new Error('Poin kegiatan tidak sah.');
+  if (siap.kegiatan.poin < CFG.POIN_MIN || siap.kegiatan.poin > CFG.POIN_MAKS) {
+    throw new Error(
+      'Bobot kegiatan di luar batas MAK (' +
+        CFG.POIN_MIN +
+        '–' +
+        CFG.POIN_MAKS +
+        ' poin).'
+    );
+  }
   if (
     siap.kegiatan.prodi &&
     kunciProdi_(siap.kegiatan.prodi) !== kunciProdi_(siap.prodi)
@@ -931,10 +1218,35 @@ function syaratUntuk_(prodi) {
     const r = rows[i];
     const kunciBaris = kunciProdi_(r.prodi);
     if (kunciBaris === '' && !cadangan) cadangan = r;
-    if (kunci !== '' && kunciBaris === kunci) return bacaSyarat_(r);
+    if (kunci !== '' && kunciBaris === kunci) {
+      return denganTotalMinimal_(bacaSyarat_(r), prodi);
+    }
   }
 
-  return cadangan ? bacaSyarat_(cadangan) : SYARAT_BAWAAN;
+  const dasar = cadangan ? bacaSyarat_(cadangan) : SYARAT_BAWAAN;
+  return denganTotalMinimal_(dasar, prodi);
+}
+
+/** Total minimal prodi (S1 60, KP/D3 45); bukan prodi S1 dianggap 45. */
+function minimalProdi_(prodi) {
+  const kunci = kunciProdi_(prodi);
+  const n = TOTAL_MINIMAL_PRODI[kunci];
+  return n === undefined ? SYARAT_BAWAAN.total : n;
+}
+
+/**
+ * Menaikkan total syarat ke lantai prodi. Nilai dari sheet yang LEBIH TINGGI
+ * tetap dipakai; batas kategori tidak diubah.
+ */
+function denganTotalMinimal_(syarat, prodi) {
+  const minimal = minimalProdi_(prodi);
+  if (syarat.total >= minimal) return syarat;
+  return {
+    tridarma: syarat.tridarma,
+    organisasi: syarat.organisasi,
+    tasawuf: syarat.tasawuf,
+    total: minimal,
+  };
 }
 
 function bacaSyarat_(row) {
@@ -972,6 +1284,52 @@ function cekAdmin_(npm) {
   if (!pemanggil || daftar.indexOf(pemanggil) < 0) {
     throw new Error('Akun ini tidak berwenang memverifikasi pengajuan.');
   }
+}
+
+/**
+ * Super admin softskill — pemegang hak prerogatif untuk mengubah bobot MAK.
+ *
+ * Daftar boleh diisi di Script Properties `SOFTSKILL_SUPER_ADMIN`, dipisah
+ * koma, berisi NAMA atau NPM. Bila properti kosong, nama bawaan
+ * "Bambang Kurnia Nugraha" yang berlaku supaya pemasangan awal langsung bisa
+ * dipakai. Seperti `cekAdmin_`, Web App ini tidak punya autentikasi — siapa pun
+ * yang tahu URL dan NAMA itu bisa memanggilnya. Ini batas keamanan yang sudah
+ * tercatat di README; isi properti dan batasi akses bila perlu.
+ */
+function cekSuperAdmin_(nama, npm) {
+  const mentah = teks_(
+    PropertiesService.getScriptProperties().getProperty(CFG.PROP_SUPER_ADMIN)
+  );
+  const daftar = mentah
+    .split(',')
+    .map(function (s) {
+      return teks_(s);
+    })
+    .filter(function (s) {
+      return s !== '';
+    });
+  const dipakai = daftar.length > 0 ? daftar : ['Bambang Kurnia Nugraha'];
+
+  const kunciPemanggil = kunciNama_(nama);
+  const npmPemanggil = teks_(npm).toLowerCase();
+  const cocok = dipakai.some(function (item) {
+    const kunciItem = kunciNama_(item);
+    // startsWith menoleransi gelar yang menempel setelah nama.
+    if (kunciItem && kunciPemanggil.indexOf(kunciItem) === 0) return true;
+    return npmPemanggil !== '' && teks_(item).toLowerCase() === npmPemanggil;
+  });
+
+  if (!cocok) {
+    throw new Error('Akun ini bukan super admin softskill.');
+  }
+  return true;
+}
+
+/** Bentuk pembanding nama: huruf kecil, hanya huruf dan angka. */
+function kunciNama_(nilai) {
+  return teks_(nilai)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
 }
 
 function wajib_(nilai, label) {

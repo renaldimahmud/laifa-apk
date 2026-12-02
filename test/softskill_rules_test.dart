@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/softskill_rules.dart';
+import 'package:laifa/utils/softskill_rules.dart';
 
 void main() {
   group('bolehMengisiSoftskill', () {
@@ -75,6 +75,46 @@ void main() {
 
     test('prodi kosong tetap boleh bila role-nya Mahasiswa', () {
       expect(bolehMengisiSoftskill(role: 'Mahasiswa', prodi: ''), isTrue);
+    });
+  });
+
+  group('adalahSuperAdminSoftskill', () {
+    test('Bambang Kurnia Nugraha sebagai dosen dikenali', () {
+      expect(
+        adalahSuperAdminSoftskill(
+          nama: 'Bambang Kurnia Nugraha',
+          role: 'Dosen',
+        ),
+        isTrue,
+      );
+    });
+
+    test('nama tidak membedakan besar-kecil huruf, spasi, dan gelar', () {
+      expect(
+        adalahSuperAdminSoftskill(
+          nama: '  bambang   KURNIA nugraha, S.E., M.M. ',
+          role: 'dosen',
+        ),
+        isTrue,
+      );
+    });
+
+    test('akun mahasiswa dengan nama yang sama tetap ditolak', () {
+      expect(
+        adalahSuperAdminSoftskill(
+          nama: 'Bambang Kurnia Nugraha',
+          role: 'Mahasiswa',
+        ),
+        isFalse,
+      );
+    });
+
+    test('nama lain atau kosong ditolak', () {
+      expect(
+        adalahSuperAdminSoftskill(nama: 'Dosen Lain', role: 'Dosen'),
+        isFalse,
+      );
+      expect(adalahSuperAdminSoftskill(nama: null, role: 'Admin'), isFalse);
     });
   });
 }

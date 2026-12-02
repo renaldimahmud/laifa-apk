@@ -10,7 +10,7 @@
 // dan pohon widget); yang diuji adalah keputusannya, yang seluruhnya murni.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/services/notification_router.dart';
+import 'package:laifa/services/notification_router.dart';
 
 void main() {
   group('Payload obrolan pribadi', () {

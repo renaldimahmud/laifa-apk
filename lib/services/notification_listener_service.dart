@@ -14,12 +14,21 @@ class NotificationListenerService {
   static String? activeUserId;
   static String? activeUserName;
 
+  /// Dinaikkan setiap kali notifikasi hasil review softskill baru terlihat.
+  ///
+  /// Dashboard Poin Softskill mendengarkan ini lalu mengambil ulang riwayat,
+  /// sehingga total poin ikut bertambah tanpa perlu menutup layar. Notifikasi
+  /// ini dibuat aplikasi dosen saat menyetujui; tanpa pemicu ini angka baru
+  /// terlihat setelah layar dibuka ulang.
+  static final ValueNotifier<int> softskillRevision = ValueNotifier<int>(0);
+
   // Cache ID notifikasi yang sudah dibunyikan agar tidak berulang
   static final Set<dynamic> _notifiedNotifIds = {};
   static final Set<dynamic> _notifiedChatIds = {};
 
   /// Memperbarui identitas pengguna aktif secara instan
-  static Future<void> updateActiveUser({String? userId, String? userName}) async {
+  static Future<void> updateActiveUser(
+      {String? userId, String? userName}) async {
     final prefs = await SharedPreferences.getInstance();
     if (userId != null && userId.trim().isNotEmpty) {
       activeUserId = userId.trim();
@@ -30,12 +39,14 @@ class NotificationListenerService {
       activeUserName = userName.trim();
       await prefs.setString('active_user_name', activeUserName!);
     }
-    debugPrint('🔔 [NOTIF LISTENER] Identitas tersinkron: ID="$activeUserId", Nama="$activeUserName"');
+    debugPrint(
+        '🔔 [NOTIF LISTENER] Identitas tersinkron: ID="$activeUserId", Nama="$activeUserName"');
     _checkNotifications();
   }
 
   /// Memulai pemantauan notifikasi
-  static Future<void> startListening({String? explicitUserId, String? explicitUserName}) async {
+  static Future<void> startListening(
+      {String? explicitUserId, String? explicitUserName}) async {
     final prefs = await SharedPreferences.getInstance();
 
     if (explicitUserId != null && explicitUserId.trim().isNotEmpty) {
@@ -58,7 +69,8 @@ class NotificationListenerService {
           prefs.getString('nama');
     }
 
-    debugPrint('🔔 [NOTIF LISTENER] Aktif memantau untuk ID: "$activeUserId" (${activeUserName ?? "Civitas"})');
+    debugPrint(
+        '🔔 [NOTIF LISTENER] Aktif memantau untuk ID: "$activeUserId" (${activeUserName ?? "Civitas"})');
 
     // Selalu jalankan pemeriksaan seketika
     _checkNotifications();
@@ -84,10 +96,30 @@ class NotificationListenerService {
   ///
   /// Sisanya memakai `content` apa adanya, seperti sebelumnya.
   static String _isiNotifikasi(Map<String, dynamic> msg) {
-    if ((msg['attachment_type'] ?? '').toString() == 'location') return '[Lokasi]';
+    if ((msg['attachment_type'] ?? '').toString() == 'location') {
+      return '[Lokasi]';
+    }
     return (msg['content'] ??
-            (msg['attachment_url'] != null ? '[Mengirim Lampiran]' : 'Mengirim pesan'))
+            (msg['attachment_url'] != null
+                ? '[Mengirim Lampiran]'
+                : 'Mengirim pesan'))
         .toString();
+  }
+
+  /// Notifikasi hasil review softskill memakai tipe `softskill_setuju`,
+  /// `softskill_revisi`, atau `softskill_tolak`.
+  static bool _adalahSoftskill(String tipe) => tipe.startsWith('softskill');
+
+  static String _judulSoftskill(String tipe, String sender) {
+    if (tipe.contains('setuju')) return '✅ $sender menyetujui softskill';
+    if (tipe.contains('revisi')) {
+      return '📝 $sender meminta revisi softskill';
+    }
+    if (tipe.contains('tolak')) return '❌ $sender menolak softskill';
+    if (tipe.contains('ingat')) {
+      return '⏰ Pengingat softskill dari $sender';
+    }
+    return '📋 Hasil review softskill dari $sender';
   }
 
   static Future<void> _checkNotifications() async {
@@ -115,27 +147,45 @@ class NotificationListenerService {
         _notifiedNotifIds.add(id);
 
         final notifType = (data['type'] ?? '').toString().trim().toLowerCase();
-        final senderName = (data['sender_name'] ?? 'Seseorang').toString().trim();
-        final commentText = (data['comment'] ?? data['content'] ?? data['title'] ?? '').toString().trim();
+        final senderName =
+            (data['sender_name'] ?? 'Seseorang').toString().trim();
+        final commentText =
+            (data['comment'] ?? data['content'] ?? data['title'] ?? '')
+                .toString()
+                .trim();
+        final isSoftskill = _adalahSoftskill(notifType);
 
-        final String title = notifType == 'mention'
-            ? '💬 $senderName menandai Anda!'
-            : '💬 $senderName berinteraksi dengan Anda';
+        final String title = isSoftskill
+            ? _judulSoftskill(notifType, senderName)
+            : notifType == 'mention'
+                ? '💬 $senderName menandai Anda!'
+                : '💬 $senderName berinteraksi dengan Anda';
 
         debugPrint('🚀 [NOTIF LISTENER] Memunculkan banner notifikasi: $title');
 
         LocalNotificationService.showFloatingNotification(
           id: (id ?? DateTime.now().millisecondsSinceEpoch).hashCode,
           title: title,
-          body: commentText.length > 80 ? '${commentText.substring(0, 80)}...' : commentText,
+          body: commentText.length > 80
+              ? '${commentText.substring(0, 80)}...'
+              : commentText,
           type: 'feed',
-          // Ketukannya membuka kolom komentar kiriman yang dimaksud, bukan
-          // sekadar membuka aplikasi.
-          payload: NotificationRouter.payloadKomentar(
-            postId: (data['post_id'] ?? '').toString(),
-            notifId: id,
-          ),
+          // Softskill membuka dashboard poin; komentar membuka kolom komentar
+          // kiriman yang dimaksud, bukan sekadar membuka aplikasi.
+          payload: isSoftskill
+              ? NotificationRouter.payloadSoftskill(notifId: id)
+              : NotificationRouter.payloadKomentar(
+                  postId: (data['post_id'] ?? '').toString(),
+                  notifId: id,
+                ),
         );
+
+        // Beri tahu dashboard Poin Softskill bahwa ada keputusan baru, supaya
+        // totalnya diambil ulang tanpa menunggu layar dibuka kembali.
+        // Pengingat tidak mengubah poin, jadi tidak perlu memicu penyegaran.
+        if (isSoftskill && !notifType.contains('ingat')) {
+          softskillRevision.value++;
+        }
       }
 
       // 2. CEK PESAN CHAT MASUK BELUM DIBACA
@@ -247,7 +297,9 @@ class NotificationListenerService {
         final id = msg['id'];
         final sender = (msg['sender_name'] ?? 'Seseorang').toString().trim();
         final content = (msg['content'] ??
-                (msg['attachment_url'] != null ? '[Mengirim Lampiran]' : 'Mengirim pesan'))
+                (msg['attachment_url'] != null
+                    ? '[Mengirim Lampiran]'
+                    : 'Mengirim pesan'))
             .toString();
         final roomId = (msg['room_id'] ?? '').toString();
         final grup = namaGrup[roomId] ?? 'grup';

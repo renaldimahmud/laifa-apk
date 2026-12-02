@@ -3,6 +3,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 import '../services/settings_service.dart';
+import '../services/update_service.dart';
 import '../theme/theme_provider.dart';
 import '../l10n/app_localizations.dart';
 import 'privacy_policy_screen.dart';
@@ -176,6 +177,17 @@ class SettingsScreen extends StatelessWidget {
                 title: l10n?.translate('help') ?? 'Bantuan & Panduan',
                 trailing: Icon(Icons.arrow_forward_ios_rounded, size: 14, color: tone.textSecondary),
                 onTap: () => _showHelpDialog(context, l10n),
+              ),
+              _divider(tone),
+              _buildSettingTile(
+                tone: tone,
+                icon: Icons.system_update_rounded,
+                iconColor: const Color(0xFF0284C7),
+                iconBg: const Color(0xFFE0F2FE),
+                title: 'Periksa Pembaruan',
+                trailing: Icon(Icons.arrow_forward_ios_rounded,
+                    size: 14, color: tone.textSecondary),
+                onTap: () => UpdateService.checkManually(context),
               ),
               _divider(tone),
               _buildSettingTile(
@@ -484,7 +496,7 @@ class SettingsScreen extends StatelessWidget {
           ],
         ),
         content: const Text(
-          'Untuk pertanyaan dan panduan peminjaman koleksi fisik maupun digital, silakan hubungi bagian administrasi perpustakaan STIE Latifah Mubarokiyah melalui menu kontak koordinator.',
+          'Untuk pertanyaan dan panduan peminjaman koleksi fisik maupun digital, silakan hubungi bagian administrasi perpustakaan LAIFA melalui menu kontak koordinator.',
           style: TextStyle(fontSize: 13.5, height: 1.4),
         ),
         actions: [
@@ -520,7 +532,7 @@ class SettingsScreen extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Perpustakaan Digital STIELM', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            const Text('Perpustakaan Digital LAIFA', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
             const SizedBox(height: 4),
             FutureBuilder<PackageInfo>(
               future: PackageInfo.fromPlatform(),
@@ -534,7 +546,7 @@ class SettingsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             const Text(
-              'Aplikasi resmi perpustakaan STIE Latifah Mubarokiyah untuk memudahkan akses katalog buku, peminjaman, dan layanan akademik mahasiswa.',
+              'Aplikasi resmi perpustakaan LAIFA untuk memudahkan akses katalog buku, peminjaman, dan layanan akademik mahasiswa.',
               style: TextStyle(fontSize: 13, height: 1.4),
             ),
           ],

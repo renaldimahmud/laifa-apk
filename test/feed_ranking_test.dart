@@ -12,7 +12,7 @@
 //    kiriman tertua di puncak. Uji "tidak ada inversi" di bawah menjaga itu.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/feed_ranking.dart';
+import 'package:laifa/utils/feed_ranking.dart';
 
 final DateTime sekarang = DateTime.utc(2026, 10, 17, 12);
 

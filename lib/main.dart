@@ -2,6 +2,7 @@ import 'theme/app_theme.dart';
 import 'services/notification_listener_service.dart';
 import 'services/notification_router.dart';
 import 'services/local_notification_service.dart';
+import 'services/update_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'screens/splash_screen.dart';
@@ -41,17 +42,21 @@ void main() async {
     debugPrint('Notification init error: $e');
   }
 
-  runApp(const PerpusSTIELMApp());
+  runApp(const LaifaApp());
+
+  // Periksa rilis baru setelah splash selesai (1,2 dtk) dan navigator siap.
+  // Dijalankan tanpa await supaya startup tidak pernah tertahan jaringan.
+  Future.delayed(const Duration(seconds: 4), UpdateService.autoCheck);
 }
 
-class PerpusSTIELMApp extends StatefulWidget {
-  const PerpusSTIELMApp({super.key});
+class LaifaApp extends StatefulWidget {
+  const LaifaApp({super.key});
 
   @override
-  State<PerpusSTIELMApp> createState() => _PerpusSTIELMAppState();
+  State<LaifaApp> createState() => _LaifaAppState();
 }
 
-class _PerpusSTIELMAppState extends State<PerpusSTIELMApp>
+class _LaifaAppState extends State<LaifaApp>
     with WidgetsBindingObserver {
   @override
   void initState() {
@@ -89,7 +94,7 @@ class _PerpusSTIELMAppState extends State<PerpusSTIELMApp>
       child: Consumer2<ThemeProvider, SettingsService>(
         builder: (context, themeProvider, settingsService, child) {
           return MaterialApp(
-            title: 'Perpus STIELM',
+            title: 'LAIFA',
             debugShowCheckedModeBanner: false,
             // Dipakai notifikasi untuk membuka layar dari luar pohon widget —
             // lihat NotificationRouter.

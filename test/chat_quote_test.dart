@@ -13,7 +13,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:perpus_stielm/widgets/chat_quote.dart';
+import 'package:laifa/widgets/chat_quote.dart';
 
 /// Membungkus widget dalam kolom bertinggi bebas — persis situasi aslinya di
 /// dalam gelembung obrolan.

@@ -118,7 +118,7 @@ class _JournalScreenState extends State<JournalScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text('Layanan Jurnal STIELM', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Layanan Jurnal LAIFA', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: const Color(0xFF0D47A1),
         foregroundColor: Colors.white,
         elevation: 0,

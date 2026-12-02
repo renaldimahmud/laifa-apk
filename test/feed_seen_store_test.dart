@@ -6,7 +6,7 @@
 // paling lama dilihat, bukan yang terbaru.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/feed_seen_store.dart';
+import 'package:laifa/utils/feed_seen_store.dart';
 
 void main() {
   group('Bolak-balik teks', () {

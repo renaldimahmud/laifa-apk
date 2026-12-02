@@ -1,4 +1,4 @@
-package com.example.perpus_stielm
+package id.laifa.app
 
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -6,8 +6,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
-    private val CHANNEL = "perpus_stielm/security"
-    private val NATIVE_CHANNEL = "app.perpusstielm/native"
+    private val CHANNEL = "id.laifa.app/security"
+    private val NATIVE_CHANNEL = "app.laifa/native"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

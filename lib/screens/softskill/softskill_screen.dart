@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/softskill.dart';
 import '../../services/auth_service.dart';
+import '../../services/notification_listener_service.dart';
 import '../../services/softskill_service.dart';
 import '../../utils/softskill_rules.dart';
+import '../../widgets/apple_dock.dart';
 import 'softskill_form_screen.dart';
 import 'softskill_style.dart';
 import 'softskill_widgets.dart';
@@ -26,11 +30,86 @@ class SoftskillScreen extends StatefulWidget {
 class _SoftskillScreenState extends State<SoftskillScreen> {
   SoftskillStatus? _filter;
   bool _sudahMuat = false;
+  bool _menyegarkan = false;
+  Timer? _timerSegar;
+
+  final ScrollController _gulir = ScrollController();
+  final GlobalKey _kunciKategori = GlobalKey();
+  final GlobalKey _kunciRiwayat = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _muat());
+
+    // Keputusan dosen sampai lewat notifikasi Supabase. Begitu notifikasi
+    // softskill terlihat, riwayat diambil ulang sehingga total poin bertambah
+    // tanpa perlu menutup layar. Timer 30 detik hanya jaring pengaman bila
+    // notifikasi gagal terkirim.
+    NotificationListenerService.softskillRevision.addListener(_saatReviewBaru);
+    _timerSegar = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _muatRiwayat(),
+    );
+  }
+
+  @override
+  void dispose() {
+    NotificationListenerService.softskillRevision
+        .removeListener(_saatReviewBaru);
+    _timerSegar?.cancel();
+    _gulir.dispose();
+    super.dispose();
+  }
+
+  /// Dipakai dock bawah untuk melompat ke bagian yang dituju tanpa harus
+  /// menggulir panjang di layar PWA yang sempit.
+  void _keBagian(GlobalKey kunci) {
+    final konteks = kunci.currentContext;
+    if (konteks == null) return;
+    Scrollable.ensureVisible(
+      konteks,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      alignment: 0.06,
+    );
+  }
+
+  void _keAtas() {
+    if (!_gulir.hasClients) return;
+    _gulir.animateTo(
+      0,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _saatReviewBaru() => _muatRiwayat();
+
+  /// Menyegarkan riwayat saja; master kegiatan tidak perlu diunduh lagi.
+  Future<void> _muatRiwayat() async {
+    if (!mounted || _menyegarkan) return;
+
+    final auth = context.read<AuthService>();
+    if (!bolehMengisiSoftskill(
+      role: auth.currentRole,
+      prodi: auth.currentProdi,
+      alumni: auth.currentIsAlumni,
+    )) {
+      return;
+    }
+    final npm = (auth.currentNpm ?? '').trim();
+    if (npm.isEmpty) return;
+
+    _menyegarkan = true;
+    try {
+      await context.read<SoftskillService>().muatRiwayatSaja(
+            npm: npm,
+            prodi: (auth.currentProdi ?? 'Umum').trim(),
+          );
+    } finally {
+      _menyegarkan = false;
+    }
   }
 
   Future<void> _muat() async {
@@ -194,89 +273,141 @@ class _SoftskillScreenState extends State<SoftskillScreen> {
       ),
       body: !_sudahMuat || (service.memuat && !service.sudahAdaData)
           ? const _MemuatSoftskill()
-          : RefreshIndicator(
-              onRefresh: _muat,
-              color: softskillBiru,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-                children: [
-                  if (service.modeDemo)
-                    SoftskillDemoBanner(onMuatUlang: _muatUlangDemo),
-                  if ((service.galat ?? '').isNotEmpty)
-                    SoftskillGalatBanner(
-                      pesan: service.galat!,
-                      onCobaLagi: _muat,
+          : Stack(
+              children: [
+                RefreshIndicator(
+                  onRefresh: _muat,
+                  color: softskillBiru,
+                  child: ListView(
+                    controller: _gulir,
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
                     ),
-                  _KartuTotal(progres: progres),
-                  const SizedBox(height: 16),
-                  if (progres.poinMenunggu > 0)
-                    _CatatanMenunggu(poin: progres.poinMenunggu),
-                  SoftskillJudulBagian(
-                    judul: 'Rincian Kategori',
-                    keterangan: keteranganSyarat,
-                    ikon: Icons.donut_small_rounded,
-                  ),
-                  for (final r in progres.rincian) ...[
-                    SoftskillKategoriTile(progres: r),
-                    const SizedBox(height: 8),
-                  ],
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    height: 50,
-                    child: FilledButton.icon(
-                      onPressed: () => _bukaForm(),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: softskillBiru,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                    // Ruang bawah memberi tempat dock kaca supaya kartu
+                    // terakhir tidak tertutup saat digulir sampai habis.
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 150),
+                    children: [
+                      if (service.modeDemo)
+                        SoftskillDemoBanner(onMuatUlang: _muatUlangDemo),
+                      if ((service.galat ?? '').isNotEmpty)
+                        SoftskillGalatBanner(
+                          pesan: service.galat!,
+                          onCobaLagi: _muat,
+                        ),
+                      _KartuTotal(progres: progres),
+                      const SizedBox(height: 16),
+                      if (progres.poinMenunggu > 0)
+                        _CatatanMenunggu(poin: progres.poinMenunggu),
+                      SoftskillJudulBagian(
+                        key: _kunciKategori,
+                        judul: 'Rincian Kategori',
+                        keterangan: keteranganSyarat,
+                        ikon: Icons.donut_small_rounded,
+                      ),
+                      for (final r in progres.rincian) ...[
+                        SoftskillKategoriTile(progres: r),
+                        const SizedBox(height: 8),
+                      ],
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        height: 50,
+                        child: FilledButton.icon(
+                          onPressed: () => _bukaForm(),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: softskillBiru,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 20),
+                          label: const Text(
+                            'Tambah Kegiatan',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ),
-                      icon: const Icon(Icons.add_rounded, size: 20),
-                      label: const Text(
-                        'Tambah Kegiatan',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      const SizedBox(height: 22),
+                      SoftskillJudulBagian(
+                        key: _kunciRiwayat,
+                        judul: 'Riwayat Pengajuan',
+                        keterangan: '${service.riwayat.length} pengajuan',
+                        ikon: Icons.history_rounded,
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 22),
-                  SoftskillJudulBagian(
-                    judul: 'Riwayat Pengajuan',
-                    keterangan: '${service.riwayat.length} pengajuan',
-                    ikon: Icons.history_rounded,
-                  ),
-                  _PenyaringStatus(
-                    pilihan: _filter,
-                    jumlah: jumlah,
-                    onPilih: (nilai) => setState(() => _filter = nilai),
-                  ),
-                  const SizedBox(height: 10),
-                  if (riwayat.isEmpty)
-                    SoftskillKosong(
-                      ikon: Icons.inbox_rounded,
-                      judul: _filter == null
-                          ? 'Belum ada pengajuan'
-                          : 'Tidak ada pengajuan ${_filter!.label.toLowerCase()}',
-                      keterangan: _filter == null
-                          ? 'Kegiatan yang sudah diajukan akan muncul di sini.'
-                          : 'Coba pilih status lain untuk melihat riwayat.',
-                    )
-                  else
-                    for (final t in riwayat) ...[
-                      _KartuRiwayat(
-                        transaksi: t,
-                        onTap: () => _bukaDetail(t),
+                      _PenyaringStatus(
+                        pilihan: _filter,
+                        jumlah: jumlah,
+                        onPilih: (nilai) => setState(() => _filter = nilai),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
+                      if (riwayat.isEmpty)
+                        SoftskillKosong(
+                          ikon: Icons.inbox_rounded,
+                          judul: _filter == null
+                              ? 'Belum ada pengajuan'
+                              : 'Tidak ada pengajuan ${_filter!.label.toLowerCase()}',
+                          keterangan: _filter == null
+                              ? 'Kegiatan yang sudah diajukan akan muncul di sini.'
+                              : 'Coba pilih status lain untuk melihat riwayat.',
+                        )
+                      else
+                        for (final t in riwayat) ...[
+                          _KartuRiwayat(
+                            transaksi: t,
+                            onTap: () => _bukaDetail(t),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
                     ],
-                ],
-              ),
+                  ),
+                ),
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 14,
+                  child: SafeArea(
+                    top: false,
+                    child: AppleDock(
+                      items: [
+                        AppleDockItem(
+                          icon: Icons.donut_small_rounded,
+                          label: 'Ringkasan',
+                          color: softskillBiru,
+                          onTap: _keAtas,
+                        ),
+                        AppleDockItem(
+                          icon: Icons.category_rounded,
+                          label: 'Kategori',
+                          color: const Color(0xFF5E5CE6),
+                          onTap: () => _keBagian(_kunciKategori),
+                        ),
+                        AppleDockItem(
+                          icon: Icons.history_rounded,
+                          label: 'Riwayat',
+                          color: const Color(0xFFFF9F0A),
+                          badge: jumlah[SoftskillStatus.menunggu] ?? 0,
+                          onTap: () => _keBagian(_kunciRiwayat),
+                        ),
+                        AppleDockItem(
+                          icon: Icons.add_rounded,
+                          label: 'Tambah',
+                          color: const Color(0xFF34C759),
+                          onTap: () => _bukaForm(),
+                        ),
+                        AppleDockItem(
+                          icon: Icons.refresh_rounded,
+                          label: 'Segarkan',
+                          color: const Color(0xFF30B0C7),
+                          onTap: _muat,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
     );
   }

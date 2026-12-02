@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/models/softskill.dart';
+import 'package:laifa/models/softskill.dart';
 
 TransaksiSoftskill _t({
   required SoftskillKategori kategori,
@@ -147,6 +147,127 @@ void main() {
         syarat: syarat,
       );
       expect(p.lulus, isTrue);
+    });
+  });
+
+  group('Syarat per program studi', () {
+    test('S1 wajib 60 poin, KP dan S2 tetap 45', () {
+      expect(SyaratSoftskill.untukProdi('Manajemen (S1)').total, 60);
+      expect(SyaratSoftskill.untukProdi('manajemen s1').total, 60);
+      expect(SyaratSoftskill.untukProdi('KP (D3)').total, 45);
+      expect(SyaratSoftskill.untukProdi('Manajemen (S2)').total, 45);
+      expect(SyaratSoftskill.untukProdi('').total, 45);
+    });
+
+    test('mahasiswa S1 dengan 59 poin belum lulus', () {
+      final p = ProgresSoftskill.hitung(
+        [
+          _t(id: '1', kategori: SoftskillKategori.tridarma, poin: 20),
+          _t(id: '2', kategori: SoftskillKategori.organisasi, poin: 19),
+          _t(id: '3', kategori: SoftskillKategori.tasawuf, poin: 20),
+        ],
+        syarat: SyaratSoftskill.untukProdi('Manajemen (S1)'),
+      );
+
+      expect(p.total, 59);
+      expect(p.lulus, isFalse);
+      expect(p.poinKurangTotal, 1);
+    });
+
+    test('mahasiswa S1 dengan tepat 60 poin lulus', () {
+      final p = ProgresSoftskill.hitung(
+        [
+          _t(id: '1', kategori: SoftskillKategori.tridarma, poin: 20),
+          _t(id: '2', kategori: SoftskillKategori.organisasi, poin: 20),
+          _t(id: '3', kategori: SoftskillKategori.tasawuf, poin: 20),
+        ],
+        syarat: SyaratSoftskill.untukProdi('Manajemen (S1)'),
+      );
+
+      expect(p.total, 60);
+      expect(p.poinKurangTotal, 0);
+      expect(p.lulus, isTrue);
+    });
+
+    test('syarat 45 dari backend dinaikkan ke 60 untuk S1', () {
+      const dariBackend = SyaratSoftskill();
+      final hasil = dariBackend.denganTotalMinimal('Manajemen (S1)');
+      expect(hasil.total, 60);
+      expect(hasil.tridarma, 10);
+      expect(hasil.organisasi, 15);
+      expect(hasil.tasawuf, 20);
+
+      // KP tidak berubah dan syarat yang lebih tinggi tidak diturunkan.
+      expect(hasil.denganTotalMinimal('KP (D3)').total, 60);
+      const lebihTinggi = SyaratSoftskill(total: 80);
+      expect(lebihTinggi.denganTotalMinimal('Manajemen (S1)').total, 80);
+    });
+  });
+
+  group('pesanReviewSoftskill', () {
+    test('persetujuan memuat jumlah poin dan pesan pembaruan', () {
+      final pesan = pesanReviewSoftskill(
+        namaKegiatan: 'Penyaji Makalah — Nasional',
+        status: SoftskillStatus.disetujui,
+        poin: 7,
+      );
+      expect(pesan, contains('disetujui'));
+      expect(pesan, contains('7 poin'));
+      expect(pesan, contains('diperbarui'));
+    });
+
+    test('catatan verifikator selalu ikut tampil di notifikasi', () {
+      final revisi = pesanReviewSoftskill(
+        namaKegiatan: 'Peserta Manakiban',
+        status: SoftskillStatus.revisi,
+        catatan: 'Bukti belum mencantumkan nama.',
+      );
+      expect(revisi, contains('Catatan: Bukti belum mencantumkan nama.'));
+
+      final tolak = pesanReviewSoftskill(
+        namaKegiatan: 'Peserta Manakiban',
+        status: SoftskillStatus.ditolak,
+        catatan: 'Kegiatan bukan untuk mahasiswa ini.',
+      );
+      expect(tolak, contains('ditolak'));
+      expect(tolak, contains('Catatan: Kegiatan bukan untuk mahasiswa ini.'));
+    });
+  });
+
+  group('pesanPengingatSoftskill', () {
+    test('mahasiswa tanpa poin diberi tahu belum ada dan sisa target', () {
+      final pesan = pesanPengingatSoftskill(
+        nama: 'Siti Aminah',
+        total: 0,
+        target: 60,
+      );
+      expect(pesan, contains('Halo Siti Aminah'));
+      expect(pesan, contains('belum ada'));
+      expect(pesan, contains('Masih kurang 60 poin'));
+      expect(pesan, contains('menu Poin Softskill'));
+    });
+
+    test('poin sebagian menyebut jumlah saat ini, target, dan poin menunggu',
+        () {
+      final pesan = pesanPengingatSoftskill(
+        nama: 'Rizky',
+        total: 30,
+        target: 60,
+        menunggu: 4,
+      );
+      expect(pesan, contains('baru 30 dari 60 poin'));
+      expect(pesan, contains('4 poin sedang menunggu verifikasi'));
+      expect(pesan, contains('Masih kurang 30 poin'));
+    });
+
+    test('catatan tambahan ikut terkirim', () {
+      final pesan = pesanPengingatSoftskill(
+        nama: 'Ahmad',
+        total: 0,
+        target: 45,
+        catatan: 'Batas pengajuan akhir bulan.',
+      );
+      expect(pesan, contains('Catatan: Batas pengajuan akhir bulan.'));
     });
   });
 

@@ -254,7 +254,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(height: 5),
                               Text(
-                                'Sistem Informasi Perpustakaan STIELM',
+                                'Sistem Informasi Perpustakaan LAIFA',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: Colors.white.withValues(alpha: 0.75),
@@ -414,7 +414,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                       const SizedBox(height: 10),
                       Text(
-                        '© 2026 UPT Perpustakaan STIELM',
+                        '© 2026 UPT Perpustakaan LAIFA',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.45),
                           fontSize: 10.5,

@@ -76,7 +76,7 @@ class GroupPartitionScreen extends StatelessWidget {
     final groups = [
       {
         'title': 'Manajemen (S1)',
-        'subtitle': 'Program Sarjana Manajemen STIELM',
+        'subtitle': 'Program Sarjana Manajemen LAIFA',
         'desc': 'Diskusi akademik, BEM, Senat, konsentrasi SDM, Keuangan, dan Pemasaran.',
         'color': const Color(0xFF0D47A1),
         'icon': Icons.school_rounded,

@@ -9,8 +9,8 @@
 // 4. Data rusak di disk diperlakukan sebagai jejak kosong, bukan galat.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/services/feed_seen_service.dart';
-import 'package:perpus_stielm/utils/feed_seen_store.dart';
+import 'package:laifa/services/feed_seen_service.dart';
+import 'package:laifa/utils/feed_seen_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {

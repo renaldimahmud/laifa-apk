@@ -10,7 +10,9 @@ plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
-    id("com.google.gms.google-services")
+    // Firebase tidak dipakai lagi: backend aplikasi adalah Supabase dan
+    // notifikasi lokal. Plugin google-services ikut dilepas supaya
+    // applicationId baru (id.laifa.app) tidak ditolak google-services.json lama.
 }
 
 android {
@@ -29,7 +31,7 @@ android {
             excludes += "**/libagora_screen_capture_extension.so"
         }
     }
-    namespace = "com.example.perpus_stielm"
+    namespace = "id.laifa.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -41,7 +43,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.perpus_stielm"
+        applicationId = "id.laifa.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

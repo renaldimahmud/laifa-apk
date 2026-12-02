@@ -7,8 +7,11 @@ import '../../models/softskill.dart';
 import '../../services/admin_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/softskill_service.dart';
+import '../../utils/softskill_rules.dart';
 import '../../widgets/net_image.dart';
 import '../softskill/softskill_style.dart';
+import 'admin_softskill_bobot.dart';
+import 'admin_softskill_pemantauan.dart';
 
 /// Antrian verifikasi poin softskill untuk dosen/admin.
 ///
@@ -55,6 +58,19 @@ class _AdminSoftskillVerifikasiScreenState
     final service = context.read<SoftskillService>();
     await service.muatAntrian(verifikatorNpm: _verifikatorNpm);
     if (mounted) setState(() => _sudahMuat = true);
+  }
+
+  bool get _superAdmin {
+    final auth = context.read<AuthService>();
+    final admin = context.read<AdminService>();
+    // Login admin menyimpan namanya di AdminService, bukan di AuthService.
+    final nama = (auth.currentNama ?? '').trim().isNotEmpty
+        ? auth.currentNama
+        : admin.adminName;
+    final role = (auth.currentRole ?? '').trim().isNotEmpty
+        ? auth.currentRole
+        : (admin.isAdminLoggedIn ? 'Admin' : null);
+    return adalahSuperAdminSoftskill(nama: nama, role: role);
   }
 
   bool get _bolehVerifikasi {
@@ -131,102 +147,142 @@ class _AdminSoftskillVerifikasiScreenState
               ),
               slivers: [
                 SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                  child: Column(
+                    children: [
+                      _BilahAtas(
+                        awalan: 'Kemahasiswaan',
+                        judul: 'Verifikasi Softskill',
+                        trailing: _PenandaVerifikator(g: g),
+                        onKembali: () => Navigator.maybePop(context),
+                        g: g,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _TombolBulat(
-                              ikon: Icons.arrow_back_ios_new_rounded,
-                              onTap: () => Navigator.maybePop(context),
-                              g: g,
-                            ),
-                            const Spacer(),
-                            _PilVerifikator(g: g),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
-                        Text(
-                          'Verifikasi Softskill',
-                          style: TextStyle(
-                            fontSize: 30,
-                            height: 1.07,
-                            letterSpacing: -0.9,
-                            fontWeight: FontWeight.w800,
-                            color: g.teks,
-                          ),
-                        ),
-                        const SizedBox(height: 7),
-                        Text(
-                          'Tinjau data, bukti, dan dampak poin sebelum '
-                          'memberi keputusan.',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            height: 1.4,
-                            color: g.teksSekunder,
-                          ),
-                        ),
-                        if (_bolehVerifikasi && _sudahMuat) ...[
-                          const SizedBox(height: 20),
-                          if (service.modeDemo) _BannerDemo(g: g),
-                          if ((service.galat ?? '').isNotEmpty)
-                            _BannerGalat(
-                              g: g,
-                              pesan: service.galat!,
-                              onCobaLagi: _muat,
-                            ),
-                          _RingkasanAntrianPremium(jumlah: jumlah, g: g),
-                          const SizedBox(height: 16),
-                          _KolomCari(
-                            controller: _cari,
-                            onChanged: (_) => setState(() {}),
-                            onClear: () {
-                              _cari.clear();
-                              setState(() {});
-                            },
-                            g: g,
-                          ),
-                          const SizedBox(height: 12),
-                          _SegmenStatus(
-                            pilihan: _status,
-                            jumlah: jumlah,
-                            onPilih: (v) => setState(() => _status = v),
-                            g: g,
-                          ),
-                          const SizedBox(height: 10),
-                          _PilKategoriFilter(
-                            pilihan: _kategori,
-                            onPilih: (v) => setState(() => _kategori = v),
-                            g: g,
-                          ),
-                          const SizedBox(height: 22),
-                          Row(
-                            children: [
-                              Text(
-                                'Antrian Pengajuan',
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  letterSpacing: -0.3,
-                                  fontWeight: FontWeight.w700,
-                                  color: g.teks,
-                                ),
+                            Text(
+                              'Verifikasi Softskill',
+                              style: TextStyle(
+                                fontSize: 40,
+                                height: 1.04,
+                                letterSpacing: -1.3,
+                                fontWeight: FontWeight.w800,
+                                color: g.teks,
                               ),
-                              const Spacer(),
-                              Text(
-                                '${daftar.length} pengajuan',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: g.teksSekunder,
-                                ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Tinjau data, bukti, dan dampak poin sebelum '
+                              'memberi keputusan.',
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                height: 1.5,
+                                color: g.teksSekunder,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              '${semua.length} pengajuan · '
+                              '${jumlah[SoftskillStatus.menunggu] ?? 0} '
+                              'menunggu keputusan',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: g.teksSekunder,
+                              ),
+                            ),
+                            if (_superAdmin) ...[
+                              const SizedBox(height: 22),
+                              _KartuPrerogatif(
+                                g: g,
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          const AdminSoftskillBobotScreen(),
+                                    ),
+                                  );
+                                },
                               ),
                             ],
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                      ],
-                    ),
+                            if (_bolehVerifikasi && _sudahMuat) ...[
+                              const SizedBox(height: 20),
+                              if (service.modeDemo) _BannerDemo(g: g),
+                              if ((service.galat ?? '').isNotEmpty)
+                                _BannerGalat(
+                                  g: g,
+                                  pesan: service.galat!,
+                                  onCobaLagi: _muat,
+                                ),
+                              _KartuPemantauan(
+                                g: g,
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          const AdminSoftskillPemantauanScreen(),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 22),
+                              _RingkasanAntrianPremium(
+                                jumlah: jumlah,
+                                g: g,
+                              ),
+                              const SizedBox(height: 18),
+                              _KolomCari(
+                                controller: _cari,
+                                onChanged: (_) => setState(() {}),
+                                onClear: () {
+                                  _cari.clear();
+                                  setState(() {});
+                                },
+                                g: g,
+                              ),
+                              const SizedBox(height: 16),
+                              _SegmenStatus(
+                                pilihan: _status,
+                                jumlah: jumlah,
+                                onPilih: (v) => setState(() => _status = v),
+                                g: g,
+                              ),
+                              const SizedBox(height: 12),
+                              _PilKategoriFilter(
+                                pilihan: _kategori,
+                                onPilih: (v) => setState(() => _kategori = v),
+                                g: g,
+                              ),
+                              const SizedBox(height: 26),
+                              Row(
+                                children: [
+                                  Text(
+                                    'Antrian Pengajuan',
+                                    style: TextStyle(
+                                      fontSize: 21,
+                                      letterSpacing: -0.4,
+                                      fontWeight: FontWeight.w700,
+                                      color: g.teks,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '${daftar.length} pengajuan',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: g.teksSekunder,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (!_bolehVerifikasi)
@@ -243,20 +299,15 @@ class _AdminSoftskillVerifikasiScreenState
                   )
                 else
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 36),
                     sliver: SliverList(
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
                           final transaksi = daftar[index];
-                          return Padding(
-                            padding: EdgeInsets.only(
-                              bottom: index == daftar.length - 1 ? 0 : 12,
-                            ),
-                            child: _KartuAntrianPremium(
-                              transaksi: transaksi,
-                              g: g,
-                              onTap: () => _bukaDetail(transaksi),
-                            ),
+                          return _KartuAntrianPremium(
+                            transaksi: transaksi,
+                            g: g,
+                            onTap: () => _bukaDetail(transaksi),
                           );
                         },
                         childCount: daftar.length,
@@ -307,7 +358,10 @@ class _AdminSoftskillVerifikasiDetailScreenState
 
   Future<void> _muatProgres() async {
     final service = context.read<SoftskillService>();
-    final progres = await service.progresMahasiswa(_t.mahasiswaNpm);
+    final progres = await service.progresMahasiswa(
+      _t.mahasiswaNpm,
+      prodi: _t.prodi,
+    );
     if (!mounted) return;
     setState(() {
       _progres = progres;
@@ -335,14 +389,14 @@ class _AdminSoftskillVerifikasiDetailScreenState
             backgroundColor: dg.permukaan,
             surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(20),
             ),
             title: Text(
               'Setujui Pengajuan',
               style: TextStyle(
-                fontSize: 18,
-                letterSpacing: -0.3,
-                fontWeight: FontWeight.w800,
+                fontSize: 19,
+                letterSpacing: -0.4,
+                fontWeight: FontWeight.w700,
                 color: dg.teks,
               ),
             ),
@@ -415,9 +469,8 @@ class _AdminSoftskillVerifikasiDetailScreenState
                 style: FilledButton.styleFrom(
                   backgroundColor: _hijau,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  elevation: 0,
+                  shape: const StadiumBorder(),
                 ),
                 onPressed: () {
                   final n = int.tryParse(ctrlPoin.text.trim());
@@ -472,14 +525,14 @@ class _AdminSoftskillVerifikasiDetailScreenState
             backgroundColor: dg.permukaan,
             surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(20),
             ),
             title: Text(
               judul,
               style: TextStyle(
-                fontSize: 18,
-                letterSpacing: -0.3,
-                fontWeight: FontWeight.w800,
+                fontSize: 19,
+                letterSpacing: -0.4,
+                fontWeight: FontWeight.w700,
                 color: dg.teks,
               ),
             ),
@@ -533,9 +586,8 @@ class _AdminSoftskillVerifikasiDetailScreenState
                 style: FilledButton.styleFrom(
                   backgroundColor: warna,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  elevation: 0,
+                  shape: const StadiumBorder(),
                 ),
                 onPressed: () {
                   final teks = ctrl.text.trim();
@@ -641,85 +693,91 @@ class _AdminSoftskillVerifikasiDetailScreenState
           bottom: false,
           child: ListView(
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+            padding: EdgeInsets.zero,
             children: [
-              Row(
-                children: [
-                  _TombolBulat(
-                    ikon: Icons.arrow_back_ios_new_rounded,
-                    onTap: () => Navigator.maybePop(context),
-                    g: g,
-                  ),
-                  const Spacer(),
-                  _PilStatusBadge(status: _t.status, g: g, besar: true),
-                ],
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'Verifikasi Pengajuan',
-                style: TextStyle(
-                  fontSize: 28,
-                  height: 1.08,
-                  letterSpacing: -0.8,
-                  fontWeight: FontWeight.w800,
-                  color: g.teks,
-                ),
-              ),
-              const SizedBox(height: 7),
-              Text(
-                'Periksa data dan bukti sebelum memberi keputusan.',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  height: 1.4,
-                  color: g.teksSekunder,
-                ),
-              ),
-              const SizedBox(height: 20),
-              _KartuMahasiswa(transaksi: _t, g: g),
-              const SizedBox(height: 14),
-              _KartuProgresPremium(
-                progres: _progres,
-                proyeksi: proyeksi,
-                memuat: _memuatProgres,
+              _BilahAtas(
+                awalan: 'Verifikasi Softskill',
+                judul: 'Detail',
+                trailing: _PenandaStatus(status: _t.status, g: g),
+                onKembali: () => Navigator.maybePop(context),
                 g: g,
               ),
-              const SizedBox(height: 22),
-              _JudulBagian(teks: 'Detail Kegiatan', g: g),
-              _KartuInfo(transaksi: _t, g: g),
-              if (adaBukti) ...[
-                const SizedBox(height: 22),
-                _JudulBagian(teks: 'Bukti Kegiatan', g: g),
-                _KartuBukti(
-                  transaksi: _t,
-                  urlGambar: urlBukti,
-                  onBuka: _bukaBukti,
-                  g: g,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Verifikasi Pengajuan',
+                      style: TextStyle(
+                        fontSize: 36,
+                        height: 1.05,
+                        letterSpacing: -1.1,
+                        fontWeight: FontWeight.w800,
+                        color: g.teks,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      menunggu
+                          ? 'Periksa data dan bukti sebelum memberi keputusan.'
+                          : 'Ringkasan pengajuan yang sudah diputus.',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        height: 1.5,
+                        color: g.teksSekunder,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    _KartuMahasiswa(transaksi: _t, g: g),
+                    const SizedBox(height: 18),
+                    _KartuProgresPremium(
+                      progres: _progres,
+                      proyeksi: proyeksi,
+                      memuat: _memuatProgres,
+                      g: g,
+                    ),
+                    const SizedBox(height: 26),
+                    _JudulBagian(teks: 'Detail Kegiatan', g: g),
+                    _KartuInfo(transaksi: _t, g: g),
+                    if (adaBukti) ...[
+                      const SizedBox(height: 26),
+                      _JudulBagian(teks: 'Bukti Kegiatan', g: g),
+                      _KartuBukti(
+                        transaksi: _t,
+                        urlGambar: urlBukti,
+                        onBuka: _bukaBukti,
+                        g: g,
+                      ),
+                    ],
+                    if ((_t.catatanMahasiswa ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 26),
+                      _JudulBagian(teks: 'Catatan Mahasiswa', g: g),
+                      _KartuCatatan(teks: _t.catatanMahasiswa!, g: g),
+                    ],
+                    if ((_t.catatanVerifikator ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 26),
+                      _JudulBagian(teks: 'Catatan Verifikator', g: g),
+                      _KartuCatatan(
+                        teks: _t.catatanVerifikator!,
+                        warna: _warnaStatus(_t.status),
+                        penulis: _t.verifikatorNama,
+                        g: g,
+                      ),
+                    ],
+                    if (!menunggu) ...[
+                      const SizedBox(height: 22),
+                      _KotakStatusPremium(
+                        ikon: _t.status.ikon,
+                        warna: _warnaStatus(_t.status),
+                        teks:
+                            'Pengajuan ini sudah diputus: ${_t.status.label}.',
+                        g: g,
+                      ),
+                    ],
+                  ],
                 ),
-              ],
-              if ((_t.catatanMahasiswa ?? '').isNotEmpty) ...[
-                const SizedBox(height: 22),
-                _JudulBagian(teks: 'Catatan Mahasiswa', g: g),
-                _KartuCatatan(teks: _t.catatanMahasiswa!, g: g),
-              ],
-              if ((_t.catatanVerifikator ?? '').isNotEmpty) ...[
-                const SizedBox(height: 22),
-                _JudulBagian(teks: 'Catatan Verifikator', g: g),
-                _KartuCatatan(
-                  teks: _t.catatanVerifikator!,
-                  warna: _warnaStatus(_t.status),
-                  penulis: _t.verifikatorNama,
-                  g: g,
-                ),
-              ],
-              if (!menunggu) ...[
-                const SizedBox(height: 18),
-                _KotakStatusPremium(
-                  ikon: _t.status.ikon,
-                  warna: _warnaStatus(_t.status),
-                  teks: 'Pengajuan ini sudah diputus: ${_t.status.label}.',
-                  g: g,
-                ),
-              ],
+              ),
             ],
           ),
         ),
@@ -781,7 +839,9 @@ class _Gaya {
   final Color teks;
   final Color teksSekunder;
   final Color garis;
+  final Color garisLembut;
   final Color aksen;
+  final Color tautan;
 
   const _Gaya({
     required this.gelap,
@@ -791,21 +851,25 @@ class _Gaya {
     required this.teks,
     required this.teksSekunder,
     required this.garis,
+    required this.garisLembut,
     required this.aksen,
+    required this.tautan,
   });
 
   factory _Gaya.dari(BuildContext context) {
     final gelap = Theme.of(context).brightness == Brightness.dark;
     return _Gaya(
       gelap: gelap,
-      latar: gelap ? const Color(0xFF000000) : const Color(0xFFF5F5F7),
+      latar: gelap ? const Color(0xFF000000) : Colors.white,
       permukaan: gelap ? const Color(0xFF1C1C1E) : Colors.white,
       permukaanLembut:
-          gelap ? const Color(0xFF2C2C2E) : const Color(0xFFE9E9EE),
-      teks: gelap ? Colors.white : const Color(0xFF1D1D1F),
-      teksSekunder: gelap ? const Color(0xFFA1A1A6) : const Color(0xFF6E6E73),
-      garis: gelap ? const Color(0xFF38383A) : const Color(0xFFE5E5EA),
+          gelap ? const Color(0xFF1C1C1E) : const Color(0xFFF5F5F7),
+      teks: gelap ? const Color(0xFFF5F5F7) : const Color(0xFF1D1D1F),
+      teksSekunder: gelap ? const Color(0xFF86868B) : const Color(0xFF6E6E73),
+      garis: gelap ? const Color(0xFF3A3A3C) : const Color(0xFFD2D2D7),
+      garisLembut: gelap ? const Color(0xFF2C2C2E) : const Color(0xFFEDEDF0),
       aksen: gelap ? const Color(0xFF0A84FF) : const Color(0xFF0071E3),
+      tautan: gelap ? const Color(0xFF2997FF) : const Color(0xFF0066CC),
     );
   }
 }
@@ -848,82 +912,314 @@ String _tanggalRingkas(DateTime? tanggal) {
 // Komponen layar daftar
 // =============================================================================
 
-class _TombolBulat extends StatelessWidget {
-  final IconData ikon;
-  final VoidCallback onTap;
+/// Bilah atas ramping ala dokumentasi Apple: panah kembali biru, remah
+/// roti, dan penanda peran/status tanpa pil atau bayangan.
+class _BilahAtas extends StatelessWidget {
+  final String awalan;
+  final String judul;
+  final Widget? trailing;
+  final VoidCallback onKembali;
   final _Gaya g;
 
-  const _TombolBulat({
-    required this.ikon,
-    required this.onTap,
+  const _BilahAtas({
+    required this.awalan,
+    required this.judul,
+    required this.onKembali,
     required this.g,
+    this.trailing,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 40,
-      height: 40,
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: g.permukaan,
-        shape: BoxShape.circle,
-        border: Border.all(color: g.garis.withValues(alpha: 0.8)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: g.gelap ? 0.28 : 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+        border: Border(bottom: BorderSide(color: g.garisLembut, width: 0.7)),
+      ),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: onKembali,
+            behavior: HitTestBehavior.opaque,
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: Icon(
+                Icons.chevron_left_rounded,
+                size: 28,
+                color: g.tautan,
+              ),
+            ),
           ),
+          const SizedBox(width: 2),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: awalan,
+                    style: TextStyle(color: g.teksSekunder),
+                  ),
+                  TextSpan(text: '  ›  ', style: TextStyle(color: g.garis)),
+                  TextSpan(
+                    text: judul,
+                    style: TextStyle(
+                      color: g.teks,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.5, color: g.teksSekunder),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 10),
+            trailing!,
+          ],
+          const SizedBox(width: 8),
         ],
       ),
-      child: Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: Icon(ikon, size: 17, color: g.teks),
+    );
+  }
+}
+
+class _PenandaVerifikator extends StatelessWidget {
+  final _Gaya g;
+
+  const _PenandaVerifikator({required this.g});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: const BoxDecoration(
+            color: _hijau,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          'Verifikator',
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+            color: g.teksSekunder,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PenandaStatus extends StatelessWidget {
+  final SoftskillStatus status;
+  final _Gaya g;
+
+  const _PenandaStatus({required this.status, required this.g});
+
+  @override
+  Widget build(BuildContext context) {
+    final warna = _warnaStatus(status);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: warna, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          status.label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: warna,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Pintu masuk pemantauan poin & pengingat massal untuk semua verifikator.
+class _KartuPemantauan extends StatelessWidget {
+  final _Gaya g;
+  final VoidCallback onTap;
+
+  const _KartuPemantauan({required this.g, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: g.permukaanLembut,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.insights_outlined,
+                    size: 18,
+                    color: g.tautan,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'PEMANTAUAN',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.1,
+                          color: g.tautan,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Pemantauan & Pengingat',
+                        style: TextStyle(
+                          fontSize: 15,
+                          letterSpacing: -0.2,
+                          fontWeight: FontWeight.w600,
+                          color: g.teks,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Lihat mahasiswa yang belum punya poin, kirim '
+                        'pengingat langsung ke notifikasinya.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.45,
+                          color: g.teksSekunder,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: g.tautan,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-class _PilVerifikator extends StatelessWidget {
+/// Pintu masuk hak prerogatif super admin. Hanya muncul untuk nama yang
+/// terdaftar di [kNamaSuperAdminSoftskill]; pemeriksaan sebenarnya juga
+/// diulang di layar tujuan dan di server GAS.
+class _KartuPrerogatif extends StatelessWidget {
   final _Gaya g;
+  final VoidCallback onTap;
 
-  const _PilVerifikator({required this.g});
+  const _KartuPrerogatif({required this.g, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-      decoration: BoxDecoration(
-        color: g.permukaan,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: g.garis.withValues(alpha: 0.7)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: const BoxDecoration(
-              color: _hijau,
-              shape: BoxShape.circle,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: g.permukaanLembut,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.gavel_outlined,
+                    size: 18,
+                    color: g.tautan,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'SUPER ADMIN',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.1,
+                          color: g.tautan,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Hak Prerogatif Super Admin',
+                        style: TextStyle(
+                          fontSize: 15,
+                          letterSpacing: -0.2,
+                          fontWeight: FontWeight.w600,
+                          color: g.teks,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Atur bobot MAK seluruh kegiatan softskill.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.45,
+                          color: g.teksSekunder,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: g.tautan,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 6),
-          Text(
-            'Verifikator',
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              color: g.teksSekunder,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -940,20 +1236,20 @@ class _BannerDemo extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: _oranye.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _oranye.withValues(alpha: 0.22)),
+        color: _oranye.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: const Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.science_rounded, size: 19, color: _oranye),
+          Icon(Icons.science_outlined, size: 17, color: _oranye),
           SizedBox(width: 9),
           Expanded(
             child: Text(
               'Mode demo — backend GAS belum terhubung. Perubahan hanya '
               'tersimpan di HP ini.',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 11.5,
                 height: 1.4,
                 fontWeight: FontWeight.w600,
                 color: _oranye,
@@ -981,21 +1277,20 @@ class _BannerGalat extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       decoration: BoxDecoration(
-        color: _merah.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _merah.withValues(alpha: 0.20)),
+        color: _merah.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         children: [
-          const Icon(Icons.cloud_off_rounded, size: 19, color: _merah),
+          const Icon(Icons.cloud_off_outlined, size: 17, color: _merah),
           const SizedBox(width: 9),
           Expanded(
             child: Text(
               pesan,
               style: const TextStyle(
-                fontSize: 11,
+                fontSize: 11.5,
                 height: 1.4,
                 color: _merah,
               ),
@@ -1035,28 +1330,17 @@ class _RingkasanAntrianPremium extends StatelessWidget {
     ];
 
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       decoration: BoxDecoration(
-        color: g.permukaan,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: g.garis.withValues(alpha: 0.7)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: g.gelap ? 0.20 : 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border(
+          top: BorderSide(color: g.garisLembut, width: 0.7),
+          bottom: BorderSide(color: g.garisLembut, width: 0.7),
+        ),
       ),
       child: Row(
         children: [
           for (var i = 0; i < item.length; i++) ...[
-            if (i > 0)
-              Container(
-                width: 1,
-                height: 40,
-                color: g.garis.withValues(alpha: 0.7),
-              ),
+            if (i > 0) Container(height: 30, width: 0.7, color: g.garisLembut),
             Expanded(
               child: _StatAntrian(
                 status: item[i].$1,
@@ -1087,31 +1371,22 @@ class _StatAntrian extends StatelessWidget {
     final warna = _warnaStatus(status);
     return Column(
       children: [
-        Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(
-            color: warna.withValues(alpha: 0.12),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(status.ikon, size: 15, color: warna),
-        ),
-        const SizedBox(height: 7),
         Text(
           '$angka',
           style: TextStyle(
-            fontSize: 20,
+            fontSize: 22,
             height: 1.05,
-            fontWeight: FontWeight.w800,
-            color: warna,
+            letterSpacing: -0.4,
+            fontWeight: FontWeight.w700,
+            color: angka == 0 ? g.teksSekunder : warna,
           ),
         ),
-        const SizedBox(height: 1),
+        const SizedBox(height: 3),
         Text(
           status.label,
           style: TextStyle(
-            fontSize: 9.5,
-            fontWeight: FontWeight.w600,
+            fontSize: 10,
+            fontWeight: FontWeight.w500,
             color: g.teksSekunder,
           ),
         ),
@@ -1120,7 +1395,7 @@ class _StatAntrian extends StatelessWidget {
   }
 }
 
-class _KolomCari extends StatelessWidget {
+class _KolomCari extends StatefulWidget {
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
@@ -1134,22 +1409,51 @@ class _KolomCari extends StatelessWidget {
   });
 
   @override
+  State<_KolomCari> createState() => _KolomCariState();
+}
+
+class _KolomCariState extends State<_KolomCari> {
+  final FocusNode _focus = FocusNode();
+  bool _aktif = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (_focus.hasFocus != _aktif) setState(() => _aktif = _focus.hasFocus);
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 46,
-      padding: const EdgeInsets.symmetric(horizontal: 13),
+    final g = widget.g;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      height: 42,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: g.permukaanLembut,
-        borderRadius: BorderRadius.circular(14),
+        color: g.latar,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: _aktif ? g.aksen : g.garis,
+          width: _aktif ? 1.4 : 0.8,
+        ),
       ),
       child: Row(
         children: [
-          Icon(Icons.search_rounded, size: 19, color: g.teksSekunder),
+          Icon(Icons.search_rounded, size: 18, color: g.teksSekunder),
           const SizedBox(width: 8),
           Expanded(
             child: TextField(
-              controller: controller,
-              onChanged: onChanged,
+              controller: widget.controller,
+              focusNode: _focus,
+              onChanged: widget.onChanged,
               textAlignVertical: TextAlignVertical.center,
               style: TextStyle(fontSize: 14, color: g.teks),
               cursorColor: g.aksen,
@@ -1162,20 +1466,20 @@ class _KolomCari extends StatelessWidget {
               ),
             ),
           ),
-          if (controller.text.isNotEmpty)
+          if (widget.controller.text.isNotEmpty)
             GestureDetector(
-              onTap: onClear,
+              onTap: widget.onClear,
               child: Container(
-                width: 20,
-                height: 20,
+                width: 18,
+                height: 18,
                 decoration: BoxDecoration(
-                  color: g.teksSekunder.withValues(alpha: 0.18),
+                  color: g.teksSekunder.withValues(alpha: 0.22),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   Icons.close_rounded,
-                  size: 14,
-                  color: g.teksSekunder,
+                  size: 13,
+                  color: g.latar,
                 ),
               ),
             ),
@@ -1206,94 +1510,167 @@ class _SegmenStatus extends StatelessWidget {
       for (final s in SoftskillStatus.values) (s, s.label, jumlah[s] ?? 0),
     ];
 
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: g.permukaanLembut,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final o in opsi)
+          _TabStatusIkon(
+            status: o.$1,
+            label: o.$2,
+            jumlah: o.$3,
+            aktif: o.$1 == pilihan,
+            g: g,
+            onTap: () => onPilih(o.$1),
+          ),
+      ],
+    );
+  }
+}
+
+/// Tampilan ikon status ala ikon aplikasi Apple: squircle bergradien, glif
+/// putih, lencana jumlah di sudut, label di bawah, dan titik aktif.
+class _TabStatusIkon extends StatelessWidget {
+  final SoftskillStatus? status;
+  final String label;
+  final int jumlah;
+  final bool aktif;
+  final _Gaya g;
+  final VoidCallback onTap;
+
+  const _TabStatusIkon({
+    required this.status,
+    required this.label,
+    required this.jumlah,
+    required this.aktif,
+    required this.g,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final (awal, akhir, ikon) = switch (status) {
+      null => (
+          const Color(0xFF9A9AA1),
+          const Color(0xFF48484A),
+          Icons.grid_view_rounded,
+        ),
+      SoftskillStatus.menunggu => (
+          const Color(0xFFFFB340),
+          const Color(0xFFFF9500),
+          Icons.hourglass_top_rounded,
+        ),
+      SoftskillStatus.revisi => (
+          const Color(0xFF8B88FF),
+          const Color(0xFF5E5CE6),
+          Icons.edit_note_rounded,
+        ),
+      SoftskillStatus.disetujui => (
+          const Color(0xFF4CD964),
+          const Color(0xFF248A3D),
+          Icons.check_rounded,
+        ),
+      SoftskillStatus.ditolak => (
+          const Color(0xFFFF6B63),
+          const Color(0xFFD70015),
+          Icons.close_rounded,
+        ),
+    };
+
+    return Semantics(
+      button: true,
+      selected: aktif,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            for (final o in opsi)
-              GestureDetector(
-                onTap: () => onPilih(o.$1),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: o.$1 == pilihan ? g.permukaan : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: o.$1 == pilihan
-                        ? [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: g.gelap ? 0.25 : 0.08,
-                              ),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ]
-                        : null,
+            AnimatedScale(
+              scale: aktif ? 1 : 0.94,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOut,
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [awal, akhir],
+                      ),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        width: 0.8,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: akhir.withValues(alpha: aktif ? 0.34 : 0.14),
+                          blurRadius: aktif ? 14 : 7,
+                          offset: Offset(0, aktif ? 5 : 3),
+                        ),
+                      ],
+                    ),
+                    child: Icon(ikon, size: 22, color: Colors.white),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (o.$1 != null) ...[
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: _warnaStatus(o.$1!),
-                            shape: BoxShape.circle,
+                  if (jumlah > 0)
+                    Positioned(
+                      top: -5,
+                      right: -5,
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 18),
+                        height: 18,
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: akhir,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: g.latar,
+                            width: 1.5,
                           ),
                         ),
-                        const SizedBox(width: 5),
-                      ],
-                      Text(
-                        o.$2,
-                        style: TextStyle(
-                          fontSize: 12,
-                          letterSpacing: -0.1,
-                          fontWeight: o.$1 == pilihan
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: o.$1 == pilihan ? g.teks : g.teksSekunder,
+                        child: Text(
+                          '$jumlah',
+                          style: const TextStyle(
+                            fontSize: 9.5,
+                            height: 1,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
-                      if (o.$3 > 0) ...[
-                        const SizedBox(width: 5),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: o.$1 == pilihan
-                                ? g.permukaanLembut
-                                : g.garis.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '${o.$3}',
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              color: g.teksSekunder,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+                    ),
+                ],
               ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10.5,
+                letterSpacing: -0.1,
+                fontWeight: aktif ? FontWeight.w700 : FontWeight.w500,
+                color: aktif ? g.teks : g.teksSekunder,
+              ),
+            ),
+            const SizedBox(height: 4),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 4.5,
+              height: 4.5,
+              decoration: BoxDecoration(
+                color: aktif ? akhir : Colors.transparent,
+                shape: BoxShape.circle,
+              ),
+            ),
           ],
         ),
       ),
@@ -1367,13 +1744,13 @@ class _PilFilter extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOut,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: terpilih ? warna : g.permukaan,
+          color: terpilih ? g.teks : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color:
-                terpilih ? Colors.transparent : g.garis.withValues(alpha: 0.7),
+            color: terpilih ? g.teks : g.garis,
+            width: 0.8,
           ),
         ),
         child: Row(
@@ -1382,8 +1759,8 @@ class _PilFilter extends StatelessWidget {
             if (ikon != null) ...[
               Icon(
                 ikon,
-                size: 14,
-                color: terpilih ? Colors.white : warna,
+                size: 13,
+                color: terpilih ? g.latar : warna,
               ),
               const SizedBox(width: 5),
             ],
@@ -1391,8 +1768,8 @@ class _PilFilter extends StatelessWidget {
               teks,
               style: TextStyle(
                 fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: terpilih ? Colors.white : g.teksSekunder,
+                fontWeight: FontWeight.w600,
+                color: terpilih ? g.latar : g.teksSekunder,
               ),
             ),
           ],
@@ -1417,169 +1794,127 @@ class _KartuAntrianPremium extends StatelessWidget {
   Widget build(BuildContext context) {
     final warna = _warnaKategori(transaksi.kategori);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: g.permukaan,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: g.garis.withValues(alpha: 0.7)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: g.gelap ? 0.20 : 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: g.garisLembut, width: 0.7),
+            ),
           ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(22),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(22),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                Row(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _AvatarPremium(nama: transaksi.mahasiswaNama, g: g),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _AvatarPremium(nama: transaksi.mahasiswaNama, g: g),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  transaksi.mahasiswaNama,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: g.teks,
-                                  ),
-                                ),
-                              ),
-                              if (transaksi.status !=
-                                  SoftskillStatus.menunggu) ...[
-                                const SizedBox(width: 6),
-                                _PilStatusBadge(
-                                  status: transaksi.status,
-                                  g: g,
-                                  padat: true,
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${transaksi.mahasiswaNpm}'
-                            '${(transaksi.prodi ?? '').isEmpty ? '' : ' · ${transaksi.prodi}'}'
-                            ' · Smt ${transaksi.semester}',
+                    Text(
+                      transaksi.mahasiswaNama,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        letterSpacing: -0.2,
+                        fontWeight: FontWeight.w600,
+                        color: g.teks,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${transaksi.mahasiswaNpm}'
+                      '${(transaksi.prodi ?? '').isEmpty ? '' : ' · ${transaksi.prodi}'}'
+                      ' · Smt ${transaksi.semester}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: g.teksSekunder,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(
+                          transaksi.kategori.ikon,
+                          size: 14,
+                          color: warna,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            transaksi.namaKegiatan,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 10.5,
-                              color: g.teksSekunder,
+                              fontSize: 12.5,
+                              color: g.teks,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 8),
+                        _PilKategori(
+                          kategori: transaksi.kategori,
+                          warna: warna,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                    const SizedBox(height: 7),
+                    Row(
                       children: [
                         Text(
-                          '+${transaksi.poinDiajukan}',
+                          _tanggalRingkas(transaksi.tanggalKegiatan),
                           style: TextStyle(
-                            fontSize: 20,
-                            height: 1.05,
-                            fontWeight: FontWeight.w800,
-                            color: warna,
-                          ),
-                        ),
-                        Text(
-                          'poin',
-                          style: TextStyle(
-                            fontSize: 9.5,
+                            fontSize: 11,
                             color: g.teksSekunder,
                           ),
                         ),
+                        const Spacer(),
+                        if (transaksi.status != SoftskillStatus.menunggu)
+                          _PilStatusBadge(
+                            status: transaksi.status,
+                            g: g,
+                            padat: true,
+                          ),
                       ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 10,
+              ),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '+${transaksi.poinDiajukan}',
+                    style: TextStyle(
+                      fontSize: 17,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: warna,
+                    ),
                   ),
-                  decoration: BoxDecoration(
-                    color: warna.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(transaksi.kategori.ikon, size: 17, color: warna),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          transaksi.namaKegiatan,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: g.teks,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _PilKategori(
-                        kategori: transaksi.kategori,
-                        warna: warna,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 11),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.calendar_today_rounded,
-                      size: 12,
+                  Text(
+                    'poin',
+                    style: TextStyle(
+                      fontSize: 9.5,
                       color: g.teksSekunder,
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _tanggalRingkas(transaksi.tanggalKegiatan),
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: g.teksSekunder,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      'Lihat detail',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: g.aksen,
-                      ),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 16,
-                      color: g.aksen,
-                    ),
-                  ],
-                ),
-              ],
-            ),
+                  ),
+                  const SizedBox(height: 10),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 17,
+                    color: g.teksSekunder,
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -1607,24 +1942,21 @@ class _AvatarPremium extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 46,
-      height: 46,
+      width: 42,
+      height: 42,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [g.aksen, _indigo],
-        ),
-        borderRadius: BorderRadius.circular(15),
+        color: g.permukaanLembut,
+        shape: BoxShape.circle,
+        border: Border.all(color: g.garisLembut, width: 0.7),
       ),
       child: Text(
         _inisial,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 16,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.3,
+        style: TextStyle(
+          color: g.teks,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.2,
         ),
       ),
     );
@@ -1661,22 +1993,19 @@ class _PilStatusBadge extends StatelessWidget {
   final SoftskillStatus status;
   final _Gaya g;
   final bool padat;
-  final bool besar;
 
   const _PilStatusBadge({
     required this.status,
     required this.g,
     this.padat = false,
-    this.besar = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final warna = _warnaStatus(status);
-    final tinggi = besar ? 32.0 : (padat ? 22.0 : 26.0);
     return Container(
-      height: tinggi,
-      padding: EdgeInsets.symmetric(horizontal: besar ? 11 : 8),
+      height: padat ? 22 : 26,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: warna.withValues(alpha: 0.11),
         borderRadius: BorderRadius.circular(999),
@@ -1684,12 +2013,12 @@ class _PilStatusBadge extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(status.ikon, size: besar ? 14 : 11, color: warna),
+          Icon(status.ikon, size: 11, color: warna),
           const SizedBox(width: 4),
           Text(
             status.label,
             style: TextStyle(
-              fontSize: besar ? 11 : 9.5,
+              fontSize: 9.5,
               fontWeight: FontWeight.w700,
               color: warna,
             ),
@@ -1709,21 +2038,21 @@ class _Memuat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 48, 28, 60),
+      padding: const EdgeInsets.fromLTRB(28, 44, 28, 60),
       child: Column(
         children: [
           SizedBox(
-            width: 24,
-            height: 24,
+            width: 20,
+            height: 20,
             child: CircularProgressIndicator(
-              strokeWidth: 2.5,
-              color: g.aksen,
+              strokeWidth: 2,
+              color: g.teksSekunder,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
             teks,
-            style: TextStyle(fontSize: 12, color: g.teksSekunder),
+            style: TextStyle(fontSize: 13, color: g.teksSekunder),
           ),
         ],
       ),
@@ -1741,42 +2070,34 @@ class _Kosong extends StatelessWidget {
   Widget build(BuildContext context) {
     final menunggu = status == SoftskillStatus.menunggu;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 30, 28, 60),
+      padding: const EdgeInsets.fromLTRB(28, 34, 28, 60),
       child: Column(
         children: [
-          Container(
-            width: 76,
-            height: 76,
-            decoration: BoxDecoration(
-              color: g.permukaanLembut,
-              shape: BoxShape.circle,
-              border: Border.all(color: g.garis),
-            ),
-            child: Icon(
-              menunggu ? Icons.done_all_rounded : Icons.inbox_rounded,
-              size: 32,
-              color: g.teksSekunder,
-            ),
+          Icon(
+            menunggu ? Icons.done_all_outlined : Icons.inbox_outlined,
+            size: 38,
+            color: g.garis,
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           Text(
             menunggu ? 'Antrian menunggu kosong' : 'Tidak ada pengajuan',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 17,
-              fontWeight: FontWeight.w700,
+              letterSpacing: -0.3,
+              fontWeight: FontWeight.w600,
               color: g.teks,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 7),
           Text(
             menunggu
                 ? 'Semua pengajuan yang masuk sudah diputus.'
                 : 'Coba ubah status, kategori, atau kata pencarian.',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 12.5,
-              height: 1.45,
+              fontSize: 13,
+              height: 1.5,
               color: g.teksSekunder,
             ),
           ),
@@ -1797,32 +2118,24 @@ class _AksesDitolak extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(28, 40, 28, 60),
       child: Column(
         children: [
-          Container(
-            width: 76,
-            height: 76,
-            decoration: BoxDecoration(
-              color: _merah.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
-              border: Border.all(color: _merah.withValues(alpha: 0.18)),
-            ),
-            child: const Icon(Icons.lock_rounded, size: 32, color: _merah),
-          ),
-          const SizedBox(height: 18),
+          const Icon(Icons.lock_outline_rounded, size: 38, color: _merah),
+          const SizedBox(height: 16),
           Text(
             'Akses terbatas',
             style: TextStyle(
               fontSize: 17,
-              fontWeight: FontWeight.w700,
+              letterSpacing: -0.3,
+              fontWeight: FontWeight.w600,
               color: g.teks,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 7),
           Text(
             'Halaman verifikasi hanya untuk dosen dan administrator.',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 12.5,
-              height: 1.45,
+              fontSize: 13,
+              height: 1.5,
               color: g.teksSekunder,
             ),
           ),
@@ -1845,20 +2158,12 @@ class _KartuMahasiswa extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
-        color: g.permukaan,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: g.garis.withValues(alpha: 0.7)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: g.gelap ? 0.20 : 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border(bottom: BorderSide(color: g.garisLembut, width: 0.7)),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _AvatarPremium(nama: transaksi.mahasiswaNama, g: g),
           const SizedBox(width: 12),
@@ -1869,8 +2174,9 @@ class _KartuMahasiswa extends StatelessWidget {
                 Text(
                   transaksi.mahasiswaNama,
                   style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 17,
+                    letterSpacing: -0.3,
+                    fontWeight: FontWeight.w600,
                     color: g.teks,
                   ),
                 ),
@@ -1879,11 +2185,11 @@ class _KartuMahasiswa extends StatelessWidget {
                   '${transaksi.mahasiswaNpm}'
                   '${(transaksi.prodi ?? '').isEmpty ? '' : ' · ${transaksi.prodi}'}',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 12.5,
                     color: g.teksSekunder,
                   ),
                 ),
-                const SizedBox(height: 7),
+                const SizedBox(height: 9),
                 Wrap(
                   spacing: 6,
                   runSpacing: 4,
@@ -1953,16 +2259,8 @@ class _KartuProgresPremium extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: g.permukaan,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: g.garis.withValues(alpha: 0.7)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: g.gelap ? 0.20 : 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        color: g.permukaanLembut,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: memuat
           ? const Padding(
@@ -2043,9 +2341,8 @@ class _BarisProgresPremium extends StatelessWidget {
       padding: disorot ? const EdgeInsets.all(11) : EdgeInsets.zero,
       decoration: disorot
           ? BoxDecoration(
-              color: g.aksen.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: g.aksen.withValues(alpha: 0.10)),
+              color: g.permukaan,
+              borderRadius: BorderRadius.circular(10),
             )
           : null,
       child: Column(
@@ -2083,7 +2380,7 @@ class _BarisProgresPremium extends StatelessWidget {
             child: LinearProgressIndicator(
               value: progres.persen / 100,
               minHeight: 8,
-              backgroundColor: g.permukaanLembut,
+              backgroundColor: g.garis.withValues(alpha: 0.6),
               valueColor: AlwaysStoppedAnimation<Color>(warna),
             ),
           ),
@@ -2217,13 +2514,18 @@ class _JudulBagian extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: g.garisLembut, width: 0.7)),
+      ),
       child: Text(
         teks,
         style: TextStyle(
-          fontSize: 17,
-          letterSpacing: -0.2,
+          fontSize: 21,
+          letterSpacing: -0.4,
           fontWeight: FontWeight.w700,
           color: g.teks,
         ),
@@ -2258,25 +2560,15 @@ class _KartuInfo extends StatelessWidget {
     ];
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       decoration: BoxDecoration(
-        color: g.permukaan,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: g.garis.withValues(alpha: 0.7)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: g.gelap ? 0.20 : 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border(bottom: BorderSide(color: g.garisLembut, width: 0.7)),
       ),
       child: Column(
         children: [
           for (var i = 0; i < baris.length; i++) ...[
-            if (i > 0) Container(height: 1, color: g.garis),
+            if (i > 0) Container(height: 0.7, color: g.garisLembut),
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 9),
+              padding: const EdgeInsets.symmetric(vertical: 11),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2285,7 +2577,7 @@ class _KartuInfo extends StatelessWidget {
                     child: Text(
                       baris[i].$1,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         color: g.teksSekunder,
                       ),
                     ),
@@ -2295,9 +2587,9 @@ class _KartuInfo extends StatelessWidget {
                     child: Text(
                       baris[i].$2,
                       style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.35,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
                         color: baris[i].$3 ?? g.teks,
                       ),
                     ),
@@ -2332,49 +2624,34 @@ class _KartuBukti extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: g.permukaan,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: g.garis.withValues(alpha: 0.7)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: g.gelap ? 0.20 : 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          if (urlGambar != null) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: NetImage(
-                imageUrl: urlGambar!,
-                height: 180,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                memCacheWidth: 900,
-                errorWidget: (_, __, ___) => const SizedBox.shrink(),
-              ),
+    return Column(
+      children: [
+        if (urlGambar != null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: NetImage(
+              imageUrl: urlGambar!,
+              height: 180,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              memCacheWidth: 900,
+              errorWidget: (_, __, ___) => const SizedBox.shrink(),
             ),
-            const SizedBox(height: 10),
-          ],
-          _BerkasTilePremium(
-            nama: (transaksi.buktiNama ?? '').isNotEmpty
-                ? transaksi.buktiNama!
-                : 'Bukti kegiatan',
-            keterangan: (transaksi.buktiUrl ?? '').isNotEmpty
-                ? 'Ketuk untuk membuka berkas'
-                : 'Nama berkas dari mode demo',
-            gambar: _gambar,
-            onBuka: onBuka,
-            g: g,
           ),
+          const SizedBox(height: 10),
         ],
-      ),
+        _BerkasTilePremium(
+          nama: (transaksi.buktiNama ?? '').isNotEmpty
+              ? transaksi.buktiNama!
+              : 'Bukti kegiatan',
+          keterangan: (transaksi.buktiUrl ?? '').isNotEmpty
+              ? 'Ketuk untuk membuka berkas'
+              : 'Nama berkas dari mode demo',
+          gambar: _gambar,
+          onBuka: onBuka,
+          g: g,
+        ),
+      ],
     );
   }
 }
@@ -2397,23 +2674,25 @@ class _BerkasTilePremium extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
-        color: g.permukaanLembut,
-        borderRadius: BorderRadius.circular(14),
+        border: Border(
+          top: BorderSide(color: g.garisLembut, width: 0.7),
+          bottom: BorderSide(color: g.garisLembut, width: 0.7),
+        ),
       ),
       child: Row(
         children: [
           Container(
-            width: 40,
-            height: 40,
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
-              color: g.aksen.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(11),
+              color: g.aksen.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(9),
             ),
             child: Icon(
-              gambar ? Icons.image_rounded : Icons.picture_as_pdf_rounded,
-              size: 20,
+              gambar ? Icons.image_outlined : Icons.picture_as_pdf_outlined,
+              size: 18,
               color: g.aksen,
             ),
           ),
@@ -2478,13 +2757,8 @@ class _KartuCatatan extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: w == null ? g.permukaan : w.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: w == null
-              ? g.garis.withValues(alpha: 0.7)
-              : w.withValues(alpha: 0.18),
-        ),
+        color: w == null ? g.permukaanLembut : w.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2492,8 +2766,8 @@ class _KartuCatatan extends StatelessWidget {
           Text(
             teks,
             style: TextStyle(
-              fontSize: 12.5,
-              height: 1.5,
+              fontSize: 13,
+              height: 1.55,
               color: g.teks,
             ),
           ),
@@ -2533,11 +2807,11 @@ class _KotakStatusPremium extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: warna.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: warna.withValues(alpha: 0.18)),
+        color: warna.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(ikon, size: 17, color: warna),
           const SizedBox(width: 8),
@@ -2545,8 +2819,8 @@ class _KotakStatusPremium extends StatelessWidget {
             child: Text(
               teks,
               style: TextStyle(
-                fontSize: 11,
-                height: 1.4,
+                fontSize: 12,
+                height: 1.45,
                 fontWeight: FontWeight.w600,
                 color: warna,
               ),
@@ -2582,15 +2856,8 @@ class _BilahAksi extends StatelessWidget {
         decoration: BoxDecoration(
           color: g.permukaan,
           border: Border(
-            top: BorderSide(color: g.garis.withValues(alpha: 0.6)),
+            top: BorderSide(color: g.garisLembut, width: 0.7),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: g.gelap ? 0.30 : 0.05),
-              blurRadius: 18,
-              offset: const Offset(0, -6),
-            ),
-          ],
         ),
         child: Row(
           children: [
@@ -2680,17 +2947,16 @@ class _TombolAksi extends StatelessWidget {
 
     if (terisi) {
       return SizedBox(
-        height: 48,
+        height: 46,
         child: FilledButton(
           onPressed: onTap,
           style: FilledButton.styleFrom(
-            backgroundColor: warna,
+            backgroundColor: g.aksen,
             foregroundColor: Colors.white,
-            disabledBackgroundColor: warna.withValues(alpha: 0.5),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            disabledBackgroundColor: g.aksen.withValues(alpha: 0.45),
+            elevation: 0,
+            shape: const StadiumBorder(),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
           ),
           child: isi,
         ),
@@ -2698,16 +2964,14 @@ class _TombolAksi extends StatelessWidget {
     }
 
     return SizedBox(
-      height: 48,
+      height: 46,
       child: OutlinedButton(
         onPressed: onTap,
         style: OutlinedButton.styleFrom(
           foregroundColor: warna,
-          backgroundColor: warna.withValues(alpha: 0.06),
-          side: BorderSide(color: warna.withValues(alpha: 0.30)),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
+          backgroundColor: Colors.transparent,
+          side: BorderSide(color: g.garis, width: 0.8),
+          shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 6),
         ),
         child: isi,
@@ -2744,18 +3008,18 @@ InputDecoration _dekorasiDialog(_Gaya g, {String? suffix}) {
     suffixText: suffix,
     suffixStyle: TextStyle(fontSize: 11, color: g.teksSekunder),
     filled: true,
-    fillColor: g.permukaanLembut,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+    fillColor: g.latar,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
     border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide.none,
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: g.garis, width: 0.8),
     ),
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide.none,
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: g.garis, width: 0.8),
     ),
     focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(10),
       borderSide: BorderSide(color: g.aksen, width: 1.4),
     ),
   );

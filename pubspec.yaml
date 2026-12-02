@@ -1,7 +1,7 @@
-﻿name: perpus_stielm
-description: "Aplikasi Perpustakaan Digital STIE Latifah Mubarokiyah"
+﻿name: laifa
+description: "LAIFA - Aplikasi Perpustakaan Digital"
 publish_to: 'none'
-version: 1.0.14+15
+version: 1.0.1+1
 
 environment:
   sdk: ^3.5.0

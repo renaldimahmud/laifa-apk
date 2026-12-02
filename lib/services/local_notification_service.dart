@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'notification_router.dart';
 
@@ -11,9 +12,32 @@ class LocalNotificationService {
   static const String prefKeyBookNotif = 'notif_buku_baru';
   static const String prefKeyFeedNotif = 'notif_postingan_baru';
 
-  static const String channelId = 'stielm_official_yellow_v1';
-  static const String channelName = 'Pemberitahuan STIELM';
+  static const String channelId = 'laifa_official_yellow_v1';
+  static const String channelName = 'Pemberitahuan LAIFA';
   static const String channelDesc = 'Notifikasi resmi linimasa, komentar, dan mention';
+
+  /// Kanal terpisah untuk pemberitahuan versi baru. Dipisah supaya pengguna
+  /// bisa mematikan notifikasi linimasa tanpa kehilangan info pembaruan.
+  static const String updateChannelId = 'laifa_update_v1';
+  static const String updateChannelName = 'Pembaruan Aplikasi LAIFA';
+
+  /// Payload notifikasi pembaruan berupa URL. Ketukannya membuka tautan itu
+  /// langsung (halaman rilis/unduhan), bukan lewat NotificationRouter.
+  static Future<void> _tanganiPayload(String? payload) async {
+    if (payload == null || payload.trim().isEmpty) return;
+    if (payload.startsWith('http://') || payload.startsWith('https://')) {
+      final uri = Uri.tryParse(payload);
+      if (uri != null) {
+        try {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        } catch (e) {
+          debugPrint('Tautan notifikasi gagal dibuka: $e');
+        }
+      }
+      return;
+    }
+    NotificationRouter.buka(payload);
+  }
 
   static Future<void> initialize() async {
     const AndroidInitializationSettings androidSettings =
@@ -29,7 +53,7 @@ class LocalNotificationService {
       // diurai di sana; payload yang tidak dikenali diabaikan diam-diam.
       onDidReceiveNotificationResponse: (NotificationResponse details) {
         debugPrint('🔔 Notifikasi diklik: ${details.payload}');
-        NotificationRouter.buka(details.payload);
+        _tanganiPayload(details.payload);
       },
     );
 
@@ -44,7 +68,7 @@ class LocalNotificationService {
           : null;
       if (payloadPeluncuran != null && payloadPeluncuran.isNotEmpty) {
         debugPrint('🔔 Aplikasi dibuka dari notifikasi: $payloadPeluncuran');
-        NotificationRouter.buka(payloadPeluncuran);
+        _tanganiPayload(payloadPeluncuran);
       }
     } catch (e) {
       debugPrint('Maksud peluncuran notifikasi tidak terbaca: $e');
@@ -67,6 +91,18 @@ class LocalNotificationService {
       );
 
       await androidImplementation.createNotificationChannel(highPriorityChannel);
+
+      const AndroidNotificationChannel updateChannel =
+          AndroidNotificationChannel(
+        updateChannelId,
+        updateChannelName,
+        description: 'Info versi LAIFA terbaru dari GitHub Releases',
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        showBadge: true,
+      );
+      await androidImplementation.createNotificationChannel(updateChannel);
       await androidImplementation.requestNotificationsPermission();
     }
   }
@@ -105,7 +141,7 @@ class LocalNotificationService {
         styleInformation: BigTextStyleInformation(
           body,
           contentTitle: title,
-          summaryText: 'Perpustakaan STIELM',
+          summaryText: 'Perpustakaan LAIFA',
         ),
         showWhen: true,
         enableVibration: true,
@@ -129,6 +165,50 @@ class LocalNotificationService {
       debugPrint('🎉 [BERHASIL] Notifikasi melayang ditampilkan di layar!');
     } catch (e, stack) {
       debugPrint('❌ Gagal memunculkan notifikasi: $e');
+      debugPrint('$stack');
+    }
+  }
+
+  /// Pemberitahuan "versi baru tersedia". [tautan] dibawa sebagai payload
+  /// supaya mengetuk notifikasi langsung membuka halaman unduhan.
+  static Future<void> showUpdateNotification({
+    required String versiBaru,
+    required String ringkasan,
+    required String tautan,
+  }) async {
+    try {
+      final body = ringkasan.trim().isEmpty
+          ? 'Versi $versiBaru sudah tersedia. Ketuk untuk mengunduh.'
+          : ringkasan.trim();
+
+      final AndroidNotificationDetails androidDetails =
+          AndroidNotificationDetails(
+        updateChannelId,
+        updateChannelName,
+        channelDescription: 'Info versi LAIFA terbaru dari GitHub Releases',
+        importance: Importance.max,
+        priority: Priority.high,
+        icon: '@mipmap/ic_launcher',
+        color: const Color(0xFF0D47A1),
+        styleInformation: BigTextStyleInformation(
+          body,
+          contentTitle: 'LAIFA $versiBaru tersedia',
+          summaryText: 'Pembaruan aplikasi',
+        ),
+        showWhen: true,
+        enableVibration: true,
+        playSound: true,
+      );
+
+      await _notificationsPlugin.show(
+        id: 9101,
+        title: 'LAIFA $versiBaru tersedia',
+        body: body,
+        notificationDetails: NotificationDetails(android: androidDetails),
+        payload: tautan,
+      );
+    } catch (e, stack) {
+      debugPrint('❌ Gagal menampilkan notifikasi pembaruan: $e');
       debugPrint('$stack');
     }
   }

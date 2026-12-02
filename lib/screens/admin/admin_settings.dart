@@ -61,7 +61,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
             _buildSectionHeader('🎨 Gaya & Latar Belakang'),
             SwitchListTile(
               title: const Text('Gunakan Background Gradient'),
-              subtitle: const Text('Aktifkan latar gradasi warna STIELM'),
+              subtitle: const Text('Aktifkan latar gradasi warna LAIFA'),
               value: _settings.useGradient,
               onChanged: (val) => setState(() => _settings.useGradient = val),
             ),

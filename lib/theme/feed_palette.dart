@@ -104,7 +104,7 @@ class FeedPalette {
   /// teks kecil walau diniatkan redup, termasuk di atas `surfaceHigh`.
   static Color get textMuted => _swatch.textMuted;
 
-  // ---- Aksen biru STIELM ----
+  // ---- Aksen biru LAIFA ----
   // Identitas aplikasi dipertahankan. Di tema terang dipakai biru aslinya
   // (0xFF0D47A1); di tema gelap kecerahannya dinaikkan, sebab biru yang
   // dirancang untuk latar putih hanya mencapai 4.0:1 di atas kanvas gelap.

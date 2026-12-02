@@ -3,7 +3,7 @@ class Member {
   final String name;
   final int totalBorrowings;
 
-  /// Kolom `members.alumni`. true = alumni STIELM, boleh menulis di Forum
+  /// Kolom `members.alumni`. true = alumni LAIFA, boleh menulis di Forum
   /// Alumni. Diisi admin dari halaman Admin > Anggota.
   final bool alumni;
 

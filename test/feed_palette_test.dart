@@ -13,7 +13,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:perpus_stielm/theme/feed_palette.dart';
+import 'package:laifa/theme/feed_palette.dart';
 
 /// Rasio kontras WCAG 2.1 antara dua warna.
 double _contrast(Color a, Color b) {

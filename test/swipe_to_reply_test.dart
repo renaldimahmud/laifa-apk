@@ -14,7 +14,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:perpus_stielm/widgets/swipe_to_reply.dart';
+import 'package:laifa/widgets/swipe_to_reply.dart';
 
 Widget _bungkus({required VoidCallback onReply, bool enabled = true}) {
   return MaterialApp(

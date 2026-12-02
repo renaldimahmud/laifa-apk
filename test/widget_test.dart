@@ -6,8 +6,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:perpus_stielm/services/chat_service.dart';
-import 'package:perpus_stielm/widgets/user_avatar.dart';
+import 'package:laifa/services/chat_service.dart';
+import 'package:laifa/widgets/user_avatar.dart';
 
 void main() {
   tearDown(() => ChatService.userAvatars.clear());

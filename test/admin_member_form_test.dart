@@ -18,10 +18,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
-import 'package:perpus_stielm/models/member.dart';
-import 'package:perpus_stielm/screens/admin/admin_member_form.dart';
-import 'package:perpus_stielm/services/admin_service.dart';
-import 'package:perpus_stielm/utils/prodi_rules.dart';
+import 'package:laifa/models/member.dart';
+import 'package:laifa/screens/admin/admin_member_form.dart';
+import 'package:laifa/services/admin_service.dart';
+import 'package:laifa/utils/prodi_rules.dart';
 
 Widget _layar() {
   return ChangeNotifierProvider<AdminService>(
@@ -36,7 +36,7 @@ void main() {
       await tester.pumpWidget(_layar());
 
       expect(find.text('Angkatan (tahun masuk)'), findsOneWidget);
-      expect(find.text('Alumni STIELM'), findsOneWidget);
+      expect(find.text('Alumni LAIFA'), findsOneWidget);
       // Tahun lulus baru masuk akal setelah penanda alumni menyala.
       expect(find.text('Tahun lulus'), findsNothing);
     });
@@ -125,7 +125,7 @@ void main() {
 
       // Alumni tidak ditawarkan di layar ini — ia punya bagiannya sendiri
       // di lembar detail, dan menggandakannya berarti dua penulis.
-      expect(find.text('Alumni STIELM'), findsNothing);
+      expect(find.text('Alumni LAIFA'), findsNothing);
     });
   });
 }

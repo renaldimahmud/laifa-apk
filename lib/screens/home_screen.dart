@@ -45,7 +45,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static const MethodChannel _nativeChannel =
-      MethodChannel('app.perpusstielm/native');
+      MethodChannel('app.laifa/native');
   final GlobalKey<FeedScreenState> _feedScreenKey =
       GlobalKey<FeedScreenState>();
   DateTime? _lastBackPressTime;
@@ -293,7 +293,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 const Text(
-                                  'Komentar dan sebutan linimasa akan muncul di sini',
+                                  'Komentar, sebutan, dan hasil review softskill '
+                                  'akan muncul di sini',
                                   style: TextStyle(
                                       fontSize: 12, color: Colors.grey),
                                 ),
@@ -339,7 +340,19 @@ class _HomeScreenState extends State<HomeScreen> {
                               }
                             }
 
-                            final isComment = type == 'comment';
+                            final tipe = type.trim().toLowerCase();
+                            final isSoftskill = tipe.startsWith('softskill');
+                            final isComment = tipe == 'comment';
+
+                            final judulSoftskill = tipe.contains('setuju')
+                                ? '✅ $sender menyetujui softskill'
+                                : tipe.contains('revisi')
+                                    ? '📝 $sender meminta revisi softskill'
+                                    : tipe.contains('tolak')
+                                        ? '❌ $sender menolak softskill'
+                                        : tipe.contains('ingat')
+                                            ? '⏰ Pengingat softskill dari $sender'
+                                            : '📋 Hasil review softskill';
 
                             return Container(
                               decoration: BoxDecoration(
@@ -363,16 +376,23 @@ class _HomeScreenState extends State<HomeScreen> {
                                   children: [
                                     CircleAvatar(
                                       radius: 17,
-                                      backgroundColor: isComment
-                                          ? const Color(0xFFEFF6FF)
-                                          : const Color(0xFFECFDF5),
+                                      backgroundColor: isSoftskill
+                                          ? const Color(0xFFFFFBEB)
+                                          : isComment
+                                              ? const Color(0xFFEFF6FF)
+                                              : const Color(0xFFECFDF5),
                                       child: Icon(
-                                        isComment
-                                            ? Icons.chat_bubble_outline_rounded
-                                            : Icons.alternate_email_rounded,
-                                        color: isComment
-                                            ? const Color(0xFF1D4ED8)
-                                            : const Color(0xFF059669),
+                                        isSoftskill
+                                            ? Icons.workspace_premium_rounded
+                                            : isComment
+                                                ? Icons
+                                                    .chat_bubble_outline_rounded
+                                                : Icons.alternate_email_rounded,
+                                        color: isSoftskill
+                                            ? const Color(0xFFB45309)
+                                            : isComment
+                                                ? const Color(0xFF1D4ED8)
+                                                : const Color(0xFF059669),
                                         size: 16,
                                       ),
                                     ),
@@ -395,9 +415,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ],
                                 ),
                                 title: Text(
-                                  isComment
-                                      ? '$sender mengomentari postingan Anda'
-                                      : '$sender menyebut Anda dalam komentar',
+                                  isSoftskill
+                                      ? judulSoftskill
+                                      : isComment
+                                          ? '$sender mengomentari postingan Anda'
+                                          : '$sender menyebut Anda dalam komentar',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: isRead
@@ -442,7 +464,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                         .catchError((_) {});
                                   }
                                   Navigator.pop(sheetCtx);
-                                  if (postId.isNotEmpty) {
+                                  if (isSoftskill) {
+                                    // Memakai navigator akar: `context` milik
+                                    // item ikut dibongkar bersama laci.
+                                    NotificationRouter.navigatorKey.currentState
+                                        ?.push(
+                                      MaterialPageRoute(
+                                        builder: (_) => const SoftskillScreen(),
+                                      ),
+                                    );
+                                  } else if (postId.isNotEmpty) {
                                     showModalBottomSheet(
                                       context: context,
                                       isScrollControlled: true,
@@ -549,7 +580,7 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: ClipRRect(
                 borderRadius: BorderRadius.circular(4),
                 child: Image.asset(
-                  'assets/images/depan.png',
+                  'assets/images/Ikon APK/latifah37.png',
                   height: 30,
                   width: 30,
                   fit: BoxFit.contain,
@@ -1810,7 +1841,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     _buildModernDrawerItem(
                       imagePath: 'assets/images/widget_ikon/dosen_stielm.png',
-                      label: 'Dosen STIELM',
+                      label: 'Dosen LAIFA',
                       onTap: () {
                         Navigator.pop(context);
                         Navigator.push(
@@ -1901,7 +1932,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     _buildModernDrawerItem(
                       imagePath:
                           'assets/images/widget_ikon/layanan_jurnal_stielm.png',
-                      label: 'Layanan Jurnal STIELM',
+                      label: 'Layanan Jurnal LAIFA',
                       onTap: () {
                         Navigator.pop(context);
                         Navigator.push(
@@ -2324,7 +2355,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                             SizedBox(height: 2),
                             Text(
-                              'STIE Latifah Mubarokiyah',
+                              'LAIFA',
                               style: TextStyle(
                                 color: Color(0xFFBFDBFE),
                                 fontSize: 12.5,
@@ -2349,7 +2380,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.menu_book_rounded,
                         title: 'Tentang Aplikasi',
                         content: const Text(
-                          'Sistem perpustakaan digital ini dirancang untuk mempermudah seluruh sivitas akademika STIE Latifah Mubarokiyah dalam menelusuri katalog buku, mengakses buku digital (e-book), mengelola peminjaman koleksi, serta memantau statistik literasi secara mandiri.',
+                          'Sistem perpustakaan digital ini dirancang untuk mempermudah seluruh sivitas akademika LAIFA dalam menelusuri katalog buku, mengakses buku digital (e-book), mengelola peminjaman koleksi, serta memantau statistik literasi secara mandiri.',
                           style: TextStyle(
                             fontSize: 11.5,
                             height: 1.5,
@@ -2394,7 +2425,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Kampus STIE Latifah Mubarokiyah, Komplek Pondok Pesantren Suryalaya, Pagerageung, Kab. Tasikmalaya, Jawa Barat',
+                                'Kampus LAIFA, Komplek Pondok Pesantren Suryalaya, Pagerageung, Kab. Tasikmalaya, Jawa Barat',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   height: 1.45,
@@ -2421,7 +2452,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Perpustakaan STIE Latifah Mubarokiyah $versionText',
+                                  'Perpustakaan LAIFA $versionText',
                                   style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.bold,
@@ -2430,7 +2461,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                                 const SizedBox(height: 3),
                                 const Text(
-                                  'Hak Cipta © 2026 UPT Perpustakaan STIE Latifah Mubarokiyah',
+                                  'Hak Cipta © 2026 UPT Perpustakaan LAIFA',
                                   style: TextStyle(
                                     fontSize: 10.5,
                                     color: Color(0xFF64748B),

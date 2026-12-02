@@ -16,7 +16,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/widgets/chat_composer.dart';
+import 'package:laifa/widgets/chat_composer.dart';
 
 /// Layar sempit yang umum: Android 360 dp. Di sinilah bilahnya paling sesak.
 const Size kLayarSempit = Size(360, 720);

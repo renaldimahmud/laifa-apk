@@ -13,8 +13,8 @@
 //    grup lain ikut terhitung dan tidak ada yang menyadarinya.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/models/chat_group.dart';
-import 'package:perpus_stielm/services/chat_service.dart';
+import 'package:laifa/models/chat_group.dart';
+import 'package:laifa/services/chat_service.dart';
 
 final DateTime dasar = DateTime.utc(2026, 10, 17, 12);
 

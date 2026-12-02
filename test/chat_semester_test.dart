@@ -16,7 +16,7 @@
 //    prodinya belum terbaca. Karena itu ada uji "tidak pernah melempar".
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/chat_semester.dart';
+import 'package:laifa/utils/chat_semester.dart';
 
 /// 12 Oktober 2026 — semester ganjil, tahun ajaran 2026.
 final DateTime sekarang = DateTime(2026, 10, 12);

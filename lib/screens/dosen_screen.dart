@@ -141,7 +141,7 @@ class _DosenScreenState extends State<DosenScreen> with AutomaticKeepAliveClient
       backgroundColor: const Color(0xFFF4F7FB),
       appBar: AppBar(
         title: const Text(
-          'Dosen STIELM',
+          'Dosen LAIFA',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
         ),
         backgroundColor: const Color(0xFF0D47A1),

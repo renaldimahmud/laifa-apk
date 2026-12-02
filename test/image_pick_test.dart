@@ -11,7 +11,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/image_pick.dart';
+import 'package:laifa/utils/image_pick.dart';
 
 void main() {
   group('Ekstensi dari nama berkas', () {

@@ -124,7 +124,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                   ),
                   const SizedBox(height: 32),
                   const Text(
-                    'Perpus STIELM',
+                    'LAIFA',
                     style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.bold,

@@ -8,6 +8,16 @@
 
 import 'dart:math' as math;
 
+import '../utils/prodi_rules.dart';
+
+/// Batas bobot MAK resmi Parameter Soft Skills LAIFA.
+///
+/// Nilai tertinggi pada dokumen parameter adalah 10 (Prestasi Internasional),
+/// nilai terendah 1 (Peserta Kompetisi). Batas ini dipakai aplikasi DAN server
+/// supaya tidak ada kegiatan yang tersimpan dengan poin di luar parameter.
+const int kPoinMinSoftskill = 1;
+const int kPoinMaksSoftskill = 10;
+
 /// Tiga kategori yang dihitung. Nilainya disimpan sebagai teks pendek di
 /// backend (`tridarma`, `organisasi`, `tasawuf`) supaya tidak bergantung pada
 /// enum Dart.
@@ -78,8 +88,9 @@ enum SoftskillStatus {
 /// Syarat kelulusan untuk satu program studi.
 ///
 /// Nilai bawaan adalah syarat Program Studi Keuangan Perbankan (KP/D3):
-/// Tridarma 10, Organisasi 15, Tasawuf 20, total 45. Syarat prodi lain bisa
-/// dikirim backend lewat [SyaratSoftskill.dariJson].
+/// Tridarma 10, Organisasi 15, Tasawuf 20, total 45. Mahasiswa S1 wajib
+/// mengumpulkan minimal 60 poin — lihat [SyaratSoftskill.untukProdi]. Syarat
+/// prodi lain bisa dikirim backend lewat [SyaratSoftskill.dariJson].
 class SyaratSoftskill {
   final int tridarma;
   final int organisasi;
@@ -94,6 +105,46 @@ class SyaratSoftskill {
   });
 
   static const SyaratSoftskill bawaan = SyaratSoftskill();
+
+  /// Total poin yang WAJIB dipenuhi per program studi.
+  ///
+  /// S1 = 60, KP/D3 = 45. Batas kategori tetap 10/15/20 supaya kelebihan poin
+  /// bebas berasal dari kategori mana pun — yang diwajibkan per prodi adalah
+  /// totalnya, bukan menaikkan ambang tiap kategori.
+  static int totalMinimalProdi(String prodi) {
+    final kanoni = prodiKanoni(prodi);
+    if (kanoni == kJudulS1) return 60;
+
+    // Cadangan untuk nilai prodi yang belum seragam (mis. "S1 Manajemen"):
+    // jangan sampai mahasiswa S1 terbaca sebagai syarat 45 hanya karena
+    // ejaan prodi berbeda.
+    final teks = prodi.trim().toLowerCase();
+    if (kanoni == null && RegExp(r'(^|[^a-z0-9])s1([^0-9]|$)').hasMatch(teks)) {
+      return 60;
+    }
+    return 45;
+  }
+
+  /// Syarat bawaan untuk prodi tertentu. Nilai dari backend tetap menang,
+  /// tetapi tidak boleh lebih rendah dari total minimal prodi (lihat
+  /// [denganTotalMinimal]).
+  static SyaratSoftskill untukProdi(String prodi) {
+    final minimal = totalMinimalProdi(prodi);
+    return minimal == bawaan.total ? bawaan : const SyaratSoftskill(total: 60);
+  }
+
+  /// Menaikkan total ke minimal prodi tanpa menurunkan nilai yang lebih tinggi
+  /// dari backend. Batas tiap kategori dipertahankan.
+  SyaratSoftskill denganTotalMinimal(String prodi) {
+    final minimal = totalMinimalProdi(prodi);
+    if (total >= minimal) return this;
+    return SyaratSoftskill(
+      tridarma: tridarma,
+      organisasi: organisasi,
+      tasawuf: tasawuf,
+      total: minimal,
+    );
+  }
 
   int minimumUntuk(SoftskillKategori kategori) => switch (kategori) {
         SoftskillKategori.tridarma => tridarma,
@@ -191,6 +242,32 @@ class MasterKegiatan {
     this.prodi,
     this.aktif = true,
   });
+
+  /// Dipakai super admin saat mengubah bobot MAK dan saat menimpa poin dengan
+  /// simpanan demo di HP.
+  MasterKegiatan copyWith({
+    String? id,
+    SoftskillKategori? kategori,
+    String? nama,
+    String? penyelenggara,
+    int? poin,
+    bool? wajibBukti,
+    bool? bolehDiulang,
+    String? prodi,
+    bool? aktif,
+  }) {
+    return MasterKegiatan(
+      id: id ?? this.id,
+      kategori: kategori ?? this.kategori,
+      nama: nama ?? this.nama,
+      penyelenggara: penyelenggara ?? this.penyelenggara,
+      poin: poin ?? this.poin,
+      wajibBukti: wajibBukti ?? this.wajibBukti,
+      bolehDiulang: bolehDiulang ?? this.bolehDiulang,
+      prodi: prodi ?? this.prodi,
+      aktif: aktif ?? this.aktif,
+    );
+  }
 
   /// `null` bila baris tidak bisa dibaca sebagai kegiatan (tanpa id/nama atau
   /// poin tidak wajar). Pemanggil menyaringnya — baris rusak lebih baik hilang
@@ -584,6 +661,56 @@ class ProgresSoftskill {
       rincian: rincian,
     );
   }
+}
+
+/// Pesan yang dikirim ke notifikasi mahasiswa setelah dosen memutus pengajuan.
+///
+/// Catatan verifikator SELALU ikut bila ada — itulah pesan yang ditulis dosen
+/// saat meminta revisi atau menolak, dan harus terbaca mahasiswa di notifikasi,
+/// bukan hanya di layar detail.
+String pesanReviewSoftskill({
+  required String namaKegiatan,
+  required SoftskillStatus status,
+  int? poin,
+  String? catatan,
+}) {
+  final dasar = switch (status) {
+    SoftskillStatus.disetujui =>
+      'Pengajuan "$namaKegiatan" disetujui (${poin ?? 0} poin). '
+          'Total poin softskill Anda sudah diperbarui.',
+    SoftskillStatus.revisi =>
+      'Pengajuan "$namaKegiatan" dikembalikan untuk diperbaiki.',
+    SoftskillStatus.ditolak => 'Pengajuan "$namaKegiatan" ditolak.',
+    SoftskillStatus.menunggu => 'Pengajuan "$namaKegiatan" diperbarui.',
+  };
+  final bersih = (catatan ?? '').trim();
+  return bersih.isEmpty ? dasar : '$dasar Catatan: $bersih';
+}
+
+/// Pesan pengingat softskill untuk satu mahasiswa.
+///
+/// Dipakai layar pemantauan agar admin tidak perlu menulis ulang nama, poin
+/// saat ini, dan target prodi untuk setiap mahasiswa.
+String pesanPengingatSoftskill({
+  required String nama,
+  required int total,
+  required int target,
+  int menunggu = 0,
+  String? catatan,
+}) {
+  final sisa = target - total;
+  final inti = total <= 0
+      ? 'Halo $nama, poin softskill kamu belum ada.'
+      : 'Halo $nama, poin softskill kamu baru $total dari $target poin.';
+  final menungguTeks =
+      menunggu > 0 ? ' $menunggu poin sedang menunggu verifikasi.' : '';
+  final saran = sisa > 0
+      ? ' Masih kurang $sisa poin.'
+      : ' Poin tambahan tetap bisa diajukan.';
+  final bersih = (catatan ?? '').trim();
+  return '$inti$menungguTeks$saran Segera ajukan kegiatan softskill lewat '
+      'menu Poin Softskill ya.'
+      '${bersih.isEmpty ? '' : ' Catatan: $bersih'}';
 }
 
 /// Menyaring riwayat. `null` berarti "Semua".

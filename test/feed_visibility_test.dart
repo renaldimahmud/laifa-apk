@@ -9,7 +9,7 @@
 // waktu dan menjalankan timer, tanpa perlu menunggu satu detik sungguhan.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/feed_visibility.dart';
+import 'package:laifa/utils/feed_visibility.dart';
 
 void main() {
   testWidgets('terlihat 1 detik penuh menandai sekali', (tester) async {

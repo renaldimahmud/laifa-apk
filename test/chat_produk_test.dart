@@ -8,7 +8,7 @@
 // membuat penjual mengira aplikasinya rusak.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:perpus_stielm/utils/chat_produk.dart';
+import 'package:laifa/utils/chat_produk.dart';
 
 void main() {
   group('Format rupiah', () {

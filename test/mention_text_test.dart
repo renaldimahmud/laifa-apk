@@ -9,8 +9,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:perpus_stielm/theme/feed_palette.dart';
-import 'package:perpus_stielm/widgets/mention_composer.dart';
+import 'package:laifa/theme/feed_palette.dart';
+import 'package:laifa/widgets/mention_composer.dart';
 
 /// Span yang benar-benar membawa teks, sedalam apa pun.
 ///

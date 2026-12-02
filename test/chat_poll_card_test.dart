@@ -15,8 +15,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:perpus_stielm/models/chat_poll.dart';
-import 'package:perpus_stielm/widgets/chat_poll_card.dart';
+import 'package:laifa/models/chat_poll.dart';
+import 'package:laifa/widgets/chat_poll_card.dart';
 
 ChatPoll _survei({
   List<String> opsi = const ['Jam 07:00', 'Jam 08:00', 'Jam 13:00'],

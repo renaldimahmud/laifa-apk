@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -42,41 +44,136 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
   DateTime _dueDate = DateTime.now().add(const Duration(days: 7));
   bool _isSubmitting = false;
 
+  /// PostgREST membatasi jumlah baris per permintaan (default 1.000). Katalog
+  /// buku fisik punya lebih dari itu, jadi daftar diambil per halaman —
+  /// kalau tidak, buku baru yang urutannya di luar 1.000 teratas tidak pernah
+  /// muncul walau sudah tersimpan di Supabase.
+  static const int _booksPageSize = 1000;
+
   List<BukuFisik> _daftarBuku = [];
   bool _isLoadingBooks = false;
   String? _booksError;
+
+  bool _isFetchingBooks = false;
+  bool _refreshQueued = false;
+  RealtimeChannel? _booksChannel;
+  Timer? _realtimeDebounce;
+
+  /// Penanda revisi data. Dipakai builder di dalam bottom sheet supaya daftar
+  /// ikut ter-render ulang saat data Supabase berubah / disegarkan.
+  final ValueNotifier<int> _booksRevision = ValueNotifier<int>(0);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       context.read<AdminService>().fetchMembers();
       _fetchPhysicalBooks();
+      _subscribePhysicalBooks();
     });
   }
 
-  Future<void> _fetchPhysicalBooks() async {
-    setState(() {
-      _isLoadingBooks = true;
-      _booksError = null;
-    });
+  @override
+  void dispose() {
+    _realtimeDebounce?.cancel();
+    final channel = _booksChannel;
+    _booksChannel = null;
+    if (channel != null) {
+      Supabase.instance.client.removeChannel(channel);
+    }
+    _booksRevision.dispose();
+    super.dispose();
+  }
+
+  /// Berlangganan perubahan tabel `physical_books` (Realtime Supabase).
+  /// Dengan ini, buku yang di-entry/diubah/dihapus dari Supabase langsung
+  /// tersegarkan tanpa perlu menutup layar peminjaman.
+  ///
+  /// Realtime hanya mengalir bila tabel sudah didaftarkan ke publikasi
+  /// `supabase_realtime` — lihat `supabase/physical_books_realtime.sql`.
+  /// Tanpa itu pun daftar tetap segar karena selalu diambil ulang saat picker
+  /// dibuka dan lewat tombol segarkan.
+  void _subscribePhysicalBooks() {
+    _booksChannel = Supabase.instance.client
+        .channel('admin_add_borrowing_physical_books')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'physical_books',
+          callback: (_) {
+            // Perubahan bisa datang beruntun (mis. stok dikurangi saat
+            // peminjaman disimpan). Tunggu sesaat lalu ambil sekali saja.
+            _realtimeDebounce?.cancel();
+            _realtimeDebounce = Timer(
+              const Duration(milliseconds: 400),
+              () => _fetchPhysicalBooks(silent: true),
+            );
+          },
+        )
+        .subscribe();
+  }
+
+  /// Ambil SELURUH isi `physical_books` dari Supabase, halaman demi halaman.
+  /// [silent] = true dipakai untuk penyegaran latar (realtime) agar spinner
+  /// besar tidak berkedip saat daftar sudah ada.
+  Future<void> _fetchPhysicalBooks({bool silent = false}) async {
+    if (_isFetchingBooks) {
+      // Ada permintaan yang sedang berjalan — jalankan sekali lagi setelahnya.
+      _refreshQueued = true;
+      return;
+    }
+    _isFetchingBooks = true;
+
+    if (!silent) {
+      setState(() {
+        _isLoadingBooks = true;
+        _booksError = null;
+      });
+      _booksRevision.value++;
+    }
 
     try {
-      final response = await Supabase.instance.client
-          .from('physical_books')
-          .select('id, code, title, author, rak, stok')
-          .order('title', ascending: true);
+      final client = Supabase.instance.client;
+      final books = <BukuFisik>[];
+      var start = 0;
 
-      final List<BukuFisik> books = (response as List).map((item) {
-        return BukuFisik.fromJson(Map<String, dynamic>.from(item));
-      }).where((b) => b.title.trim().isNotEmpty).toList();
+      while (true) {
+        final response = await client
+            .from('physical_books')
+            .select('id, code, title, author, rak, stok')
+            .order('title', ascending: true)
+            .order('id', ascending: true)
+            .range(start, start + _booksPageSize - 1);
 
-      if (mounted) {
-        setState(() {
-          _daftarBuku = books;
-          _isLoadingBooks = false;
-        });
+        final rows = response as List;
+        for (final item in rows) {
+          final book = BukuFisik.fromJson(Map<String, dynamic>.from(item));
+          if (book.title.trim().isNotEmpty) books.add(book);
+        }
+
+        if (rows.length < _booksPageSize) break;
+        start += _booksPageSize;
       }
+
+      if (!mounted) return;
+      setState(() {
+        _daftarBuku = books;
+        _isLoadingBooks = false;
+        _booksError = null;
+
+        // Buku yang sedang dipilih bisa saja berubah stok/judulnya.
+        final selected = _selectedBuku;
+        if (selected != null) {
+          for (final book in books) {
+            if (book.id == selected.id) {
+              _selectedBuku = book;
+              break;
+            }
+          }
+        }
+      });
+      _booksRevision.value++;
     } catch (e) {
       debugPrint('❌ [Buku Fisik Supabase] Gagal: $e');
       if (mounted) {
@@ -84,8 +181,23 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
           _booksError = e.toString();
           _isLoadingBooks = false;
         });
+        _booksRevision.value++;
+      }
+    } finally {
+      _isFetchingBooks = false;
+      if (_refreshQueued) {
+        _refreshQueued = false;
+        unawaited(_fetchPhysicalBooks(silent: true));
       }
     }
+  }
+
+  /// Buka picker buku: ambil data terbaru dulu supaya entry baru di Supabase
+  /// langsung terlihat.
+  Future<void> _openBookPicker() async {
+    await _fetchPhysicalBooks(silent: _daftarBuku.isNotEmpty);
+    if (!mounted) return;
+    _showBookSearchPicker();
   }
 
   void _showMemberSearchPicker(List<dynamic> members) {
@@ -208,12 +320,6 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
         String query = '';
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final filtered = _daftarBuku.where((b) {
-              final q = query.toLowerCase();
-              return b.title.toLowerCase().contains(q) ||
-                  b.rak.toLowerCase().contains(q);
-            }).toList();
-
             return AnimatedPadding(
               duration: const Duration(milliseconds: 150),
               padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -227,8 +333,17 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
                     height: MediaQuery.of(context).size.height * 0.70,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                      child: Column(
-                        children: [
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: _booksRevision,
+                        builder: (context, _, __) {
+                          final filtered = _daftarBuku.where((b) {
+                            final q = query.toLowerCase();
+                            return b.title.toLowerCase().contains(q) ||
+                                b.rak.toLowerCase().contains(q);
+                          }).toList();
+
+                          return Column(
+                            children: [
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -236,9 +351,25 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
                                 'Pilih Buku Fisik',
                                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                               ),
-                              IconButton(
-                                icon: const Icon(Icons.close),
-                                onPressed: () => Navigator.pop(ctx),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Segarkan dari Supabase',
+                                    icon: _isLoadingBooks
+                                        ? const SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(strokeWidth: 2),
+                                          )
+                                        : const Icon(Icons.refresh_rounded),
+                                    onPressed: _isLoadingBooks ? null : _fetchPhysicalBooks,
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () => Navigator.pop(ctx),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -271,6 +402,21 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
                                       ],
                                     ),
                                   )
+                                : _daftarBuku.isEmpty && _booksError != null
+                                    ? Center(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Text('Gagal memuat buku fisik dari Supabase'),
+                                            const SizedBox(height: 8),
+                                            TextButton.icon(
+                                              onPressed: _fetchPhysicalBooks,
+                                              icon: const Icon(Icons.refresh_rounded),
+                                              label: const Text('Coba lagi'),
+                                            ),
+                                          ],
+                                        ),
+                                      )
                                 : filtered.isEmpty
                                     ? const Center(child: Text('Buku fisik tidak ditemukan'))
                                     : ListView.separated(
@@ -323,7 +469,9 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
                                         },
                                       ),
                           ),
-                        ],
+                            ],
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -438,7 +586,7 @@ class _AdminAddBorrowingScreenState extends State<AdminAddBorrowingScreen> {
             const Text('Pilih Buku Fisik', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             InkWell(
-              onTap: _isLoadingBooks ? null : _showBookSearchPicker,
+              onTap: _isLoadingBooks ? null : _openBookPicker,
               borderRadius: BorderRadius.circular(12),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

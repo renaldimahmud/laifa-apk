@@ -24,8 +24,18 @@ backend ini.
    Fungsi ini membuat:
    - spreadsheet **Softskill STIELM — Basis Data** (4 lembar),
    - folder Drive **Softskill STIELM**,
-   - contoh 12 kegiatan dan syarat poin bawaan.
+   - katalog resmi **52 kegiatan** (Tridarma, Organisasi, Tasawuf) beserta
+     bobot MAK-nya,
+   - syarat poin per prodi: **S1 minimal 60 poin**, **KP/D3 45 poin**.
    ID spreadsheet & folder disimpan di *Script Properties*.
+
+   > **Sudah pernah memasang versi lama?** Tempel `Code.gs` baru lalu jalankan
+   > `terapkanKatalogSoftskill()` sekali dari editor. Migrasi ini memperbarui
+   > baris berdasarkan `id`, **menghapus seed lama** (`TRD-01`, `ORG-01`, …)
+   > yang bobotnya melebihi MAK resmi, dan menaikkan total syarat S1 menjadi 60
+   > tanpa menghapus pengajuan lama (transaksi menyimpan nama & poin finalnya
+   > sendiri). Setelah deploy versi baru, migrasi juga berjalan otomatis pada
+   > permintaan pertama `softskill_master`.
 4. **Deploy → New deployment → Web app**
    - *Description*: `Softskill STIELM v1`
    - *Execute as*: **Me**
@@ -54,9 +64,9 @@ backend ini.
 |---|---|
 | `id` | Kode unik kegiatan, mis. `TRD-01` |
 | `kategori` | `tridarma`, `organisasi`, atau `tasawuf` |
-| `nama` | Nama kegiatan yang tampil di dropdown |
+| `nama` | Nama kegiatan yang tampil di dropdown, mis. `Penyaji Makalah dalam Pertemuan Ilmiah — Nasional` |
 | `penyelenggara` | Opsional |
-| `poin` | Bilangan bulat > 0. **Poin ini yang dipakai server** |
+| `poin` | Bobot MAK, bilangan bulat **1–10** sesuai Parameter Soft Skills. **Poin ini yang dipakai server**; super admin boleh mengubahnya dari aplikasi dalam batas tersebut |
 | `wajib_bukti` | `TRUE`/`FALSE` |
 | `boleh_diulang` | `TRUE` bila boleh diajukan berkali-kali di semester sama |
 | `prodi` | Kosong = semua prodi; atau `KP (D3)` / `Manajemen (S1)` / `Manajemen (S2)` |
@@ -73,12 +83,18 @@ verifikasi tidak akan ikut tercatat.
 | `prodi` | `tridarma` | `organisasi` | `tasawuf` | `total` |
 |---|---|---|---|---|
 | *(kosong)* | 10 | 15 | 20 | 45 |
-| `Manajemen (S1)` | 10 | 15 | 20 | 45 |
+| `Manajemen (S1)` | 10 | 15 | 20 | **60** |
 | `KP (D3)` | 10 | 15 | 20 | 45 |
 | `Manajemen (S2)` | 10 | 15 | 20 | 45 |
 
 Baris dengan `prodi` kosong adalah cadangan. Nilai 0/negatif membuat baris
 dianggap rusak dan syarat bawaan (10/15/20/45) dipakai.
+
+**Lantai total per prodi:** S1 tidak bisa turun di bawah 60 poin; KP/D3 dan
+prodi lain 45. Bila baris `Syarat` menulis angka lebih rendah, server dan
+aplikasi menaikkannya ke lantai tersebut. Angka yang lebih tinggi tetap
+dipakai. Batas tiap kategori tidak ikut dinaikkan — kelebihan 15 poin S1 bebas
+berasal dari kategori mana pun.
 
 ### `LogVerifikasi`
 
@@ -93,13 +109,20 @@ Semua permintaan `POST` JSON, balasan `{ ok: true, data: ... }` atau
 
 | `action` | Data dikirim | Balasan `data` |
 |---|---|---|
-| `softskill_master` | `prodi`, `npm` | `{ kegiatan: [...], syarat: {...} }` |
+| `softskill_master` | `prodi`, `npm`, `semua` (khusus layar super admin) | `{ kegiatan: [...], syarat: {...} }` |
 | `softskill_riwayat` | `npm`, `prodi` | daftar transaksi milik NPM |
-| `softskill_progres` | `npm` | `{ tridarma, organisasi, tasawuf }` |
+| `softskill_progres` | `npm`, `prodi` | `{ tridarma, organisasi, tasawuf, total, syarat }` |
 | `softskill_ajukan` | `npm`, `nama`, `prodi`, `kegiatan_id`, `semester`, `tahun_akademik`, `tanggal_kegiatan`, `catatan_mahasiswa`, `bukti_nama`, `bukti_base64` | transaksi baru |
 | `softskill_revisi` | `transaksi_id`, `npm`, + kolom yang sama | transaksi yang diperbarui |
 | `admin_softskill_antrian` | `verifikator_npm` | semua transaksi, terbaru dulu |
 | `admin_softskill_verifikasi` | `transaksi_id`, `verifikator_npm`, `verifikator_nama`, `aksi` (`setujui`/`revisi`/`tolak`), `poin`, `catatan` | transaksi yang diperbarui |
+| `admin_softskill_ubah_bobot` | `kegiatan_id`, `poin`, `super_admin_nama`, `super_admin_npm` | seluruh master kegiatan setelah bobot diubah |
+
+`admin_softskill_ubah_bobot` adalah hak prerogatif **super admin**. Super admin
+bawaan adalah dosen **Bambang Kurnia Nugraha**; nama dicocokkan tanpa
+membedakan huruf besar-kecil, spasi, tanda baca, maupun gelar di belakang.
+Perubahan hanya berlaku untuk pengajuan berikutnya — transaksi yang sudah
+diputus tetap memakai `poin_final` yang tercatat.
 
 Aturan yang ditegakkan **di server** (bukan hanya di aplikasi):
 
@@ -125,10 +148,14 @@ pemasangan, isi properti skrip:
 | Property | Nilai |
 |---|---|
 | `SOFTSKILL_ADMIN_NPM` | NPM dosen/admin, dipisah koma. Contoh: `1987654321,admin` |
+| `SOFTSKILL_SUPER_ADMIN` | NPM **atau nama** super admin, dipisah koma. Kosong = nama bawaan `Bambang Kurnia Nugraha`. Contoh: `1987654321,Bambang Kurnia Nugraha` |
 
 Bila properti ini diisi, `admin_softskill_antrian` dan
 `admin_softskill_verifikasi` hanya menerima `verifikator_npm` yang terdaftar.
 Bila kosong, semua pemanggil diterima (hanya untuk pemasangan awal).
+
+`admin_softskill_ubah_bobot` hanya menerima pemanggil yang cocok dengan
+`SOFTSKILL_SUPER_ADMIN` (atau nama bawaan bila properti kosong).
 
 ---
 
